@@ -14789,7 +14789,7 @@ func (sc playBgm) Run(c *Char, _ []int32) bool {
 			case MS_StageDef:
 				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.stage.music.Read(src, sys.stage.def)
 			case MS_CharParams:
-				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = crun.si().music.Read(src, crun.gi().def)
+				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = crun.si().selectMusic.Read(src, crun.gi().def)
 			case MS_StageParams:
 				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.stage.si().music.Read(src, sys.stage.def)
 			case MS_LaunchParams:

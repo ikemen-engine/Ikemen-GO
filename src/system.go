@@ -2517,17 +2517,11 @@ func (s *System) updateMusicMaps() {
 		s.cgi[i].music.Append(sys.stage.music)
 		// Append select.def stage music parameters
 		s.cgi[i].music.Append(sys.stage.si().music)
-		// Override with select.def char music parameters
-		useCharMusic := false
-		if sys.sel.gameParams != nil {
-			useCharMusic = sys.sel.gameParams.CharParamMusic
-		}
+		// Override stage music with select.def char music parameters
+		// Normally only outside Versus modes
 		if isSelectableChar {
-			// In Versus modes, round/final/life music shouldn't override stage music; victory.music still can.
-			if useCharMusic {
-				s.cgi[i].music.Override(p[0].si().music)
-			} else if v, ok := p[0].si().music[normalizeMusicPrefix("victory")]; ok {
-				s.cgi[i].music.Override(Music{normalizeMusicPrefix("victory"): v})
+			if sys.sel.gameParams != nil && sys.sel.gameParams.CharParamMusic {
+				s.cgi[i].music.Override(p[0].si().selectMusic)
 			}
 		}
 		// Override with music with launchFight parameters
@@ -4924,7 +4918,8 @@ type SelectChar struct {
 	cns_scale     [2]float32
 	anims         PreloadedAnims
 	sff           *Sff
-	music         Music
+	selectMusic   Music // From select.def char params, can override stage music
+	defMusic      Music // From the char's own def file, only used by the victory screen
 	scp           *SelectCharParams
 	preloadAnim   string
 	preloadSprite string
@@ -4937,7 +4932,8 @@ func newSelectChar() *SelectChar {
 		portraitscale: 1,
 		cns_scale:     [2]float32{1, 1},
 		anims:         NewPreloadedAnims(),
-		music:         make(Music),
+		selectMusic:   make(Music),
+		defMusic:      make(Music),
 		scp:           newSelectCharParams(),
 	}
 }
@@ -5736,6 +5732,7 @@ func (s *Select) AddChar(def string) *SelectChar {
 
 	lines, lnidx := SplitAndTrim(charDefContent, "\n"), 0
 	info, files, keymap, arcade := true, true, true, true
+	hasMusic := false
 	lanInfo, lanFiles, lanKeymap, lanArcade := true, true, true, true
 	langPrefix := sys.cfg.Config.Language + "."
 
@@ -5828,6 +5825,20 @@ func (s *Select) AddChar(def string) *SelectChar {
 				sc.ending, _, _ = isec.getText("ending.storyboard")
 				sc.arcadepath, _, _ = isec.getText("arcadepath")
 			}
+
+		case "music":
+			hasMusic = true
+		}
+	}
+
+	// Char's own music, kept apart from select.def overrides. Only victory is used for now
+	// Parsed like stage and motif [Music] groups, only when present to keep select screen loading fast
+	// TODO: This could work like victory quotes, being selectable and defaulting to random
+	if hasMusic {
+		if m, err := parseMusicGroup(charDefContent); err == nil {
+			sc.defMusic = m
+		} else {
+			LogMessage("Failed to read [Music] in %v: %v", sc.def, err)
 		}
 	}
 
