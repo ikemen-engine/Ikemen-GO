@@ -151,7 +151,11 @@ While asserted, the player's animation will be frozen on the current frame.
 
 #### <a name="changed_assertspecial_flag_autoguard">AutoGuard</a>
 
-While asserted, makes the player guard automatically, without need to press back direction. The player will also switch automatically between standing and crouching guard.
+While asserted, makes the player guard automatically, without need to press back direction.
+The player will also switch automatically between standing and crouching guard.
+
+**Nightly build only:**
+Has no effect while [GuardDef](State-controllers-(new).md#new_guarddef) is used.
 
 #### <a name="changed_assertspecial_flag_camerafreeze">CameraFreeze</a>
 
