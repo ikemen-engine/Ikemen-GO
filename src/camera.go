@@ -53,7 +53,7 @@ type stageCamera struct {
 	aspectcorrection        float32
 	zoomanchorcorrection    float32
 	ywithoutbound           float32
-	zwithoutbound           float32
+	zwithoutbound           float32 // Projected Z offset in world units, before camera scale
 	highest                 float32
 	prevHighest             float32
 	zfrontest               float32
@@ -357,6 +357,9 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 		case Fighting_View:
 
 			c.SaveRestoreTracking()
+			// Keep the previous Y separate from Z while following jumps and smoothing.
+			oldY := y/scale - c.zwithoutbound*c.BaseScale()
+			newY = oldY
 
 			if c.lowestcap {
 				c.lowest = Max(c.lowest, float32(c.boundhigh)*c.localscl-(float32(sys.gameHeight)-c.GroundLevel()-float32(c.tensionlow))/c.zoomout)
@@ -454,8 +457,9 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 			ztension := Max(0, float32(c.ztension)*c.localscl)
 			zTop := sys.zmin + ztension
 			zBottom := sys.zmax - ztension
-			zFront := c.zfrontest * c.localscl
-			zBack := c.zbackest * c.localscl
+			// Character tracking already converted Z to world units.
+			zFront := c.zfrontest
+			zBack := c.zbackest
 			botBound := zBack - zBottom
 			topBound := zFront - zTop
 
@@ -479,9 +483,6 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 			zCameraOffset *= c.depthtoscreen
 
 			if !c.ytensionenable {
-				//newY = c.ywithoutbound
-				// Remove the previous Z offset before calculating the new Y position
-				newY -= c.zwithoutbound / scale
 				ywithoutbound := c.ywithoutbound
 				verticalfollow := Max(c.verticalfollow, 0.0) + (targetScale-c.zoomout)*Max(c.verticalfollowzoomdelta, 0.0)
 				targetY := (c.highest + float32(c.floortension)*c.localscl) * verticalfollow
@@ -591,7 +592,7 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 			newScale = Min(c.halfWidth*2/(newRight-newLeft), c.zoomin)
 			newLeft, newRight, newScale = c.reduceZoomSpeed(newLeft, newRight, newScale, oldLeft, oldRight, scale)
 			newX = (newLeft + newRight) / 2
-			newY = c.reduceYScrollSpeed(newY, y)
+			newY = c.reduceYScrollSpeed(newY, oldY)
 			newY = c.boundY(newY, newScale)
 
 			newZ := c.zwithoutbound
@@ -610,7 +611,8 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 			}
 
 			c.zwithoutbound = newZ
-			newY += newZ
+			// boundY scales the Y component, Z needs the full sprite camera scale
+			newY += newZ * newScale * c.BaseScale()
 		case Follow_View:
 			newX = c.FollowChar.pos[0]
 			newY = c.FollowChar.pos[1] * Pow(c.verticalfollow, Min(1, 1/Pow(c.Scale, 4)))
