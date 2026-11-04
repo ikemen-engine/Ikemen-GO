@@ -306,9 +306,17 @@ func (c *Camera) StageViewArea() (left, right, top, bottom float32) {
 	above := c.GroundLevel()
 	below := float32(sys.gameHeight) - above
 	left, right = c.minLeft, c.maxRight
-	top = float32(c.boundhigh)*c.localscl - above/outScl
-	bottom = float32(c.boundlow)*c.localscl + below/minScl
+	zTop, zBottom := c.projectedZBounds()
+	top = float32(c.boundhigh)*c.localscl - above/outScl + zTop
+	bottom = float32(c.boundlow)*c.localscl + below/minScl + zBottom
 	return
+}
+
+func (c *Camera) projectedZBounds() (top, bottom float32) {
+	zScale := c.localscl * c.depthtoscreen * c.BaseScale()
+	zTop := float32(c.zboundtop) * zScale
+	zBottom := float32(c.zboundbot) * zScale
+	return Min(zTop, zBottom), Max(zTop, zBottom)
 }
 
 func (c *Camera) XBound(scl, x float32) float32 {
