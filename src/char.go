@@ -13002,6 +13002,25 @@ func (c *Char) track() {
 		sys.cam.zfrontest = Min(c.interPos[2]*c.localscl, sys.cam.zfrontest)
 		sys.cam.zbackest = Max(c.interPos[2]*c.localscl, sys.cam.zbackest)
 	}
+	if sys.cam.ytensionenable && sys.zEnabled() {
+		moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
+		moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
+		if moveY || moveZ {
+			y, z := float32(0), float32(0)
+			if moveY {
+				y = c.interPos[1] * c.localscl
+			}
+			if moveZ {
+				z = c.interPos[2]
+			}
+			framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
+			if !moveZ {
+				// A Y-only tracker follows height relative to the existing Z camera.
+				framingY += sys.cam.zwithoutbound
+			}
+			sys.cam.trackYZFraming(framingY*sys.cam.BaseScale(), moveY, moveZ)
+		}
+	}
 }
 
 // This function runs every tick unlike the others
