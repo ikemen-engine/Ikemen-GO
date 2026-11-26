@@ -3368,7 +3368,7 @@ func (c *CharCompiler) screenBound(is IniSection, sc *StateControllerBase) (Stat
 			return err
 		}
 		if err := c.paramValue(is, sc, "value",
-			screenBound_value, VT_Bool, 1, false); err != nil {
+			screenBound_value, VT_Bool, 2, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "movecamera",

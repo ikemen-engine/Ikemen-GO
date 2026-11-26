@@ -11057,13 +11057,17 @@ func (sc screenBound) Run(c *Char, _ []int32) bool {
 	}
 
 	// In Mugen everything defaults to false if not specified
-	value := false
+	boundX, boundZ := false, false
 	movex, movey := false, false
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case screenBound_value:
-			value = exp[0].evalB(c)
+			boundX = exp[0].evalB(c)
+			boundZ = boundX
+			if len(exp) > 1 {
+				boundZ = exp[1].evalB(c)
+			}
 		case screenBound_movecamera:
 			movex = exp[0].evalB(c)
 			if len(exp) > 1 {
@@ -11073,7 +11077,8 @@ func (sc screenBound) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	crun.setCSF(CSF_screenbound, value)
+	crun.setCSF(CSF_screenbound, boundX)
+	crun.setCSF(CSF_zscreenbound, boundZ)
 	crun.setCSF(CSF_movecamera_x, movex)
 	crun.setCSF(CSF_movecamera_y, movey)
 
@@ -15967,6 +15972,13 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	if shouldResetCamera {
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
+		if sys.zScreen.active {
+			g := &sys.zScreen.ground
+			y, z := g.ywithoutbound, g.zwithoutbound
+			g.stageCamera = s.stageCamera
+			g.ywithoutbound, g.zwithoutbound = y, z
+			g.Reset()
+		}
 	}
 	return false
 }

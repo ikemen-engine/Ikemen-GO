@@ -33,6 +33,13 @@ const (
 	MaxPlayerNo     = MaxSimul*2 + MaxAttachedChar
 )
 
+// Tracks the ground-level camera view used to limit character movement on the Z axis.
+type zScreen struct {
+	ground        Camera
+	previous      bodyBounds // Visible standing bodies before this tick's movement.
+	active, ready bool
+}
+
 // The variables placed in this struct will be saved/loaded automatically by game states
 // Note: Still need to deep copy pointers etc like usual
 // TODO: Testing the changes and cleaning up
@@ -48,6 +55,7 @@ type SystemStateVars struct {
 	inputRemap [MaxPlayerNo]int
 	aiLevel    [MaxPlayerNo]float32
 	cam        Camera
+	zScreen    zScreen
 
 	pausetime          int32
 	pausebg            bool
@@ -2580,6 +2588,7 @@ func (s *System) resetRound() {
 
 	s.cam.stageCamera = s.stage.stageCamera
 	s.cam.Init()
+	s.zScreen = zScreen{}
 
 	if s.stage.resetbg || stageSwap {
 		s.stage.reset()
@@ -2877,6 +2886,92 @@ func (s *System) cueDraw() {
 	s.explodCueDraw()
 }
 
+func (s *System) zScreenEnabled() bool {
+	return s.stage != nil && s.zEnabled() && s.cam.View == Fighting_View && s.cam.BaseScale() > 0
+}
+
+func (s *System) zScreenMargins() (top, bottom float32) {
+	base := s.stage.localscl * s.cam.BaseScale()
+	return s.stage.zscreentop * base, s.stage.zscreenbottom * base
+}
+
+func (s *System) zScreenBeginTick() {
+	s.zScreen.ready = false
+	if !s.zScreenEnabled() {
+		s.zScreen = zScreen{}
+		return
+	}
+	if !s.zScreen.active {
+		g := newCamera()
+		g.stageCamera = s.stage.stageCamera
+		g.Init()
+		g.Update(g.startzoom, g.Pos[0], g.Pos[1])
+		s.zScreen = zScreen{ground: *g, active: true}
+	}
+	for _, c := range s.charList.runOrder {
+		c.zScreenOldZ, c.zScreenOldValid = c.pos[2]*c.localscl, true
+		c.zScreenOldVisible = false
+		if c.usesZScreenBound() {
+			g := &s.zScreen.ground
+			scale := g.Scale / g.BaseScale()
+			top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
+			tm, bm := s.zScreenMargins()
+			// A character already cropped at round start must not recenter the
+			// camera merely because containment is now the default.
+			c.zScreenOldVisible = (top-tm)*scale+g.GroundLevel()-g.Pos[1] >= -0.001 &&
+				(bottom+bm)*scale+g.GroundLevel()-g.Pos[1] <= s.gameHeight+0.001
+		}
+	}
+}
+
+// Use the same ground-level view to limit each character's Z movement
+func (s *System) zScreenStep() {
+	if !s.zScreenEnabled() || !s.zScreen.active {
+		return
+	}
+	g := &s.zScreen.ground
+	g.ResetTracking()
+	s.zScreen.previous = bodyBounds{}
+	for _, c := range s.charList.runOrder {
+		if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
+			pos := c.pos
+			pos[1] = 0
+			c.track(g, pos)
+			if c.usesZScreenBound() && c.zScreenOldVisible {
+				top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
+				g.bodyBounds.track(top, bottom, 0)
+				s.zScreen.previous.track(top, bottom, 0)
+			}
+		}
+	}
+	x, y, scale := g.action(g.Pos[0], g.Pos[1], g.Scale/g.BaseScale(), s.supertime > 0 || s.pausetime > 0)
+	g.Update(scale, x, y)
+	// Limit camera travel in Z so positions visible before movement stay in view at the new zoom
+	intendedBodies := g.bodyBounds
+	g.bodyBounds = s.zScreen.previous
+	groundY := g.Pos[1]/scale - g.zwithoutbound*g.BaseScale()
+	if lo, hi, ok := g.zScreenCameraRange(scale, groundY); ok {
+		z := Clamp(g.zwithoutbound*g.BaseScale(), lo, hi) / g.BaseScale()
+		y += (z - g.zwithoutbound) * g.BaseScale() * scale
+		g.zwithoutbound = z
+		g.Update(scale, x, y)
+	}
+	g.bodyBounds = intendedBodies
+	s.zScreen.ready = true
+	s.zScreenApply()
+}
+
+func (s *System) zScreenApply() bool {
+	if !s.zScreenEnabled() || !s.zScreen.active {
+		return false
+	}
+	changed := false
+	for _, c := range s.charList.runOrder {
+		changed = c.zScreenBound() || changed
+	}
+	return changed
+}
+
 func (s *System) screenleft() float32 {
 	return float32(s.stage.screenleft) * s.stage.localscl
 }
@@ -2923,6 +3018,7 @@ func (s *System) action() {
 		// Z axis player limits
 		s.zmin = s.stage.topbound * s.stage.localscl
 		s.zmax = s.stage.botbound * s.stage.localscl
+		s.zScreenBeginTick()
 		//s.bgPalFX.step()
 
 		if s.envcol_time > 0 {
@@ -2961,6 +3057,7 @@ func (s *System) action() {
 
 		// Run the main character logic
 		s.charList.action()
+		s.zScreenStep()
 
 		// The following must be placed after char action or they will lag behind 1 frame
 		s.allPalFX.step()
@@ -2984,6 +3081,14 @@ func (s *System) action() {
 	if s.tickNextFrame() {
 		s.globalCollision() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
+		if s.zScreenApply() {
+			s.cam.ResetTracking()
+			for _, c := range s.charList.runOrder {
+				if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
+					c.track(&s.cam, c.interPos)
+				}
+			}
+		}
 	}
 
 	for i := range s.projs {
