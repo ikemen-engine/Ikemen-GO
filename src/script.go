@@ -3221,6 +3221,7 @@ func systemScriptInit(l *lua.LState) {
 						}
 					}
 					sys.loaderReset()
+					sys.aiLevel = sys.matchBackup.aiLevel
 					winp = -2
 				} else if sys.esc {
 					// Match was quit in netplay or quick vs command line
