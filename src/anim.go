@@ -573,23 +573,24 @@ func (ac *AnimCompiler) readAction() (no int32, a *Animation, err error) {
 			break
 		}
 	}
-	if name != "begin " {
-		return
-	}
-	spi := strings.Index(subname, " ")
-	if spi < 0 {
-		return
-	}
-	if strings.ToLower(subname[:spi+1]) != "action " {
+	no, ok := actionHeaderNumber(name, subname)
+	if !ok {
 		return
 	}
 	ac.i++
 
-	no = Atoi(subname[spi+1:])
 	ac.animNo = no
 	a, err = ac.readAnimation()
 
 	return
+}
+
+func actionHeaderNumber(name, subname string) (int32, bool) {
+	keyword, number, ok := strings.Cut(subname, " ")
+	if name != "begin " || !ok || !strings.EqualFold(keyword, "action") {
+		return 0, false
+	}
+	return Atoi(number), true
 }
 
 func (a *Animation) Reset() {
@@ -1340,21 +1341,16 @@ func (ac *AnimCompiler) compileAction() *Animation {
 				ac.seen[no] = true
 				return existing
 			}
-			// Recursive logic until we find a non-empty animation
-			// If the current action is empty, we attempt to copy the very next action found in the file
-			logged := false
-			for len(a.frames) == 0 && ac.i < len(ac.lines) && a.copyAction < 0 {
-				if !logged && ac.log {
+			if len(a.frames) == 0 && a.copyAction < 0 {
+				if ac.log {
 					LogMessage("WARNING: %v, action %v: no valid frames", ac.filename, no)
-					logged = true
 				}
-				if a2 := ac.compileAction(); a2 != nil {
-					*a = *a2
-					break
+				if ac.i < len(ac.lines) {
+					if next, ok := actionHeaderNumber(SectionName(ac.lines[ac.i])); ok && next == no {
+						continue
+					}
 				}
-				ac.i++
 			}
-			// Store only now that the animation is fully resolved or confirmed empty
 			ac.at.anims[no] = a
 			ac.seen[no] = true
 			return a
