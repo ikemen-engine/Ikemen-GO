@@ -8441,6 +8441,8 @@ func (sc hitDef) runSub(c *Char, hd *HitDef, paramID byte, exp []BytecodeExp) {
 			hd.snap[1] = exp[1].evalF(c)
 			if len(exp) > 2 {
 				hd.snap[2] = exp[2].evalF(c)
+				// Ikemen reads snap as "x, y, z, time". Mugen 1.1 reads it as "x, y, time"
+				// Snap is rarely used with time, so no issues have appeared yet
 				if len(exp) > 3 {
 					hd.snaptime = exp[3].evalI(c)
 				}
@@ -9904,7 +9906,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 				if len(exp) > 2 {
 					v3 = exp[2].evalF(c)
 					if len(exp) > 3 {
-						v4 = exp[2].evalI(c)
+						v4 = exp[3].evalI(c)
 					}
 				}
 			}
