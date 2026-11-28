@@ -964,16 +964,21 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 	ifierrset(&hd.guard_pausetime[0], hd.pausetime[0])
 	ifierrset(&hd.guard_pausetime[1], hd.pausetime[1])
 
-	// In Mugen this one acts diferent from the documentation
-	// Ikemen characters follow the documentation since it makes more sense
-	if gi.ikemenver[0] == 0 && gi.ikemenver[1] == 0 {
-		ifierrset(&hd.guard_hittime, hd.ground_slidetime)
-	} else {
-		ifierrset(&hd.guard_hittime, hd.ground_hittime)
-	}
+	ifierrset(&hd.guard_hittime, hd.ground_hittime)
 
-	ifierrset(&hd.guard_slidetime, hd.guard_hittime)
-	ifierrset(&hd.guard_ctrltime, hd.guard_slidetime)
+	// In Mugen this defaults to ground.slidetime instead of guard.hittime as documented
+	// Ikemen characters used to follow the documentation, but slidetime is independent from hittime, so this makes sense in retrospect
+	// Also of note that guard.slidetime controls stopping point
+	ifierrset(&hd.guard_slidetime, hd.ground_slidetime)
+
+	// This one is the biggest trap in Mugen's defaults
+	// hittime makes the char look unable to act, but ctrltime defaults to slidetime instead, so control returns early
+	// Ikemen characters default it to hittime so that control returns when the stun ends
+	if gi.ikemenver[0] == 0 && gi.ikemenver[1] == 0 {
+		ifierrset(&hd.guard_ctrltime, hd.guard_slidetime)
+	} else {
+		ifierrset(&hd.guard_ctrltime, hd.guard_hittime)
+	}
 	ifierrset(&hd.airguard_ctrltime, hd.guard_ctrltime)
 
 	ifnanset(&hd.guard_velocity[0], hd.ground_velocity[0])
@@ -1028,7 +1033,7 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 	ifnanset(&hd.air_cornerpush_veloff, hd.ground_cornerpush_veloff)
 	ifnanset(&hd.down_cornerpush_veloff, hd.ground_cornerpush_veloff)
 	ifnanset(&hd.guard_cornerpush_veloff, hd.ground_cornerpush_veloff)
-	ifnanset(&hd.airguard_cornerpush_veloff, hd.ground_cornerpush_veloff)
+	ifnanset(&hd.airguard_cornerpush_veloff, hd.guard_cornerpush_veloff)
 
 	// Use Mugen's arbitrary value or modern target-based friction
 	if legacyCornerpush {

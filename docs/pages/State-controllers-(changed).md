@@ -1314,9 +1314,9 @@ Defaults to -1 for Ikemen characters and 0.7 for Mugen characters.
 
 See `ground.cornerpush.velmul`.
 
-### <a name="changed_hitdef_guard_hittime">guard.hittime</a>
+### <a name="changed_hitdef_guard_ctrltime">guard.ctrltime</a> (nightly build only)
 
-If the character has `ikemenversion`, this value now defaults to `ground.hittime` as documented, as opposed to `ground.slidetime`.
+If the character has `ikemenversion`, `guard.ctrltime` defaults to `guard.hittime` instead of `guard.slidetime`, so control returns when the guard stun ends.
 
 ### <a name="changed_hitdef_guardpoints">guardpoints</a>
 
