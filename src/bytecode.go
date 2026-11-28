@@ -12186,9 +12186,7 @@ type hitFallSet StateControllerBase
 
 const (
 	hitFallSet_value byte = iota
-	hitFallSet_xvel
-	hitFallSet_yvel
-	hitFallSet_zvel
+	hitFallSet_velocity
 	hitFallSet_redirectid
 )
 
@@ -12198,20 +12196,22 @@ func (sc hitFallSet) Run(c *Char, _ []int32) bool {
 		return false
 	}
 
+	redirscale := c.localscl / crun.localscl
 	f, xv, yv, zv := int32(-1), float32(math.NaN()), float32(math.NaN()), float32(math.NaN())
+
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case hitFallSet_value:
 			f = exp[0].evalI(c)
-			if len(crun.ghv.targetedBy) == 0 {
-				return false
+		case hitFallSet_velocity:
+			xv = exp[0].evalF(c) * redirscale
+			if len(exp) > 1 {
+				// Mugen has a bug where y is always the same value as x. We don't have any reason to do the same
+				yv = exp[1].evalF(c) * redirscale
 			}
-		case hitFallSet_xvel:
-			xv = exp[0].evalF(c)
-		case hitFallSet_yvel:
-			yv = exp[0].evalF(c)
-		case hitFallSet_zvel:
-			zv = exp[0].evalF(c)
+			if len(exp) > 2 {
+				zv = exp[2].evalF(c) * redirscale
+			}
 		}
 		return true
 	})

@@ -4117,12 +4117,9 @@ func (c *CharCompiler) hitFallSet(is IniSection, sc *StateControllerBase) (State
 		if !b {
 			sc.add(hitFallSet_value, sc.iToExp(-1))
 		}
-		if err := c.paramValue(is, sc, "xvel",
-			hitFallSet_xvel, VT_Float, 1, false); err != nil {
-			return err
-		}
-		if err := c.paramValue(is, sc, "yvel",
-			hitFallSet_yvel, VT_Float, 1, false); err != nil {
+		// Mugen docs describe "xvel" and "yvel" parameters, but in reality it uses "velocity"
+		if err := c.paramValue(is, sc, "velocity",
+			hitFallSet_velocity, VT_Float, 3, false); err != nil {
 			return err
 		}
 		return nil
