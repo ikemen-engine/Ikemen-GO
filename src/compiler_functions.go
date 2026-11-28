@@ -6295,6 +6295,14 @@ func (c *CharCompiler) modifyStageVar(is IniSection, sc *StateControllerBase) (S
 			modifyStageVar_bound_screenright, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "bound.zscreentop",
+			modifyStageVar_bound_zscreentop, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "bound.zscreenbottom",
+			modifyStageVar_bound_zscreenbottom, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "stageinfo.autoturn",
 			modifyStageVar_stageinfo_autoturn, VT_Bool, 1, false); err != nil {
 			return err

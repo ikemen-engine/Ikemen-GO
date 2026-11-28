@@ -10823,6 +10823,10 @@ func triggerFunctions(l *lua.LState) {
 			l.Push(lua.LNumber(sys.stage.screenleft))
 		case "bound.screenright":
 			l.Push(lua.LNumber(sys.stage.screenright))
+		case "bound.zscreentop":
+			l.Push(lua.LNumber(sys.stage.zscreentop))
+		case "bound.zscreenbottom":
+			l.Push(lua.LNumber(sys.stage.zscreenbottom))
 		case "stageinfo.localcoord.x":
 			l.Push(lua.LNumber(sys.stage.stageCamera.localcoord[0]))
 		case "stageinfo.localcoord.y":
