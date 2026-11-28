@@ -4611,6 +4611,7 @@ func (s *System) isSpeculativeFrame() bool {
 type RoundStartBackup struct {
 	charBackup    [MaxPlayerNo][]Char
 	cgiBackup     [MaxPlayerNo]CharGlobalInfo
+	aiLevel       [MaxPlayerNo]float32
 	stageBackup   Stage
 	oldWins       [2]int32
 	oldDraws      int32
@@ -4680,6 +4681,7 @@ func (bk *RoundStartBackup) Save() {
 	// Match info
 	bk.oldWins, bk.oldDraws = sys.wins, sys.draws
 	bk.oldTeamLeader = sys.teamLeader
+	bk.aiLevel = sys.aiLevel
 
 	// Save last char ID so F4 won't keep incrementing helper ID's
 	bk.lastCharId = sys.lastCharId
@@ -4724,6 +4726,16 @@ func (bk *RoundStartBackup) Restore() {
 
 			// Restore shallow copy from backup
 			*c = *bkup
+
+			// AI levels are not backed up. Keep the controller in sync with
+			// the current AI level rather than the round-start controller.
+			if c.playerNo >= 0 && c.playerNo < len(sys.aiLevel) {
+				if sys.aiLevel[c.playerNo] == 0 {
+					c.controller = c.playerNo
+				} else {
+					c.controller = ^c.playerNo
+				}
+			}
 
 			// Restore live sounds
 			//c.soundChannels = liveSounds
