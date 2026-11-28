@@ -1690,6 +1690,16 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 		s.bg = append(s.bg, bg)
 	}
 
+	// Mugen treats any nonzero parallax tile as infinite tiling
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/4219
+	if s.ikemenver[0] == 0 && s.ikemenver[1] == 0 {
+		for i := range s.bg {
+			if s.bg[i]._type == BG_Parallax && s.bg[i].anim.tile.xflag != 0 {
+				s.bg[i].anim.tile.xflag = 1
+			}
+		}
+	}
+
 	if s.stageCamera.autoZoom {
 		for i := range s.bg {
 			if s.bg[i]._type == BG_Parallax && !s.bg[i].autoresizeparallaxSet {
