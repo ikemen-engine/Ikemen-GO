@@ -102,7 +102,6 @@ type SystemStateVars struct {
 	tickCount               int
 	oldTickCount            int
 	tickCountF              float32
-	lastTick                float32
 	nextAddTime             float32
 	oldNextAddTime          float32
 	uiFrameCounter          int32
@@ -2717,21 +2716,18 @@ func (s *System) tickFrame() bool {
 // Where for instance the collision detections happen
 // Maybe tickFinalFrame() would be a better name
 func (s *System) tickNextFrame() bool {
-	return int(s.tickCountF+s.nextAddTime) > s.tickCount &&
+	return s.tickCountF+s.nextAddTime > float32(s.tickCount) &&
 		(!s.paused || s.frameStepFlag || s.oldTickCount >= s.tickCount)
 }
 
 // Returns interpolation progress between two tickFrame()'s
 // It divides the logical frame into fractions for the purpose of drawing position interpolation
+// Ticks run as soon as time passes the previous tick, so every frame sits between the last two ticks
+// At normal speed this is always 1
 func (s *System) tickInterpolation() float32 {
-	// Always synchronize here
-	// Because the final rendered frame for this logical frame should be 100% progress
-	if s.tickNextFrame() {
-		return 1
-	}
 	// Apply interpolation if enabled
 	if sys.cfg.Config.TickInterpolation {
-		progress := s.tickCountF - s.lastTick + s.nextAddTime
+		progress := s.tickCountF - float32(s.tickCount-1)
 		return Clamp(progress, 0, 1)
 	}
 	return 1
@@ -2747,14 +2743,13 @@ func (s *System) addFrameTime(t float32) bool {
 		return true
 	}
 	s.oldTickCount = s.tickCount
-	if int(s.tickCountF) > s.tickCount {
+	if s.tickCountF > float32(s.tickCount) {
 		s.tickCount++
 		return false
 	}
 	s.tickCountF += s.nextAddTime
-	if int(s.tickCountF) > s.tickCount {
+	if s.tickCountF > float32(s.tickCount) {
 		s.tickCount++
-		s.lastTick = s.tickCountF
 	}
 	s.oldNextAddTime = s.nextAddTime
 	s.nextAddTime = t
@@ -2763,7 +2758,7 @@ func (s *System) addFrameTime(t float32) bool {
 
 func (s *System) resetFrameTime() {
 	// oldTickCount is set to -1 so that tickFrame() returns true on the very first frame
-	s.tickCount, s.oldTickCount, s.tickCountF, s.lastTick = 0, -1, 0, 0
+	s.tickCount, s.oldTickCount, s.tickCountF = 0, -1, 0
 	s.nextAddTime, s.oldNextAddTime = 1, 1
 
 	s.redrawWait.nextTime = time.Now()
