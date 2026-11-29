@@ -1756,7 +1756,18 @@ func (ai *AfterImage) isActive() bool {
 	return true
 }
 
-func (ai *AfterImage) recAndCue(sd *SpriteData, playerNo int, rec bool, hitpause bool) {
+// Record the current sprite. Runs once per tick from game logic, so drawing speed doesn't affect it
+func (ai *AfterImage) record(sd *SpriteData, rec bool, hitpause bool) {
+	if len(ai.imgs) <= 0 || ai.framegap <= 0 {
+		return
+	}
+	if rec || (hitpause && ai.ignorehitpause) {
+		ai.recAfterImg(sd, hitpause)
+	}
+}
+
+// Add the recorded images to the draw list. Doesn't record or step anything
+func (ai *AfterImage) cue(sd *SpriteData, playerNo int) {
 	cgi := sys.chars[playerNo][0].stOgi()
 	oldVer := cgi.ikemenver[0] == 0 && cgi.ikemenver[1] == 0
 
@@ -1768,11 +1779,6 @@ func (ai *AfterImage) recAndCue(sd *SpriteData, playerNo int, rec bool, hitpause
 	// One draw slot per afterimage. Empty after a rollback load
 	if len(ai.drawbuf) < len(ai.palfx) {
 		ai.drawbuf = make([]SpriteData, len(ai.palfx))
-	}
-
-	// Record first
-	if rec || (hitpause && ai.ignorehitpause) {
-		ai.recAfterImg(sd, hitpause)
 	}
 
 	// Usable past frames
@@ -2185,6 +2191,23 @@ func (e *Explod) flagForRemoval() {
 	e.anim = nil
 }
 
+// Offset added to the explod's position for drawing
+func (e *Explod) drawOffset() [3]float32 {
+	off := e.relativePos
+	// Left and right pos types change relative position depending on stage camera zoom and game width
+	if e.space == Space_stage {
+		if e.postype == PT_Left {
+			off[0] = off[0] / sys.cam.Scale
+		} else if e.postype == PT_Right {
+			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
+		}
+	}
+	for i := range off {
+		off[i] += e.offset[i] + e.interpolate_pos[i]
+	}
+	return off
+}
+
 func (e *Explod) update() {
 	if e.id == IErr || e.anim == nil {
 		e.flagForRemoval()
@@ -2312,16 +2335,6 @@ func (e *Explod) update() {
 		}
 	}
 
-	off := e.relativePos
-	// Left and right pos types change relative position depending on stage camera zoom and game width
-	if e.space == Space_stage {
-		if e.postype == PT_Left {
-			off[0] = off[0] / sys.cam.Scale
-		} else if e.postype == PT_Right {
-			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
-		}
-	}
-
 	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
 	// This is also oddly one of the few updates that happen in tickFrame(), which may be wrong. But chars and projectiles do the same
 	if !e.pauseBool && sys.tickFrame() {
@@ -2333,11 +2346,8 @@ func (e *Explod) update() {
 	if !interpolated {
 		drawPos = e.pos
 	}
-	e.interPos = [3]float32{
-		drawPos[0] + e.offset[0] + off[0] + e.interpolate_pos[0],
-		drawPos[1] + e.offset[1] + off[1] + e.interpolate_pos[1],
-		drawPos[2] + e.offset[2] + off[2] + e.interpolate_pos[2],
-	}
+	off := e.drawOffset()
+	e.interPos = [3]float32{drawPos[0] + off[0], drawPos[1] + off[1], drawPos[2] + off[2]}
 
 	//if e.space == Space_screen && e.bindtime == 0 {
 	//	if e.space <= Space_motif {
@@ -2427,17 +2437,9 @@ func (e *Explod) update() {
 	}
 }
 
-func (e *Explod) cueDraw() {
-	if e.anim == nil {
-		return
-	}
-	if e.root().scf(SCF_disabled) {
-		return
-	}
-	if e.hidewithbars && sys.shouldHideWithBars() {
-		return
-	}
-
+// Build the explod's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	parent := e.parent()
 
 	facing := e.trueFacing()
@@ -2488,7 +2490,7 @@ func (e *Explod) cueDraw() {
 	fLength = fLength * e.localscl
 
 	// Set drawing position
-	drawpos := [2]float32{e.interPos[0] * e.localscl, e.interPos[1] * e.localscl}
+	drawpos := [2]float32{pos3[0] * e.localscl, pos3[1] * e.localscl}
 
 	// Init z-scale. Explods only need a local variable for this
 	// TODO: ExplodVar zscale?
@@ -2496,8 +2498,8 @@ func (e *Explod) cueDraw() {
 
 	// Apply Z axis perspective
 	if e.space == Space_stage && sys.zEnabled() {
-		zscale = sys.updateZScale(e.interPos[2], e.localscl)
-		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, e.interPos[2], zscale)
+		zscale = sys.updateZScale(pos3[2], e.localscl)
+		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale)
 	}
 
 	// Calculate base scale
@@ -2530,7 +2532,7 @@ func (e *Explod) cueDraw() {
 	sd.trans = e.trans
 	sd.alpha = alp
 	sd.layerno = e.layerno
-	sd.priority = e.sprpriority + int32(e.interPos[2]*e.localscl)
+	sd.priority = e.sprpriority + int32(pos3[2]*e.localscl)
 	sd.under = e.under
 	sd.rot = rot
 	sd.screen = e.space == Space_screen
@@ -2540,22 +2542,48 @@ func (e *Explod) cueDraw() {
 	sd.fLength = fLength
 	sd.window = ewin
 	sd.xshear = xshear
-	sd.customShader = e.customShader.renderData(!e.pauseBool)
+	sd.customShader = e.customShader.renderData(interpolate && !e.pauseBool)
 
 	if e.syncId > 0 {
 		sd.syncId = e.syncId
 		sd.syncLayer = e.syncLayer
 	}
 
-	// Record afterimage
-	if e.aimg != nil {
-		if e.aimg.isActive() {
-			e.aimg.shaderInherit = e.customShader.afterimage
-			e.aimg.recAndCue(sd, e.playerno, sys.tickNextFrame() && !e.pauseBool,
-				sys.tickNextFrame() && e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
-		} else {
-			e.aimg = nil
-		}
+	return sd
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (e *Explod) recordAfterImage() {
+	if e.aimg == nil || e.anim == nil || e.root().scf(SCF_disabled) || (e.hidewithbars && sys.shouldHideWithBars()) {
+		return
+	}
+	if !e.aimg.isActive() {
+		e.aimg = nil
+		return
+	}
+	e.aimg.shaderInherit = e.customShader.afterimage
+	off := e.drawOffset()
+	tickPos := [3]float32{e.pos[0] + off[0], e.pos[1] + off[1], e.pos[2] + off[2]}
+	e.aimg.record(e.spriteData(tickPos, false), !e.pauseBool,
+		e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
+}
+
+func (e *Explod) cueDraw() {
+	if e.anim == nil {
+		return
+	}
+	if e.root().scf(SCF_disabled) {
+		return
+	}
+	if e.hidewithbars && sys.shouldHideWithBars() {
+		return
+	}
+
+	sd := e.spriteData(e.interPos, true)
+
+	// Add afterimages. They're recorded in game logic
+	if e.aimg != nil && e.aimg.isActive() {
+		e.aimg.cue(sd, e.playerno)
 	}
 
 	// Add sprite to the appropriate layer's drawlist
@@ -2566,7 +2594,7 @@ func (e *Explod) cueDraw() {
 
 	// Add shadow if color is not 0
 	if sdwclr != 0 {
-		sdwalp := 255 - alp[1]
+		sdwalp := 255 - sd.alpha[1]
 		if sdwalp < 0 {
 			sdwalp = 256
 		}
@@ -3391,35 +3419,11 @@ func (p *Projectile) stepAnim() {
 	}
 }
 
-func (p *Projectile) cueDraw() {
-	// Nothing to draw here. Not even debug
-	if p.anim == nil {
-		return
-	}
-	if p.root().scf(SCF_disabled) {
-		return
-	}
-
-	isPaused := p.hitpause > 0 || p.pauseBool
-
-	// Projectile Clsn display
-	if sys.clsnDisplay {
-		if frm := p.anim.drawFrame(); frm != nil {
-			// Clsn1
-			boxes1 := p.getClsn(1)
-			if len(boxes1) > 0 {
-				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
-			}
-			// Clsn2
-			boxes2 := p.getClsn(2)
-			if len(boxes2) > 0 {
-				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
-			}
-		}
-	}
-
+// Build the projectile's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (p *Projectile) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	// Set position
-	pos := [2]float32{p.interPos[0] * p.localscl, p.interPos[1] * p.localscl}
+	pos := [2]float32{pos3[0] * p.localscl, pos3[1] * p.localscl}
 
 	// Calculate base scale
 	// Mugen uses "p.localscl" instead of "p.baselocalscl" but that makes the scale jump in custom states of different localcoord
@@ -3436,7 +3440,7 @@ func (p *Projectile) cueDraw() {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, p.localscl, p.interPos[2], p.zScale)
+		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale)
 	}
 
 	rot := p.rot
@@ -3478,19 +3482,58 @@ func (p *Projectile) cueDraw() {
 	sd.fLength = fLength
 	sd.window = pwin
 	sd.xshear = p.xshear
-	sd.customShader = p.customShader.renderData(!p.pauseBool && p.hitpause <= 0)
+	sd.customShader = p.customShader.renderData(interpolate && !p.pauseBool && p.hitpause <= 0)
+
+	return sd
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (p *Projectile) recordAfterImage() {
+	if p.aimg == nil || p.anim == nil || p.root().scf(SCF_disabled) {
+		return
+	}
+	if !p.aimg.isActive() {
+		p.aimg = nil
+		return
+	}
+	isPaused := p.hitpause > 0 || p.pauseBool
+	p.aimg.shaderInherit = p.customShader.afterimage
+	p.aimg.record(p.spriteData(p.pos, false), !isPaused, false)
+}
+
+func (p *Projectile) cueDraw() {
+	// Nothing to draw here. Not even debug
+	if p.anim == nil {
+		return
+	}
+	if p.root().scf(SCF_disabled) {
+		return
+	}
+
+	// Projectile Clsn display
+	if sys.clsnDisplay {
+		if frm := p.anim.drawFrame(); frm != nil {
+			// Clsn1
+			boxes1 := p.getClsn(1)
+			if len(boxes1) > 0 {
+				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
+			}
+			// Clsn2
+			boxes2 := p.getClsn(2)
+			if len(boxes2) > 0 {
+				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
+			}
+		}
+	}
+
+	sd := p.spriteData(p.interPos, true)
 
 	// Add sprite to the appropriate layer's drawlist
 	sys.spriteList.add(sd)
 
-	// Record afterimage
-	if p.aimg != nil {
-		if p.aimg.isActive() {
-			p.aimg.shaderInherit = p.customShader.afterimage
-			p.aimg.recAndCue(sd, p.playerno, sys.tickNextFrame() && !isPaused, false)
-		} else {
-			p.aimg = nil
-		}
+	// Add afterimages. They're recorded in game logic
+	if p.aimg != nil && p.aimg.isActive() {
+		p.aimg.cue(sd, p.playerno)
 	}
 
 	// Determine shadow color
@@ -13968,6 +14011,124 @@ func (c *Char) cueDebugDraw() {
 	}
 }
 
+// Build the char's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (c *Char) spriteData(p [3]float32, interpolate bool) *SpriteData {
+	pos := [2]float32{p[0]*c.localscl + c.offsetX()*c.localscl,
+		p[1]*c.localscl + c.offsetY()*c.localscl}
+
+	// Calculate base scale
+	// The scale that exists even in a blank slate character
+	basescale := [2]float32{
+		c.baselocalscl * c.zScale * c.facing,
+		c.baselocalscl * c.zScale,
+	}
+
+	// Calculate draw scale
+	drawscale := [2]float32{
+		basescale[0] * c.size.xscale * c.angleDrawScale[0],
+		basescale[1] * c.size.yscale * c.angleDrawScale[1],
+	}
+
+	// Apply Z axis perspective
+	if sys.zEnabled() {
+		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale)
+	}
+
+	//if sys.zEnabled() {
+	//	ratio := float32(1.618) // Possible stage parameter?
+	//	pos[0] *= 1 + (ratio-1)*(c.zScale-1)
+	//	pos[1] *= 1 + (ratio-1)*(c.zScale-1)
+	//	pos[1] += p[2] * c.localscl
+	//}
+
+	rot := Rotation{}
+	rotPivot := [2]float32{0, 0}
+
+	if c.csf(CSF_angledraw) {
+		rot = c.rot
+		rotPivot = [2]float32{c.angleDrawPivot[0] * c.localscl, c.angleDrawPivot[1] * c.localscl}
+		if c.facing < 0 {
+			rot.angle *= -1
+			rot.yangle *= -1
+		}
+	}
+
+	fLength := c.fLength
+	if fLength <= 0 {
+		fLength = 2048
+	}
+	fLength = fLength * c.localscl
+
+	// Determine AIR offset multiplier
+	// This must take into account both the coordinate spaces and the scale constants
+	// This seems more complicated than it ought to be. Probably because our drawing functions are different from Mugen
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/1459, 1778 and 2089
+	airOffsetFix := [2]float32{1, 1}
+	if c.playerNo != c.animPN && c.animPN >= 0 && c.animPN < len(sys.chars) && len(sys.chars[c.animPN]) > 0 {
+		self := sys.chars[c.playerNo][0]
+		owner := sys.chars[c.animPN][0]
+		airOffsetFix = [2]float32{
+			(owner.baselocalscl / self.baselocalscl) / (self.size.xscale / owner.size.xscale),
+			(owner.baselocalscl / self.baselocalscl) / (self.size.yscale / owner.size.yscale),
+		}
+	}
+
+	var cwin = [4]float32{
+		c.window[0] * basescale[0],
+		c.window[1] * basescale[1],
+		c.window[2] * basescale[0],
+		c.window[3] * basescale[1],
+	}
+
+	// Use animation backup if char used ChangeAnim during hitpause
+	anim := c.anim
+	if c.animNo >= 0 && c.anim.spr == nil && c.animBackup != nil {
+		anim = c.animBackup
+	}
+
+	// Prepare sprite data
+	charSD := newSpriteData()
+	charSD.anim = anim
+	charSD.pfx = c.getPalfx()
+	charSD.pos = pos
+	charSD.scl = drawscale
+	charSD.trans = c.trans
+	charSD.alpha = c.alpha
+	charSD.layerno = c.layerNo
+	charSD.priority = c.sprPriority + int32(c.pos[2]*c.localscl)
+	charSD.under = c.asf(ASF_drawunder)
+	charSD.rot = rot
+	charSD.rotPivot = rotPivot
+	charSD.undarken = c.ignoreDarkenTime > 0
+	charSD.facing = c.facing
+	charSD.airOffsetFix = airOffsetFix
+	charSD.projection = int32(c.projection)
+	charSD.fLength = fLength
+	charSD.xshear = c.xshear
+	charSD.window = cwin
+	charSD.customShader = c.customShader.renderData(interpolate && c.acttmp > 0)
+
+	if c.enableSyncId {
+		charSD.syncId = c.id
+		charSD.syncLayer = 0 // Character body is always at layer 0
+	}
+	return charSD
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (c *Char) recordAfterImage() {
+	if c.aimg == nil || c.helperIndex < 0 || c.scf(SCF_disabled) || c.anim == nil {
+		return
+	}
+	if !c.aimg.isActive() {
+		c.aimg = nil
+		return
+	}
+	c.aimg.shaderInherit = c.customShader.afterimage
+	c.aimg.record(c.spriteData(c.pos, false), c.acttmp > 0, c.hitPause())
+}
+
 // Prepare character sprites for drawing
 func (c *Char) cueDraw() {
 	if c.helperIndex < 0 || c.scf(SCF_disabled) {
@@ -13979,120 +14140,11 @@ func (c *Char) cueDraw() {
 
 	// Add char sprite
 	if c.anim != nil {
-		pos := [2]float32{c.interPos[0]*c.localscl + c.offsetX()*c.localscl,
-			c.interPos[1]*c.localscl + c.offsetY()*c.localscl}
+		charSD := c.spriteData(c.interPos, true)
 
-		// Calculate base scale
-		// The scale that exists even in a blank slate character
-		basescale := [2]float32{
-			c.baselocalscl * c.zScale * c.facing,
-			c.baselocalscl * c.zScale,
-		}
-
-		// Calculate draw scale
-		drawscale := [2]float32{
-			basescale[0] * c.size.xscale * c.angleDrawScale[0],
-			basescale[1] * c.size.yscale * c.angleDrawScale[1],
-		}
-
-		// Apply Z axis perspective
-		if sys.zEnabled() {
-			pos = sys.drawposXYfromZ(pos, c.localscl, c.interPos[2], c.zScale)
-		}
-
-		//if sys.zEnabled() {
-		//	ratio := float32(1.618) // Possible stage parameter?
-		//	pos[0] *= 1 + (ratio-1)*(c.zScale-1)
-		//	pos[1] *= 1 + (ratio-1)*(c.zScale-1)
-		//	pos[1] += c.interPos[2] * c.localscl
-		//}
-
-		rot := Rotation{}
-		rotPivot := [2]float32{0, 0}
-
-		if c.csf(CSF_angledraw) {
-			rot = c.rot
-			rotPivot = [2]float32{c.angleDrawPivot[0] * c.localscl, c.angleDrawPivot[1] * c.localscl}
-			if c.facing < 0 {
-				rot.angle *= -1
-				rot.yangle *= -1
-			}
-		}
-
-		fLength := c.fLength
-		if fLength <= 0 {
-			fLength = 2048
-		}
-		fLength = fLength * c.localscl
-
-		rec := sys.tickNextFrame() && c.acttmp > 0
-
-		//if rec {
-		//	c.aimg.recAfterImg(sdf(), c.hitPause())
-		//}
-
-		// Determine AIR offset multiplier
-		// This must take into account both the coordinate spaces and the scale constants
-		// This seems more complicated than it ought to be. Probably because our drawing functions are different from Mugen
-		// https://github.com/ikemen-engine/Ikemen-GO/issues/1459, 1778 and 2089
-		airOffsetFix := [2]float32{1, 1}
-		if c.playerNo != c.animPN && c.animPN >= 0 && c.animPN < len(sys.chars) && len(sys.chars[c.animPN]) > 0 {
-			self := sys.chars[c.playerNo][0]
-			owner := sys.chars[c.animPN][0]
-			airOffsetFix = [2]float32{
-				(owner.baselocalscl / self.baselocalscl) / (self.size.xscale / owner.size.xscale),
-				(owner.baselocalscl / self.baselocalscl) / (self.size.yscale / owner.size.yscale),
-			}
-		}
-
-		var cwin = [4]float32{
-			c.window[0] * basescale[0],
-			c.window[1] * basescale[1],
-			c.window[2] * basescale[0],
-			c.window[3] * basescale[1],
-		}
-
-		// Use animation backup if char used ChangeAnim during hitpause
-		anim := c.anim
-		if c.animNo >= 0 && c.anim.spr == nil && c.animBackup != nil {
-			anim = c.animBackup
-		}
-
-		// Prepare sprite data
-		charSD := newSpriteData()
-		charSD.anim = anim
-		charSD.pfx = c.getPalfx()
-		charSD.pos = pos
-		charSD.scl = drawscale
-		charSD.trans = c.trans
-		charSD.alpha = c.alpha
-		charSD.layerno = c.layerNo
-		charSD.priority = c.sprPriority + int32(c.pos[2]*c.localscl)
-		charSD.under = c.asf(ASF_drawunder)
-		charSD.rot = rot
-		charSD.rotPivot = rotPivot
-		charSD.undarken = c.ignoreDarkenTime > 0
-		charSD.facing = c.facing
-		charSD.airOffsetFix = airOffsetFix
-		charSD.projection = int32(c.projection)
-		charSD.fLength = fLength
-		charSD.xshear = c.xshear
-		charSD.window = cwin
-		charSD.customShader = c.customShader.renderData(c.acttmp > 0)
-
-		if c.enableSyncId {
-			charSD.syncId = c.id
-			charSD.syncLayer = 0 // Character body is always at layer 0
-		}
-
-		// Record afterimage
-		if c.aimg != nil {
-			if c.aimg.isActive() {
-				c.aimg.shaderInherit = c.customShader.afterimage
-				c.aimg.recAndCue(charSD, c.playerNo, rec, sys.tickNextFrame() && c.hitPause())
-			} else {
-				c.aimg = nil
-			}
+		// Add afterimages. They're recorded in game logic
+		if c.aimg != nil && c.aimg.isActive() {
+			c.aimg.cue(charSD, c.playerNo)
 		}
 
 		// Hitshake effect

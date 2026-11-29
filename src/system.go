@@ -2882,6 +2882,23 @@ func (s *System) clearSpriteData() {
 	}
 }
 
+// Record afterimages for every object. Order doesn't matter since each afterimage is independent
+func (s *System) recordAfterImages() {
+	for i := range s.projs {
+		for _, p := range s.projs[i] {
+			p.recordAfterImage()
+		}
+	}
+	for _, c := range s.charList.runOrder {
+		c.recordAfterImage()
+	}
+	for i := range s.explods {
+		for _, e := range s.explods[i] {
+			e.recordAfterImage()
+		}
+	}
+}
+
 // Centralized call of every cueDraw()
 func (s *System) cueDraw() {
 	// No need to cue when we won't render
@@ -3163,6 +3180,12 @@ func (s *System) action() {
 			c.customBounds.X.expire()
 			c.customBounds.Z.expire()
 		}
+	}
+
+	// Record afterimages once per tick, after everything has moved
+	// Recording while drawing would skip ticks that aren't drawn
+	if s.tickNextFrame() {
+		s.recordAfterImages()
 	}
 
 	// Adjust game speed
@@ -4488,7 +4511,7 @@ func (s *System) runMatch() (reload bool) {
 		s.cueDraw()
 		s.renderFrame()
 
-		// End the step only after drawing, so sprites and afterimages update like on a normal frame
+		// End the step only after drawing, so sprites update like on a normal frame
 		s.frameStepFlag = false
 
 		// Update system. Break if update returns false (engine shutdown).
