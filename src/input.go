@@ -1959,6 +1959,11 @@ func (ai *AiInput) Buttons() [14]bool {
 
 // AI button jamming
 func (ai *AiInput) Update(level float32) {
+	ai.update(level, Rand)
+}
+
+// The rollback desync test passes its own RNG generator here so it doesn't change the match's RNG.
+func (ai *AiInput) update(level float32, randRange func(int32, int32) int32) {
 	// Not during intros and win poses
 	if sys.intro != 0 {
 		ai.dirt, ai.at, ai.bt, ai.ct = 0, 0, 0, 0
@@ -1974,8 +1979,8 @@ func (ai *AiInput) Update(level float32) {
 		(*t)--
 		if *t <= 0 {
 			// TODO: Balance AI Scaling
-			if Rand(1, chance) == 1 {
-				*t = Rand(1, time)
+			if randRange(1, chance) == 1 {
+				*t = randRange(1, time)
 				return true
 			}
 			*t = 0
@@ -1985,7 +1990,7 @@ func (ai *AiInput) Update(level float32) {
 
 	// Pick a random single direction
 	if jam(&ai.dirt) {
-		ai.dir = Rand(0, 7)
+		ai.dir = randRange(0, 7)
 	}
 
 	chance, time = int32((-11.25*level+165)*7), 30

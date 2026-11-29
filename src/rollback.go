@@ -6,6 +6,7 @@ import (
 	"hash/crc32"
 	"log"
 	"math"
+	"math/rand/v2"
 	"net"
 	"os"
 	"strings"
@@ -205,9 +206,9 @@ func (rs *RollbackSystem) runFrame() bool {
 
 	if rs.session.syncTest && rs.session.netTime == 0 {
 		if rs.session.config.DesyncTestAI {
-			buffer = getAIInputs(0)
+			buffer = rs.session.testAIInput(0)
 			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(0), buffer, len(buffer))
-			buffer = getAIInputs(1)
+			buffer = rs.session.testAIInput(1)
 			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(1), buffer, len(buffer))
 		} else {
 			buffer = rs.getInputs(0)
@@ -239,16 +240,7 @@ func (rs *RollbackSystem) runFrame() bool {
 			// Commit this frame to GGPO even if this frame exits gameplay.
 			keepRunning := rs.simulateFrame()
 
-			defer func() {
-				if re := recover(); re != nil {
-					if rs.session.config.DesyncTest {
-						rs.session.log.updateStateLogs()
-						rs.session.log.saveStateLogs()
-						panic("RaiseDesyncError")
-					}
-				}
-			}()
-
+			defer rs.session.reportAdvancePanic()
 			err := rs.session.backend.AdvanceFrame(rs.session.LiveChecksum())
 			if err != nil {
 				panic(err)
@@ -304,27 +296,8 @@ func (rs *RollbackSystem) simulateFrame() bool {
 	}
 }
 
-func getAIInputs(player int) []byte {
-	var ib InputBits
-	ib.SetInputAI(player)
-	return append(encodeInputs(ib), make([]byte, 6)...)
-}
-
-func (ib *InputBits) SetInputAI(in int) {
-	*ib = InputBits(Btoi(sys.aiInput[in].U()) |
-		Btoi(sys.aiInput[in].D())<<1 |
-		Btoi(sys.aiInput[in].L())<<2 |
-		Btoi(sys.aiInput[in].R())<<3 |
-		Btoi(sys.aiInput[in].a())<<4 |
-		Btoi(sys.aiInput[in].b())<<5 |
-		Btoi(sys.aiInput[in].c())<<6 |
-		Btoi(sys.aiInput[in].x())<<7 |
-		Btoi(sys.aiInput[in].y())<<8 |
-		Btoi(sys.aiInput[in].z())<<9 |
-		Btoi(sys.aiInput[in].s())<<10 |
-		Btoi(sys.aiInput[in].d())<<11 |
-		Btoi(sys.aiInput[in].w())<<12 |
-		Btoi(sys.aiInput[in].m())<<13)
+func (rs *RollbackSession) testAIInput(player int) []byte {
+	return append(encodeInputs(InputBits(rs.testAIButtons(player))), make([]byte, 6)...)
 }
 
 func readI16(b []byte) int16 {
@@ -537,6 +510,8 @@ type RollbackSession struct {
 	inputs              map[int][MaxPlayerNo]InputBits
 	analogInputs        map[int][MaxPlayerNo][6]int8
 	config              RollbackProperties
+	testAI              [2]AiInput
+	testRandom          *rand.Rand
 	log                 RollbackLogger
 	timestamp           string
 	netTime             int32
@@ -765,16 +740,7 @@ func (r *RollbackSession) AdvanceFrame(flags int) {
 		}
 		// As in runFrame(): commit rollback re-simulated frames to GGPO even if this frame exits gameplay.
 		_ = sys.rollback.simulateFrame()
-		defer func() {
-			if re := recover(); re != nil {
-				if r.config.DesyncTest {
-					r.log.updateStateLogs()
-					r.log.saveStateLogs()
-					panic("RaiseDesyncError")
-				}
-			}
-		}()
-
+		defer r.reportAdvancePanic()
 		// Notify GGPO that frame has advanced
 		err := r.backend.AdvanceFrame(r.LiveChecksum())
 		if err != nil {
@@ -826,6 +792,24 @@ func (r *RollbackSession) OnEvent(info *ggpo.Event) {
 	}
 }
 
+// Generate the offline test inputs without advancing the match's random state.
+func (rs *RollbackSession) testAIButtons(player int) uint16 {
+	if rs.testRandom == nil {
+		rs.testRandom = rand.New(rand.NewPCG(uint64(uint32(sys.randseed)), 1))
+	}
+	ai := &rs.testAI[player]
+	ai.update(float32(sys.cfg.Options.Difficulty), func(min, max int32) int32 {
+		return min + rs.testRandom.Int32N(max-min+1)
+	})
+	var buttons uint16
+	for i, down := range ai.Buttons() {
+		if down {
+			buttons |= 1 << uint(i)
+		}
+	}
+	return buttons
+}
+
 func NewRollbackSession(config RollbackProperties) RollbackSession {
 	r := RollbackSession{}
 	r.saveStates = make(map[int]*GameState)
@@ -845,6 +829,17 @@ func NewRollbackSession(config RollbackProperties) RollbackSession {
 
 func encodeInputs(inputs InputBits) []byte {
 	return writeI16(int16(inputs))
+}
+
+// Keep the original GGPO error after saving any requested state logs.
+func (rs *RollbackSession) reportAdvancePanic() {
+	if failure := recover(); failure != nil {
+		if rs.config.DesyncTest {
+			rs.log.updateStateLogs()
+			rs.log.saveStateLogs()
+		}
+		panic(failure)
+	}
 }
 
 func (rs *RollbackSession) LiveChecksum() uint32 {
