@@ -2228,15 +2228,24 @@ func (e *Explod) update() {
 
 	oldVer := e.root().gi().mugenver[0] != 1 || e.root().gi().mugenver[1] != 1
 
+	// Position used for drawing. Differs from e.pos only between ticks
+	var drawPos [3]float32
+	interpolated := false
+
 	if !e.pauseBool {
 		// Bind explod to player
 		// In Mugen, this only happens while the explod is not paused
 		if e.bindtime != 0 &&
 			(e.space == Space_stage || (e.space == Space_screen && (e.postype <= PT_P2 || oldVer))) {
 			if bindchar := sys.playerID(e.bindId); bindchar != nil {
-				e.pos[0] = bindchar.interPos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
-				e.pos[1] = bindchar.interPos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
-				e.pos[2] = bindchar.interPos[2] * bindchar.localscl / e.localscl
+				// Logic follows the char's tick position. Drawing follows its interpolated position
+				e.pos[0] = bindchar.pos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
+				e.pos[1] = bindchar.pos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
+				e.pos[2] = bindchar.pos[2] * bindchar.localscl / e.localscl
+				drawPos[0] = bindchar.interPos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
+				drawPos[1] = bindchar.interPos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
+				drawPos[2] = bindchar.interPos[2] * bindchar.localscl / e.localscl
+				interpolated = true
 			} else {
 				// Doesn't seem necessary to do this, since MUGEN 1.1 seems to carry bindtime even if
 				// you change bindId to something that doesn't point to any character
@@ -2245,11 +2254,14 @@ func (e *Explod) update() {
 				// e.setAllPosY(e.pos[1])
 			}
 		} else {
-			// Interpolate position
+			// Logic stays on the tick position so movement doesn't depend on game speed
+			// Only the drawn position is interpolated
+			e.pos = e.newPos
 			spd := sys.tickInterpolation()
-			for i := range e.pos {
-				e.pos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
+			for i := range drawPos {
+				drawPos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
 			}
+			interpolated = true
 		}
 	}
 
@@ -2318,10 +2330,13 @@ func (e *Explod) update() {
 
 	// Interpolated position
 	// With z-axis it's important that we don't use localscl here yet
+	if !interpolated {
+		drawPos = e.pos
+	}
 	e.interPos = [3]float32{
-		e.pos[0] + e.offset[0] + off[0] + e.interpolate_pos[0],
-		e.pos[1] + e.offset[1] + off[1] + e.interpolate_pos[1],
-		e.pos[2] + e.offset[2] + off[2] + e.interpolate_pos[2],
+		drawPos[0] + e.offset[0] + off[0] + e.interpolate_pos[0],
+		drawPos[1] + e.offset[1] + off[1] + e.interpolate_pos[1],
+		drawPos[2] + e.offset[2] + off[2] + e.interpolate_pos[2],
 	}
 
 	//if e.space == Space_screen && e.bindtime == 0 {
