@@ -33,6 +33,13 @@ const (
 	MaxPlayerNo     = MaxSimul*2 + MaxAttachedChar
 )
 
+// Tracks the ground-level camera view used to limit character movement on the Z axis.
+type zScreen struct {
+	ground        Camera
+	previous      bodyBounds // Visible standing bodies before this tick's movement.
+	active, ready bool
+}
+
 // The variables placed in this struct will be saved/loaded automatically by game states
 // Note: Still need to deep copy pointers etc like usual
 // TODO: Testing the changes and cleaning up
@@ -48,6 +55,7 @@ type SystemStateVars struct {
 	inputRemap [MaxPlayerNo]int
 	aiLevel    [MaxPlayerNo]float32
 	cam        Camera
+	zScreen    zScreen
 
 	pausetime          int32
 	pausebg            bool
@@ -134,6 +142,7 @@ type SystemStateVars struct {
 	playBgmFlg       bool
 
 	keyInput            Key
+	keyInputFrame       int32
 	keyString           string
 	lastInputController int
 	uiLastInputToken    string
@@ -1003,7 +1012,7 @@ func (s *System) renderFrame() {
 	}
 
 	x, y, scl := s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale()
-	dx, dy, dscl := s.zoom.computeCamera(x, y, scl)
+	dx, dy, dscl := s.zoom.drawCamera(x, y, scl)
 	s.draw(dx, dy, dscl)
 
 	// Lua
@@ -1027,7 +1036,11 @@ func (s *System) renderFrame() {
 
 func (s *System) update() bool {
 	s.frameCounter++
+	return s.presentFrame()
+}
 
+// Like update, but rollback advances frameCounter in simulateFrame.
+func (s *System) presentFrame() bool {
 	// preMatchTime normally follows the local UI clock until gameplay begins.
 	// Preserve the synchronized prematch time while rollback waits for its first frame.
 	rollbackMatchStarting := s.rollback.session != nil && s.rollback.netConnection != nil
@@ -1714,6 +1727,14 @@ func (s *System) uiEnsureCommandLists(total int) error {
 	return nil
 }
 
+// Lua menus keep the connection in System. Rollback moves it during a match.
+func (s *System) inputConnection() *NetConnection {
+	if s.netConnection != nil {
+		return s.netConnection
+	}
+	return s.rollback.netConnection
+}
+
 func (s *System) netplay() bool {
 	return s.rollback.session != nil || s.netConnection != nil || s.replayFile != nil
 }
@@ -1881,6 +1902,8 @@ func (s *System) palfxvar2(x int32, y int32) float32 {
 			n = pfx.eColor
 		case 2:
 			n = pfx.eHue
+		case 3:
+			n = pfx.eScroll
 		default:
 			n = 0
 		}
@@ -2171,9 +2194,12 @@ func (s *System) zEnabled() bool {
 // Convert X and Y drawing position to Z perspective
 func (s *System) drawposXYfromZ(inpos [2]float32, localscl, zpos, zscale float32) (outpos [2]float32) {
 	outpos[0] = (inpos[0]-s.cam.Pos[0])*zscale + s.cam.Pos[0]
-	outpos[1] = inpos[1] * zscale
-	outpos[1] += s.posZtoYoffset(zpos, localscl) // "Z" position
+	outpos[1] = s.drawposYfromZ(inpos[1], localscl, zpos, zscale)
 	return
+}
+
+func (s *System) drawposYfromZ(y, localscl, zpos, zscale float32) float32 {
+	return y*zscale + s.posZtoYoffset(zpos, localscl)
 }
 
 // Convert Z logic position to Y drawing offset
@@ -2562,6 +2588,7 @@ func (s *System) resetRound() {
 
 	s.cam.stageCamera = s.stage.stageCamera
 	s.cam.Init()
+	s.zScreen = zScreen{}
 
 	if s.stage.resetbg || stageSwap {
 		s.stage.reset()
@@ -2859,6 +2886,92 @@ func (s *System) cueDraw() {
 	s.explodCueDraw()
 }
 
+func (s *System) zScreenEnabled() bool {
+	return s.stage != nil && s.zEnabled() && s.cam.View == Fighting_View && s.cam.BaseScale() > 0
+}
+
+func (s *System) zScreenMargins() (top, bottom float32) {
+	base := s.stage.localscl * s.cam.BaseScale()
+	return s.stage.zscreentop * base, s.stage.zscreenbottom * base
+}
+
+func (s *System) zScreenBeginTick() {
+	s.zScreen.ready = false
+	if !s.zScreenEnabled() {
+		s.zScreen = zScreen{}
+		return
+	}
+	if !s.zScreen.active {
+		g := newCamera()
+		g.stageCamera = s.stage.stageCamera
+		g.Init()
+		g.Update(g.startzoom, g.Pos[0], g.Pos[1])
+		s.zScreen = zScreen{ground: *g, active: true}
+	}
+	for _, c := range s.charList.runOrder {
+		c.zScreenOldZ, c.zScreenOldValid = c.pos[2]*c.localscl, true
+		c.zScreenOldVisible = false
+		if c.usesZScreenBound() {
+			g := &s.zScreen.ground
+			scale := g.Scale / g.BaseScale()
+			top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
+			tm, bm := s.zScreenMargins()
+			// A character already cropped at round start must not recenter the
+			// camera merely because containment is now the default.
+			c.zScreenOldVisible = (top-tm)*scale+g.GroundLevel()-g.Pos[1] >= -0.001 &&
+				(bottom+bm)*scale+g.GroundLevel()-g.Pos[1] <= s.gameHeight+0.001
+		}
+	}
+}
+
+// Use the same ground-level view to limit each character's Z movement
+func (s *System) zScreenStep() {
+	if !s.zScreenEnabled() || !s.zScreen.active {
+		return
+	}
+	g := &s.zScreen.ground
+	g.ResetTracking()
+	s.zScreen.previous = bodyBounds{}
+	for _, c := range s.charList.runOrder {
+		if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
+			pos := c.pos
+			pos[1] = 0
+			c.track(g, pos)
+			if c.usesZScreenBound() && c.zScreenOldVisible {
+				top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
+				g.bodyBounds.track(top, bottom, 0)
+				s.zScreen.previous.track(top, bottom, 0)
+			}
+		}
+	}
+	x, y, scale := g.action(g.Pos[0], g.Pos[1], g.Scale/g.BaseScale(), s.supertime > 0 || s.pausetime > 0)
+	g.Update(scale, x, y)
+	// Limit camera travel in Z so positions visible before movement stay in view at the new zoom
+	intendedBodies := g.bodyBounds
+	g.bodyBounds = s.zScreen.previous
+	groundY := g.Pos[1]/scale - g.zwithoutbound*g.BaseScale()
+	if lo, hi, ok := g.zScreenCameraRange(scale, groundY); ok {
+		z := Clamp(g.zwithoutbound*g.BaseScale(), lo, hi) / g.BaseScale()
+		y += (z - g.zwithoutbound) * g.BaseScale() * scale
+		g.zwithoutbound = z
+		g.Update(scale, x, y)
+	}
+	g.bodyBounds = intendedBodies
+	s.zScreen.ready = true
+	s.zScreenApply()
+}
+
+func (s *System) zScreenApply() bool {
+	if !s.zScreenEnabled() || !s.zScreen.active {
+		return false
+	}
+	changed := false
+	for _, c := range s.charList.runOrder {
+		changed = c.zScreenBound() || changed
+	}
+	return changed
+}
+
 func (s *System) screenleft() float32 {
 	return float32(s.stage.screenleft) * s.stage.localscl
 }
@@ -2905,6 +3018,7 @@ func (s *System) action() {
 		// Z axis player limits
 		s.zmin = s.stage.topbound * s.stage.localscl
 		s.zmax = s.stage.botbound * s.stage.localscl
+		s.zScreenBeginTick()
 		//s.bgPalFX.step()
 
 		if s.envcol_time > 0 {
@@ -2943,6 +3057,7 @@ func (s *System) action() {
 
 		// Run the main character logic
 		s.charList.action()
+		s.zScreenStep()
 
 		// The following must be placed after char action or they will lag behind 1 frame
 		s.allPalFX.step()
@@ -2966,6 +3081,20 @@ func (s *System) action() {
 	if s.tickNextFrame() {
 		s.globalCollision() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
+		if s.zScreenApply() {
+			s.cam.ResetTracking()
+			for _, c := range s.charList.runOrder {
+				if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
+					c.track(&s.cam, c.interPos)
+				}
+			}
+		}
+	}
+
+	for i := range s.projs {
+		for _, p := range s.projs[i] {
+			p.stepAnim()
+		}
 	}
 
 	// Run camera
@@ -2981,6 +3110,8 @@ func (s *System) action() {
 		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
 	}
 	s.cam.Update(scl, x, y)
+	// ScreenPos reads this, so it must be computed in logic, not when drawing.
+	s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
 	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
 	if s.xmin > s.xmax {
@@ -4558,10 +4689,9 @@ func (s *System) gameLogicSpeed() int32 {
 
 func (s *System) gameRenderSpeed() int {
 	var spd int32
-	if !s.gameRunning || s.motif.me.active || s.rollback.session != nil || s.replayFile != nil {
-		// Standalone Lua screens and the Lua-driven pause menu execute one
-		// complete update-and-draw frame per call. Rollback is also fixed at 60 Hz.
-		// TODO: Rollback should render at Framerate but sync at Gamespeed
+	if !s.gameRunning || s.motif.me.active || s.netplay() {
+		// Lua screens, netplay and replay playback use a 60 Hz input clock.
+		// TODO: Render between input frames at the configured framerate.
 		spd = 60
 	} else {
 		spd = int32(s.cfg.Video.Framerate)
@@ -4595,6 +4725,7 @@ func (s *System) isSpeculativeFrame() bool {
 type RoundStartBackup struct {
 	charBackup    [MaxPlayerNo][]Char
 	cgiBackup     [MaxPlayerNo]CharGlobalInfo
+	aiLevel       [MaxPlayerNo]float32
 	stageBackup   Stage
 	oldWins       [2]int32
 	oldDraws      int32
@@ -4664,6 +4795,7 @@ func (bk *RoundStartBackup) Save() {
 	// Match info
 	bk.oldWins, bk.oldDraws = sys.wins, sys.draws
 	bk.oldTeamLeader = sys.teamLeader
+	bk.aiLevel = sys.aiLevel
 
 	// Save last char ID so F4 won't keep incrementing helper ID's
 	bk.lastCharId = sys.lastCharId
@@ -4708,6 +4840,16 @@ func (bk *RoundStartBackup) Restore() {
 
 			// Restore shallow copy from backup
 			*c = *bkup
+
+			// AI levels are not backed up. Keep the controller in sync with
+			// the current AI level rather than the round-start controller.
+			if c.playerNo >= 0 && c.playerNo < len(sys.aiLevel) {
+				if sys.aiLevel[c.playerNo] == 0 {
+					c.controller = c.playerNo
+				} else {
+					c.controller = ^c.playerNo
+				}
+			}
 
 			// Restore live sounds
 			//c.soundChannels = liveSounds
@@ -5363,8 +5505,10 @@ func (s *Select) ValidatePalette(charRef, requested int) int {
 		return 1
 	}
 	// If the requested index exists, return it
-	if slices.ContainsFunc(sc.pal, func(real int32) bool { return int(real) == requested }) {
-		return requested
+	for _, real := range sc.pal {
+		if int(real) == requested {
+			return requested
+		}
 	}
 	// Otherwise, return the next valid one (circular)
 	for _, real := range sc.pal {
@@ -6444,6 +6588,10 @@ func (l *Loader) loadCharacter(pn int, attached bool) int {
 		// TODO: Should ModifyPlayer persist or not across matches?
 		p.resetModifyPlayer()
 
+		// The chosen movelist is per match
+		// TODO: Likewise, maybe this can persist?
+		p.movelist = 0
+
 		// Prepare success message
 		if attached {
 			tstr = fmt.Sprintf("Same attached char kept: %v", cdef)
@@ -7183,6 +7331,15 @@ func (z *ZoomEffect) update() {
 			z.reset()
 		}
 	}
+}
+
+// Camera for sys.draw(). An active zoom uses the result from the last logic frame.
+func (z *ZoomEffect) drawCamera(x, y, scl float32) (dx, dy, dscl float32) {
+	if !z.active {
+		z.resultPos, z.resultScale = [2]float32{x, y}, scl
+		return x, y, scl
+	}
+	return z.resultPos[0], z.resultPos[1], z.resultScale
 }
 
 // Compute the camera position and scale used for sys.draw()

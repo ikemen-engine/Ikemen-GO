@@ -43,6 +43,7 @@ const (
 	CSF_posfreeze
 	CSF_screenbound
 	CSF_depthbound
+	CSF_zscreenbound
 )
 
 // Flags set by AssertSpecial. They are reset together every frame
@@ -177,17 +178,25 @@ type DebugClsn struct {
 	palTex Texture // Reusable texture with the Clsn color
 }
 
-func (dc *DebugClsn) Add(boxes []ClsnFinal, x, y, facing float32) {
+func (dc *DebugClsn) Add(boxes []ClsnFinal, x, y, facing, localscl, zpos, zScale float32) {
 	if len(boxes) == 0 {
 		return
+	}
+
+	// Follow the char's Z perspective when enabled. Disabled keeps boxes flat and data accurate
+	if sys.cfg.Debug.ClsnPerspective && sys.zEnabled() {
+		pos := sys.drawposXYfromZ([2]float32{x, y}, localscl, zpos, zScale)
+		x, y = pos[0], pos[1]
+	} else {
+		zScale = 1
 	}
 
 	// Apply camera transform
 	x = (x - sys.cam.Pos[0]) * sys.cam.Scale
 	y = (y*sys.cam.Scale - sys.cam.Pos[1]) + sys.cam.GroundLevel()
 
-	xs := sys.cam.Scale
-	ys := sys.cam.Scale
+	xs := sys.cam.Scale * zScale
+	ys := sys.cam.Scale * zScale
 
 	for _, box := range boxes {
 		left := box.rect[0]
@@ -1441,6 +1450,7 @@ func newAfterImage() *AfterImage {
 	if len(ai.palfx) > 0 && ai.palfx[0] != nil {
 		ai.palfx[0].eColor = 1
 		ai.palfx[0].eHue = 0
+		ai.palfx[0].eScroll = 0
 		ai.palfx[0].eInvertall = false
 		ai.palfx[0].eInvertblend = 0
 		ai.palfx[0].eAdd = [...]int32{30, 30, 30}
@@ -1460,6 +1470,12 @@ func (ai *AfterImage) setPalColor(color int32) {
 func (ai *AfterImage) setPalHueShift(huesh int32) {
 	if len(ai.palfx) > 0 {
 		ai.palfx[0].eHue = (float32(Clamp(huesh, -256, 256)) / 512)
+	}
+}
+
+func (ai *AfterImage) setPalScroll(scroll int32) {
+	if len(ai.palfx) > 0 {
+		ai.palfx[0].eScroll = float32(scroll) / 256
 	}
 }
 
@@ -1568,6 +1584,7 @@ func (ai *AfterImage) setup(c *Char) {
 	for i := 1; i < len(ai.palfx); i++ {
 		ai.palfx[i].eColor = ai.palfx[i-1].eColor
 		ai.palfx[i].eHue = ai.palfx[i-1].eHue
+		ai.palfx[i].eScroll = ai.palfx[i-1].eScroll
 		ai.palfx[i].eInvertall = ai.palfx[i-1].eInvertall
 		ai.palfx[i].eInvertblend = ai.palfx[i-1].eInvertblend
 
@@ -2584,6 +2601,7 @@ func (e *Explod) resetInterpolation(pfd *PalFXDef) {
 			if i < 2 {
 				pfd.icolor[i] = pfd.color
 				pfd.ihue[i] = pfd.hue
+				pfd.iscroll[i] = pfd.scroll
 			}
 		}
 	}
@@ -2626,7 +2644,7 @@ func (e *Explod) bakeInterpolation() {
 
 	if e.ownpal && e.palfx.interpolate {
 		pf := e.palfx
-		pf.mul, pf.add, pf.color, pf.hue = pf.interpolatedValues()
+		pf.mul, pf.add, pf.color, pf.hue, pf.scroll = pf.interpolatedValues()
 	}
 }
 
@@ -2658,6 +2676,7 @@ func (e *Explod) startInterpolation(pfd *PalFXDef) {
 		pfd.add = [3]int32{0, 0, 0}
 		pfd.color = 1
 		pfd.hue = 0
+		pfd.scroll = 0
 	}
 }
 
@@ -3061,8 +3080,8 @@ func (p *Projectile) getClsn(group int32) []ClsnFinal {
 
 	// Apply projectile scale
 	scale := [2]float32{
-		p.clsnScale[0] * p.localscl * p.zScale,
-		p.clsnScale[1] * p.localscl * p.zScale,
+		p.clsnScale[0] * p.localscl,
+		p.clsnScale[1] * p.localscl,
 	}
 
 	for _, r := range rects {
@@ -3082,10 +3101,10 @@ func (p *Projectile) getClsn(group int32) []ClsnFinal {
 }
 
 // Sorts a group of projectiles by distance from the first projectile
-func (p *Projectile) sortOthersByDistance(projectiles []*Projectile) []*Projectile {
+func (p *Projectile) sortOthersByDistance(others []*Projectile) {
 	// We only need to sort if there are two or more projectiles
-	if len(projectiles) < 2 {
-		return projectiles
+	if len(others) < 2 {
+		return
 	}
 
 	// Local struct for sorting
@@ -3094,10 +3113,10 @@ func (p *Projectile) sortOthersByDistance(projectiles []*Projectile) []*Projecti
 		dist float32
 	}
 
-	pairs := make([]pair, len(projectiles))
+	pairs := make([]pair, len(others))
 
 	// Compute distances of all projectiles
-	for idx, pr := range projectiles {
+	for idx, pr := range others {
 		// Compute squared distance
 		dx := p.pos[0]*p.localscl - pr.pos[0]*pr.localscl
 		dy := p.pos[1]*p.localscl - pr.pos[1]*pr.localscl
@@ -3119,10 +3138,8 @@ func (p *Projectile) sortOthersByDistance(projectiles []*Projectile) []*Projecti
 
 	// Write back sorted projectiles
 	for i, pair := range pairs {
-		projectiles[i] = pair.pr
+		others[i] = pair.pr
 	}
-
-	return projectiles
 }
 
 // This function only checks if a projectile hits another projectile
@@ -3303,6 +3320,21 @@ func (p *Projectile) tick() {
 	}
 }
 
+// Step the animation in game logic so rollback, which doesn't draw, keeps it in sync.
+func (p *Projectile) stepAnim() {
+	if p.anim == nil || p.root().scf(SCF_disabled) || p.hitpause > 0 || p.pauseBool {
+		return
+	}
+	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
+	// In the case of projectiles this can be seen with Clsn display
+	if sys.tickFrame() {
+		p.anim.UpdateSprite()
+	}
+	if sys.tickNextFrame() {
+		p.anim.Action()
+	}
+}
+
 func (p *Projectile) cueDraw() {
 	// Nothing to draw here. Not even debug
 	if p.anim == nil {
@@ -3314,30 +3346,20 @@ func (p *Projectile) cueDraw() {
 
 	isPaused := p.hitpause > 0 || p.pauseBool
 
-	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
-	// In the case of projectiles this can be seen with Clsn display
-	if !isPaused && sys.tickFrame() {
-		p.anim.UpdateSprite()
-	}
-
 	// Projectile Clsn display
 	if sys.clsnDisplay {
 		if frm := p.anim.drawFrame(); frm != nil {
 			// Clsn1
 			boxes1 := p.getClsn(1)
 			if len(boxes1) > 0 {
-				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing)
+				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
 			}
 			// Clsn2
 			boxes2 := p.getClsn(2)
 			if len(boxes2) > 0 {
-				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing)
+				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
 			}
 		}
-	}
-
-	if sys.tickNextFrame() && !isPaused {
-		p.anim.Action() // TODO: Placing this in cueDraw is a bit unusual. Confirm if it's right
 	}
 
 	// Set position
@@ -3862,6 +3884,9 @@ type Char struct {
 	pos                 [3]float32 // The true position
 	interPos            [3]float32 // Interpolated position. For the visuals when game and logic speed are different
 	oldPos              [3]float32 // The previous position from where interpolation started
+	zScreenOldZ         float32
+	zScreenOldValid     bool
+	zScreenOldVisible   bool
 	vel                 [3]float32
 	facing              float32
 	fbFlip              bool
@@ -4114,10 +4139,10 @@ func (c *Char) enemyNearP2Clear() {
 }
 
 // Sorts a group of enemies by distance from the first char
-func (c *Char) sortOthersByDistance(enemies []*Char, p2list bool) []*Char {
+func (c *Char) sortOthersByDistance(others []*Char, p2list bool) {
 	// We only need to sort if there are two or more enemies
-	if len(enemies) < 2 {
-		return enemies
+	if len(others) < 2 {
+		return
 	}
 
 	// Local struct for sorting
@@ -4126,10 +4151,14 @@ func (c *Char) sortOthersByDistance(enemies []*Char, p2list bool) []*Char {
 		dist float32
 	}
 
-	pairs := make([]pair, len(enemies))
+	pairs := make([]pair, len(others))
+
+	// Factor standing height so an enemy at your level isn't treated as farther away for being a bit higher or lower
+	// Size constants stay in base localcoord, so they need converting when in a custom state
+	height := -c.size.standbox[1] * (c.baselocalscl / c.localscl)
 
 	// Compute distances of all enemies
-	for idx, e := range enemies {
+	for idx, e := range others {
 		// Factor x distance first
 		distX := c.distX(e, c) * c.facing
 		effectiveX := distX
@@ -4141,8 +4170,11 @@ func (c *Char) sortOthersByDistance(enemies []*Char, p2list bool) []*Char {
 			effectiveX -= 30.0 / c.localscl
 		}
 
-		// By default the distance is just measured in x
-		sortDist := effectiveX
+		// Height differences only count past the player's own standing height constant
+		gapY := Max(0, Abs(c.distY(e, c))-height)
+
+		// Squared distance is enough for sorting and skips the square root
+		sortDist := effectiveX*effectiveX + gapY*gapY
 
 		// Factor z distance as well if applicable
 		if sys.zEnabled() {
@@ -4153,18 +4185,17 @@ func (c *Char) sortOthersByDistance(enemies []*Char, p2list bool) []*Char {
 			if p2list {
 				distZ *= 4.0
 			}
-			// Use hypotenuse between x and z
-			sortDist = float32(math.Hypot(float64(effectiveX), float64(distZ)))
+			sortDist += distZ * distZ
 		}
 
 		// Save result in sorting slice
 		pairs[idx] = pair{ch: e, dist: sortDist}
 	}
 
-	// Sort by shortest absolute distance
+	// Sort by shortest distance
 	sort.Slice(pairs, func(i, j int) bool {
-		if Abs(pairs[i].dist) != Abs(pairs[j].dist) {
-			return Abs(pairs[i].dist) < Abs(pairs[j].dist)
+		if pairs[i].dist != pairs[j].dist {
+			return pairs[i].dist < pairs[j].dist
 		}
 		// Use player ID as tiebreaker (replaces sort.SliceStable)
 		return pairs[i].ch.id < pairs[j].ch.id
@@ -4172,10 +4203,8 @@ func (c *Char) sortOthersByDistance(enemies []*Char, p2list bool) []*Char {
 
 	// Write back sorted characters
 	for i, p := range pairs {
-		enemies[i] = p.ch
+		others[i] = p.ch
 	}
-
-	return enemies
 }
 
 // Clear character variables upon a new round or creation of a new helper
@@ -4290,7 +4319,6 @@ func (c *Char) resetModifyPlayer() {
 	c.powerMax = gi.data.power
 	c.dizzyPointsMax = gi.data.dizzypoints
 	c.guardPointsMax = gi.data.guardpoints
-	c.movelist = 0
 	// c.teamside already assigned by loadCharacter()
 }
 
@@ -6424,6 +6452,8 @@ func (c *Char) palfxvar2(x int32) float32 {
 			n = c.palfx.eColor
 		case 2:
 			n = c.palfx.eHue
+		case 3:
+			n = c.palfx.eScroll
 		default:
 			n = 0
 		}
@@ -7920,8 +7950,16 @@ func (c *Char) setPosX(x float32, all bool) {
 	}
 }
 
-func (c *Char) setPosY(y float32, all bool) { // This function mostly exists right now so we don't forget to use the other two
-	c.pos[1] = y
+func (c *Char) setPosY(y float32, all bool) {
+	// Y distance is also factored into enemy near lists
+	if c.pos[1] != y {
+		if c.isPlayerType() {
+			sys.charList.enemyNearChanged = true
+		} else {
+			c.enemyNearP2Clear()
+		}
+		c.pos[1] = y
+	}
 
 	if all {
 		c.oldPos[1], c.interPos[1] = y, y
@@ -10496,19 +10534,114 @@ func (c *Char) xScreenBound() {
 }
 
 func (c *Char) zDepthBound() {
-	if !c.csf(CSF_depthbound) {
-		return
+	if c.csf(CSF_depthbound) {
+		if posz := c.clampDepth(c.pos[2]); posz != c.pos[2] {
+			c.setPosZ(posz, true)
+		}
 	}
-	posz := c.pos[2]
-	before := posz
+	c.zScreenBound()
+}
 
-	min := c.depthEdge[0]
-	max := -c.depthEdge[1]
-	posz = Clamp(posz, min+sys.zmin/c.localscl, max+sys.zmax/c.localscl)
+func (c *Char) clampDepth(localZ float32) float32 {
+	min := sys.zmin/c.localscl + c.depthEdge[0]
+	max := sys.zmax/c.localscl - c.depthEdge[1]
+	return Clamp(localZ, min, max)
+}
 
-	if posz != before {
-		c.setPosZ(posz, true)
+func (c *Char) usesZScreenBound() bool {
+	return c.csf(CSF_zscreenbound) && !c.csf(CSF_destroy) &&
+		!c.scf(SCF_disabled) && !c.scf(SCF_standby) && c.localscl > 0 &&
+		IsFinite(c.pos[2]*c.localscl)
+}
+
+// Use the standing box for consistent Z screen limits across stances
+func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
+	localZ := worldZ / c.localscl
+	depthScale := sys.updateZScale(localZ, c.localscl)
+	base := sys.cam.BaseScale()
+	top = Min(0, Min(c.size.standbox[1], c.size.standbox[3])) * c.baselocalscl
+	bottom = Max(0, Max(c.size.standbox[1], c.size.standbox[3])) * c.baselocalscl
+	return sys.drawposYfromZ(top, c.localscl, localZ, depthScale) * base,
+		sys.drawposYfromZ(bottom, c.localscl, localZ, depthScale) * base
+}
+
+func (c *Char) zScreenPreviousZ() float32 {
+	z := c.zScreenOldZ
+	if c.csf(CSF_depthbound) {
+		z = Clamp(z, sys.zmin+c.depthEdge[0]*c.localscl, sys.zmax-c.depthEdge[1]*c.localscl)
 	}
+	return z
+}
+
+func (c *Char) zScreenBound() bool {
+	if !sys.zScreenEnabled() || !sys.zScreen.ready || !c.usesZScreenBound() || !c.zScreenOldValid {
+		return false
+	}
+	oldZ := c.zScreenPreviousZ()
+	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, &sys.zScreen.ground) / c.localscl
+	if c.csf(CSF_depthbound) {
+		z = c.clampDepth(z)
+	}
+	if z != c.pos[2] {
+		c.setPosZ(z, true)
+		c.zScale = sys.updateZScale(z, c.localscl)
+		return true
+	}
+	return false
+}
+
+// Keep the part of the Z interval that stays inside the given screen edge
+func zScreenEdgeRange(lo, hi, atLo, atHi float32) (float32, float32, bool) {
+	if atLo < 0 && atHi < 0 {
+		return lo, hi, false
+	}
+	if atLo < 0 || atHi < 0 {
+		cross := lo + (hi-lo)*atLo/(atLo-atHi)
+		if atLo < 0 {
+			lo = cross
+		} else {
+			hi = cross
+		}
+	}
+	return lo, hi, true
+}
+
+// Limit a Z step to the part that fits between the screen margins
+func (c *Char) zScreenLimit(oldZ, nextZ float32, view *Camera) float32 {
+	if oldZ == nextZ {
+		return nextZ
+	}
+	scale := view.Scale / view.BaseScale()
+	if scale <= 0 || !IsFinite(oldZ) || !IsFinite(nextZ) {
+		return nextZ
+	}
+	topMargin, bottomMargin := sys.zScreenMargins()
+	minY := (view.Pos[1]-view.GroundLevel())/scale + topMargin
+	maxY := (view.Pos[1]+sys.gameHeight-view.GroundLevel())/scale - bottomMargin
+	if scale < view.zoomin {
+		// Keep the lower edge reachable when the camera zooms back in
+		_, bottomZ := view.zCameraOffsetBounds()
+		closeBottom := view.boundLo + bottomZ + (sys.gameHeight-view.groundLevelAt(view.zoomin))/view.zoomin
+		maxY = Min(maxY, closeBottom-bottomMargin)
+	}
+	lo, hi := Min(oldZ, nextZ), Max(oldZ, nextZ)
+	topA, bottomA := c.zScreenBodyBounds(lo)
+	topB, bottomB := c.zScreenBodyBounds(hi)
+	topLo, topHi, fitsTop := zScreenEdgeRange(lo, hi, topA-minY, topB-minY)
+	bottomLo, bottomHi, fitsBottom := zScreenEdgeRange(lo, hi, maxY-bottomA, maxY-bottomB)
+	start, end := Max(topLo, bottomLo), Min(topHi, bottomHi)
+	if fitsTop && fitsBottom && start <= end {
+		return Clamp(nextZ, start, end)
+	}
+	// Allow movement that does not increase screen overflow
+	zScreenOverflow := func(z float32) float32 {
+		top, bottom := c.zScreenBodyBounds(z)
+		return Max(0, minY-top) + Max(0, bottom-maxY)
+	}
+	if zScreenOverflow(nextZ) <= zScreenOverflow(oldZ) {
+		return nextZ
+	}
+	return oldZ
 }
 
 func (c *Char) xPlatformBound(pxmin, pxmax float32) {
@@ -12566,7 +12699,7 @@ func (c *Char) actionPrepare() {
 			// Set default screenbound and playerpush
 			if c.isPlayerType() {
 				if c.alive() || c.ss.no != 5150 || c.numPartner() == 0 {
-					c.setCSF(CSF_screenbound|CSF_depthbound|CSF_movecamera_x|CSF_movecamera_y|CSF_movecamera_z, true)
+					c.setCSF(CSF_screenbound|CSF_depthbound|CSF_zscreenbound|CSF_movecamera_x|CSF_movecamera_y|CSF_movecamera_z, true)
 				}
 				if sys.roundState() > 0 && sys.roundState() < 4 && (c.alive() || c.numPartner() == 0) {
 					c.setCSF(CSF_playerpush, true)
@@ -13036,7 +13169,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track() {
+func (c *Char) track(cam *Camera, pos [3]float32) {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13046,6 +13179,19 @@ func (c *Char) track() {
 	//	c.interPos[0] = Clamp(c.interPos[0], min+sys.xmin/c.localscl, max+sys.xmax/c.localscl)
 	//}
 
+	if sys.zScreenEnabled() && c.usesZScreenBound() && c.zScreenOldVisible {
+		z := pos[2] * c.localscl
+		if !c.csf(CSF_movecamera_z) {
+			z = c.zScreenPreviousZ()
+		}
+		top, bottom := c.zScreenBodyBounds(z)
+		air := float32(0)
+		if c.csf(CSF_movecamera_y) {
+			air = pos[1] * c.localscl * c.zScale * cam.BaseScale()
+		}
+		cam.bodyBounds.track(top, bottom, air)
+	}
+
 	// X axis
 	if c.csf(CSF_movecamera_x) {
 		edgeleft, edgeright := -c.widthEdge[1], c.widthEdge[0]
@@ -13053,8 +13199,8 @@ func (c *Char) track() {
 			edgeleft, edgeright = -edgeright, -edgeleft
 		}
 
-		charleft := c.interPos[0]*c.localscl + edgeleft*c.localscl
-		charright := c.interPos[0]*c.localscl + edgeright*c.localscl
+		charleft := pos[0]*c.localscl + edgeleft*c.localscl
+		charright := pos[0]*c.localscl + edgeright*c.localscl
 		canmove := c.acttmp > 0 && !c.csf(CSF_posfreeze) && c.bindOnAxis(0) == nil
 		// Camera velocity follows the char, or its binder if it can't move on its own
 		bc := sys.playerID(c.bindTo.id)
@@ -13064,28 +13210,47 @@ func (c *Char) track() {
 		} else if bc != nil {
 			vel = bc.vel[0] * bc.localscl * bc.facing
 		}
-		if charleft < sys.cam.leftest {
-			sys.cam.leftest = charleft
-			sys.cam.leftestvel = vel
+		if charleft < cam.leftest {
+			cam.leftest = charleft
+			cam.leftestvel = vel
 		}
-		if charright > sys.cam.rightest {
-			sys.cam.rightest = charright
-			sys.cam.rightestvel = vel
+		if charright > cam.rightest {
+			cam.rightest = charright
+			cam.rightestvel = vel
 		}
 	}
 
 	// Y axis
 	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
-		sys.cam.highest = Min(c.interPos[1]*c.localscl, sys.cam.highest)
-		sys.cam.lowest = Max(c.interPos[1]*c.localscl, sys.cam.lowest)
+		cam.highest = Min(pos[1]*c.localscl, cam.highest)
+		cam.lowest = Max(pos[1]*c.localscl, cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
 		// Mugen ignores characters that have infinite position
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
 	if c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0) {
-		sys.cam.zfrontest = Min(c.interPos[2]*c.localscl, sys.cam.zfrontest)
-		sys.cam.zbackest = Max(c.interPos[2]*c.localscl, sys.cam.zbackest)
+		cam.zfrontest = Min(pos[2]*c.localscl, cam.zfrontest)
+		cam.zbackest = Max(pos[2]*c.localscl, cam.zbackest)
+	}
+	if cam.ytensionenable && sys.zEnabled() {
+		moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
+		moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
+		if moveY || moveZ {
+			y, z := float32(0), float32(0)
+			if moveY {
+				y = pos[1] * c.localscl
+			}
+			if moveZ {
+				z = pos[2]
+			}
+			framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
+			if !moveZ {
+				// A Y-only tracker follows height relative to the existing Z camera.
+				framingY += cam.zwithoutbound
+			}
+			cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
+		}
 	}
 }
 
@@ -13533,7 +13698,7 @@ func (c *Char) cueDebugDraw() {
 				debugType = &sys.debugc1not
 			}
 			if debugType != nil {
-				debugType.Add(boxes1, x+xoff, y+yoff, c.facing)
+				debugType.Add(boxes1, x+xoff, y+yoff, c.facing, c.localscl, c.pos[2], c.zScale)
 			}
 		}
 
@@ -13567,7 +13732,7 @@ func (c *Char) cueDebugDraw() {
 			// Color each box by its own invincibility
 			for i := range boxes2 {
 				bhb, bmtk, _, _ := c.debugHitByState(2, int32(i))
-				pick(bhb, bmtk).Add(boxes2[i:i+1], x+xoff, y+yoff, c.facing)
+				pick(bhb, bmtk).Add(boxes2[i:i+1], x+xoff, y+yoff, c.facing, c.localscl, c.pos[2], c.zScale)
 			}
 
 			// The text only cares about the global state. The colors will specify which boxes can be hit
@@ -13651,23 +13816,23 @@ func (c *Char) cueDebugDraw() {
 		// Add size box (width * height)
 		if c.csf(CSF_playerpush) {
 			boxes3 := c.getClsnWorld(3)
-			sys.debugcsize.Add(boxes3, x, y, c.facing)
+			sys.debugcsize.Add(boxes3, x, y, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
 
 		// Add Dummy boxes
 		dummy := c.getClsnWorld(4)
 		if len(dummy) > 0 {
-			sys.debugcdummy.Add(dummy, x+xoff, y+yoff, c.facing)
+			sys.debugcdummy.Add(dummy, x+xoff, y+yoff, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
 
 		// Add crosshair
 		crosshair := []ClsnFinal{{rect: [4]float32{-1, -1, 1, 1}, angle: 0}}
-		sys.debugcross.Add(crosshair, x, y, c.facing)
+		sys.debugcross.Add(crosshair, x, y, c.facing, c.localscl, c.pos[2], c.zScale)
 
 		// Add GroundLevel indicator
 		if c.prevGroundLevel != 0 {
 			gLevel := []ClsnFinal{{rect: [4]float32{-2, 0, 2, 1}, angle: 0}}
-			sys.debugcross.Add(gLevel, x, c.prevGroundLevel*c.localscl, c.facing)
+			sys.debugcross.Add(gLevel, x, c.prevGroundLevel*c.localscl, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
 	}
 
@@ -14324,7 +14489,7 @@ func (cl *CharList) update() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
 			c.update()
-			c.track()
+			c.track(&sys.cam, c.interPos)
 		}
 	}
 }
@@ -15275,7 +15440,7 @@ func (cl *CharList) enemyNear(c *Char, n int32, p2list bool) *Char {
 	}
 
 	// Sort by distance from c
-	enemies = c.sortOthersByDistance(enemies, p2list)
+	c.sortOthersByDistance(enemies, p2list)
 
 	// Update the cache
 	*cache = (*cache)[:0]

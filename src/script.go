@@ -1744,10 +1744,13 @@ func systemScriptInit(l *lua.LState) {
 		  - `sinmul` (table int32[4]): sinusoidal mul `{r, g, b, period}`; negative period flips sign
 		  - `sincolor` (table int32[2]): sinusoidal color shift `{amount, period}`
 		  - `sinhue` (table int32[2]): sinusoidal hue shift `{amount, period}`
+		  - `sinscroll` (table int32[2]): sinusoidal brightness scroll `{amount, period}`
+		  - `waveform` (string): wave shape of the sin fields: `"sine"` (default), `"saw"`, `"triangle"` or `"square"`
 		  - `invertall` (int32): set to `1` to invert all colors
 		  - `invertblend` (int32): invert blend mode index
 		  - `color` (float32): color saturation factor (`0–256` scaled to `0.0–1.0`)
-		  - `hue` (float32): hue adjustment factor (`0–256` scaled to `0.0–0.5`)*/
+		  - `hue` (float32): hue adjustment factor (`0–256` scaled to `0.0–0.5`)
+		  - `scroll` (float32): brightness shift that wraps from bright to dark (`256` is one full turn)*/
 		a, ok := toUserData(l, 1).(*Anim)
 		if !ok {
 			userDataError(l, 1, a)
@@ -1840,6 +1843,26 @@ func systemScriptInit(l *lua.LState) {
 						a.palfx.sinhue = s[0]
 						a.palfx.cycletime[3] = s[1]
 					}
+				case "sinscroll":
+					var s [2]int32
+					switch v := value.(type) {
+					case *lua.LTable:
+						v.ForEach(func(key2, value2 lua.LValue) {
+							s[int(lua.LVAsNumber(key2))-1] = int32(lua.LVAsNumber(value2))
+						})
+					}
+					if s[1] < 0 {
+						a.palfx.sinscroll = -s[0]
+						a.palfx.cycletime[4] = -s[1]
+					} else {
+						a.palfx.sinscroll = s[0]
+						a.palfx.cycletime[4] = s[1]
+					}
+				case "waveform":
+					var ok bool
+					if a.palfx.waveform, ok = palFXWaveform(lua.LVAsString(value)); !ok {
+						l.RaiseError("\nInvalid waveform: %v\n", lua.LVAsString(value))
+					}
 				case "invertall":
 					a.palfx.invertall = lua.LVAsNumber(value) == 1
 				case "invertblend":
@@ -1848,6 +1871,8 @@ func systemScriptInit(l *lua.LState) {
 					a.palfx.color = float32(lua.LVAsNumber(value)) / 256
 				case "hue":
 					a.palfx.hue = float32(lua.LVAsNumber(value)) / 512
+				case "scroll":
+					a.palfx.scroll = float32(lua.LVAsNumber(value)) / 256
 				default:
 					l.RaiseError("\nInvalid table key: %v\n", k)
 				}
@@ -3196,6 +3221,7 @@ func systemScriptInit(l *lua.LState) {
 						}
 					}
 					sys.loaderReset()
+					sys.aiLevel = sys.matchBackup.aiLevel
 					winp = -2
 				} else if sys.esc {
 					// Match was quit in netplay or quick vs command line
@@ -5964,28 +5990,24 @@ func systemScriptInit(l *lua.LState) {
 		return 0
 	})
 	luaRegister(l, "replayRecord", func(*lua.LState) int {
-		/*Start recording rollback/netplay input to a file.
+		/*Start recording rollback/netplay input at the next synchronization.
 		@function replayRecord
 		@tparam string path Output file path.*/
-		if sys.netConnection != nil {
-			sys.netConnection.recording = createReplayFile(strArg(l, 1))
-			sys.netConnection.headerWritten = false
+		nc := sys.inputConnection()
+		if nc != nil {
+			if f := createReplayFile(strArg(l, 1)); f != nil {
+				nc.stopRecording()
+				nc.recording = f
+			}
 		}
 		return 0
 	})
 	luaRegister(l, "replayStop", func(*lua.LState) int {
 		/*Stop input replay recording.
 		@function replayStop*/
-		if sys.cfg.Netplay.RollbackNetcode {
-			if sys.rollback.session != nil && sys.rollback.session.recording != nil {
-				sys.rollback.session.recording.Close()
-				sys.rollback.session.recording = nil
-			}
-		}
-		if sys.netConnection != nil && sys.netConnection.recording != nil {
-			sys.netConnection.recording.Close()
-			sys.netConnection.recording = nil
-			sys.netConnection.headerWritten = false
+		nc := sys.inputConnection()
+		if nc != nil {
+			nc.stopRecording()
 		}
 		return 0
 	})
@@ -10064,6 +10086,8 @@ func triggerFunctions(l *lua.LState) {
 			ln = lua.LNumber(sys.debugWC.palfxvar2(1))
 		case "hue":
 			ln = lua.LNumber(sys.debugWC.palfxvar2(2))
+		case "scroll":
+			ln = lua.LNumber(sys.debugWC.palfxvar2(3))
 		case "invertall":
 			ln = lua.LNumber(sys.debugWC.palfxvar(-1))
 		case "invertblend":
@@ -10086,6 +10110,8 @@ func triggerFunctions(l *lua.LState) {
 			ln = lua.LNumber(sys.palfxvar2(1, 1))
 		case "bg.hue":
 			ln = lua.LNumber(sys.palfxvar2(2, 1))
+		case "bg.scroll":
+			ln = lua.LNumber(sys.palfxvar2(3, 1))
 		case "bg.invertall":
 			ln = lua.LNumber(sys.palfxvar(-1, 1))
 		case "all.time":
@@ -10106,6 +10132,8 @@ func triggerFunctions(l *lua.LState) {
 			ln = lua.LNumber(sys.palfxvar2(1, 2))
 		case "all.hue":
 			ln = lua.LNumber(sys.palfxvar2(2, 2))
+		case "all.scroll":
+			ln = lua.LNumber(sys.palfxvar2(3, 2))
 		case "all.invertall":
 			ln = lua.LNumber(sys.palfxvar(-1, 2))
 		case "all.invertblend":
@@ -10806,6 +10834,10 @@ func triggerFunctions(l *lua.LState) {
 			l.Push(lua.LNumber(sys.stage.screenleft))
 		case "bound.screenright":
 			l.Push(lua.LNumber(sys.stage.screenright))
+		case "bound.zscreentop":
+			l.Push(lua.LNumber(sys.stage.zscreentop))
+		case "bound.zscreenbottom":
+			l.Push(lua.LNumber(sys.stage.zscreenbottom))
 		case "stageinfo.localcoord.x":
 			l.Push(lua.LNumber(sys.stage.stageCamera.localcoord[0]))
 		case "stageinfo.localcoord.y":

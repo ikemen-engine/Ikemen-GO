@@ -40,12 +40,15 @@ type PalFxProperties struct {
 	Time        int32    `ini:"time" default:"-1"`
 	Color       float32  `ini:"color" default:"256"`
 	Hue         float32  `ini:"hue"`
+	Scroll      float32  `ini:"scroll"`
 	Add         [3]int32 `ini:"add"`
 	Mul         [3]int32 `ini:"mul" default:"256,256,256"`
 	SinAdd      [4]int32 `ini:"sinadd"`
 	SinMul      [4]int32 `ini:"sinmul"`
 	SinColor    [2]int32 `ini:"sincolor"`
 	SinHue      [2]int32 `ini:"sinhue"`
+	SinScroll   [2]int32 `ini:"sinscroll"`
+	Waveform    string   `ini:"waveform"`
 	InvertAll   bool     `ini:"invertall"`
 	InvertBlend int32    `ini:"invertblend"`
 	PalFxData   *PalFX
@@ -309,7 +312,7 @@ type GlyphProperties struct {
 }
 
 type MenuProperties struct {
-	Pos   [2]float32      `ini:"pos" default:"1000,900"`
+	Pos   [2]float32      `ini:"pos"`
 	Tween TweenProperties `ini:"tween"`
 	Item  struct {
 		TextProperties
@@ -6229,6 +6232,14 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 		}
 		faceBrightness = dst.Lose.Brightness
 		face2Brightness = dst.Face2.Lose.Brightness
+	}
+	// Like MUGEN, fall back to 9000,1 if the main portrait is missing.
+	if animListSet(targetAnim) || len(sprList(targetSpr)) > 0 {
+		sprs := make([]int32, 0, len(targetSpr)+2)
+		for _, p := range sprList(targetSpr) {
+			sprs = append(sprs, p[0], p[1])
+		}
+		targetSpr = append(sprs, 9000, 1)
 	}
 	memberIdx := float32(e.memberNo)
 	// Main face

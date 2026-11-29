@@ -573,23 +573,24 @@ func (ac *AnimCompiler) readAction() (no int32, a *Animation, err error) {
 			break
 		}
 	}
-	if name != "begin " {
-		return
-	}
-	spi := strings.Index(subname, " ")
-	if spi < 0 {
-		return
-	}
-	if strings.ToLower(subname[:spi+1]) != "action " {
+	no, ok := actionHeaderNumber(name, subname)
+	if !ok {
 		return
 	}
 	ac.i++
 
-	no = Atoi(subname[spi+1:])
 	ac.animNo = no
 	a, err = ac.readAnimation()
 
 	return
+}
+
+func actionHeaderNumber(name, subname string) (int32, bool) {
+	keyword, number, ok := strings.Cut(subname, " ")
+	if name != "begin " || !ok || !strings.EqualFold(keyword, "action") {
+		return 0, false
+	}
+	return Atoi(number), true
 }
 
 func (a *Animation) Reset() {
@@ -1150,7 +1151,8 @@ func (a *Animation) Draw(window *[4]int32, x, y, xcs, ycs, xs, xbs, ys,
 		fLength *= ycs
 	}
 
-	rcOffset := [2]float32{rotPivot[0] * sys.widthScale, rotPivot[1] * sys.heightScale}
+	// Pivot is in world units, so scale it like the sprite position
+	rcOffset := [2]float32{rotPivot[0] * xcs * sys.widthScale, rotPivot[1] * ycs * sys.heightScale}
 
 	blendMode, blendAlpha := a.alphaToBlend()
 
@@ -1198,7 +1200,7 @@ func (a *Animation) Draw(window *[4]int32, x, y, xcs, ycs, xs, xbs, ys,
 	RenderSprite(rp)
 }
 
-func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd float32, rot Rotation, rotPivot [2]float32,
+func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd float32, rot Rotation, camScl float32, rotPivot [2]float32,
 	pfx *PalFX, color uint32, intensity int32, facing float32, airOffsetFix [2]float32, projectionMode int32, fLength float32, shader CustomShaderRenderData) {
 
 	// Skip blank shadows
@@ -1211,13 +1213,14 @@ func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd f
 	rot.angle = -angle
 
 	// Compute X and Y AIR animation offsets
-	xoff := xscl * airOffsetFix[0] * h * (float32(a.frames[a.drawidx].Xoffset) + a.interpolate_offset_x) * (1 / a.scale_x)
-	yoff := yscl * airOffsetFix[1] * vscl * v * (float32(a.frames[a.drawidx].Yoffset) + a.interpolate_offset_y) * (1 / a.scale_y)
+	xoff := xscl * airOffsetFix[0] * h * (float32(a.frames[a.drawidx].Xoffset) + a.interpolate_offset_x) * a.start_scale[0] * (1 / a.scale_x)
+	yoff := yscl * airOffsetFix[1] * vscl * v * (float32(a.frames[a.drawidx].Yoffset) + a.interpolate_offset_y) * a.start_scale[1] * (1 / a.scale_y)
 
 	x += xoff
 	y += yoff
 
-	rcOffset := [2]float32{rotPivot[0] * sys.widthScale, rotPivot[1] * sys.heightScale}
+	// x and y are pre-scaled, so the pivot needs the camera zoom applied here
+	rcOffset := [2]float32{rotPivot[0] * camScl * sys.widthScale, rotPivot[1] * camScl * sys.heightScale}
 
 	rp := RenderParams{
 		tex:            a.spr.Tex,
@@ -1245,8 +1248,8 @@ func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd f
 		rcOffset:       rcOffset,
 		projectionMode: projectionMode,
 		fLength:        fLength * sys.heightScale,
-		xOffset:        xoff,
-		yOffset:        yoff,
+		xOffset:        xoff * sys.widthScale,
+		yOffset:        yoff * sys.heightScale,
 		customShader:   shader,
 	}
 
@@ -1338,21 +1341,16 @@ func (ac *AnimCompiler) compileAction() *Animation {
 				ac.seen[no] = true
 				return existing
 			}
-			// Recursive logic until we find a non-empty animation
-			// If the current action is empty, we attempt to copy the very next action found in the file
-			logged := false
-			for len(a.frames) == 0 && ac.i < len(ac.lines) && a.copyAction < 0 {
-				if !logged && ac.log {
+			if len(a.frames) == 0 && a.copyAction < 0 {
+				if ac.log {
 					LogMessage("WARNING: %v, action %v: no valid frames", ac.filename, no)
-					logged = true
 				}
-				if a2 := ac.compileAction(); a2 != nil {
-					*a = *a2
-					break
+				if ac.i < len(ac.lines) {
+					if next, ok := actionHeaderNumber(SectionName(ac.lines[ac.i])); ok && next == no {
+						continue
+					}
 				}
-				ac.i++
 			}
-			// Store only now that the animation is fully resolved or confirmed empty
 			ac.at.anims[no] = a
 			ac.seen[no] = true
 			return a
@@ -1833,6 +1831,7 @@ func (sl ShadowList) draw(x, y, scl float32) {
 		// Scale rotation pivot by the reflection's base scale
 		// Y is multiplied by -1 because a y-scale of 1 means inverted
 		// TODO: It's slightly off. Might need a correction similar to "xrotoff"
+		// Pivot X follows xscale while the sprite's X position doesn't, so they disagree when xscale != 1
 		sdwRotPivot := [2]float32{s.rotPivot[0] * xscale, s.rotPivot[1] * yscale * -1}
 
 		var projection int32
@@ -1899,7 +1898,7 @@ func (sl ShadowList) draw(x, y, scl float32) {
 			(sys.cam.Offset[0]-shake[0])-((x-s.pos[0]-offsetX)*scl),
 			sys.cam.GroundLevel()+(sys.cam.Offset[1]-shake[1])-y-(sdwPosY*yscale-offsetY)*scl,
 			scl*s.scl[0]*xscale, scl*-s.scl[1],
-			yscale, xshear, rot, sdwRotPivot,
+			yscale, xshear, rot, scl, sdwRotPivot,
 			s.pfx, uint32(color), intensity, s.facing, s.airOffsetFix, projection, fLength, shader)
 	}
 }
@@ -2118,6 +2117,7 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 		}
 
 		// Scale rotation pivot by the reflection's base scale
+		// TODO: Pivot X follows xscale while the sprite's X position doesn't, so they disagree when xscale != 1
 		refRotPivot := [2]float32{s.rotPivot[0] * xscale, s.rotPivot[1] * yscale * -1}
 
 		var projection int32
