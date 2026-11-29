@@ -397,14 +397,25 @@ type CharSize struct {
 	pushfactor float32
 }
 
+// Mugen lacked proper height and pushboxes, so we must fill in the other boxes from the standing one
+func (cs *CharSize) deriveDefaultSizeBoxes() {
+	// Stand is the base for the others
+	s := cs.standbox
+	// Crouch is 25% shorter than stand
+	cs.crouchbox = [4]float32{s[0], s[1] * 3 / 4, s[2], s[3]}
+	// Air shifts stand 25% up, while keeping its specific width from the legacy constants
+	cs.airbox = [4]float32{cs.airbox[0], s[1] * 5 / 4, cs.airbox[2], s[3] + s[1]/4}
+	// Lying down is 50% shorter than stand
+	cs.downbox = [4]float32{s[0], s[1] / 2, s[2], s[3]}
+}
+
 func (cs *CharSize) init() {
 	*cs = CharSize{}
 	cs.xscale = 1
 	cs.yscale = 1
 	cs.standbox = [4]float32{-16, -60, 16, 0}
-	cs.crouchbox = [4]float32{-16, -60, 16, 0}
 	cs.airbox = [4]float32{-12, -60, 12, 0}
-	cs.downbox = [4]float32{-16, -60, 16, 0}
+	cs.deriveDefaultSizeBoxes()
 	cs.attack.dist.width = [...]float32{160, 0}
 	cs.attack.dist.height = [...]float32{1000, 1000}
 	cs.attack.dist.depth = [...]float32{4, 4}
@@ -4681,13 +4692,11 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 						if is.ReadF32("height", &c.size.standbox[1]) {
 							c.size.standbox[1] *= -1
 						}
-						// Default boxes to the old constants we just read
-						c.size.standbox = [4]float32{c.size.standbox[0], c.size.standbox[1], c.size.standbox[2], c.size.standbox[3]}
-						c.size.crouchbox = c.size.standbox
-						c.size.airbox = [4]float32{c.size.airbox[0], c.size.standbox[1], c.size.airbox[2], c.size.standbox[3]}
-						c.size.downbox = c.size.standbox
-						// Read new size constants to override them
+						// Read the new stand box first, so the other boxes default to it
 						is.ReadF32("stand.sizebox", &c.size.standbox[0], &c.size.standbox[1], &c.size.standbox[2], &c.size.standbox[3])
+						// Default the other boxes to the stand box
+						c.size.deriveDefaultSizeBoxes()
+						// Read the other new size constants to override them
 						is.ReadF32("crouch.sizebox", &c.size.crouchbox[0], &c.size.crouchbox[1], &c.size.crouchbox[2], &c.size.crouchbox[3])
 						is.ReadF32("air.sizebox", &c.size.airbox[0], &c.size.airbox[1], &c.size.airbox[2], &c.size.airbox[3])
 						is.ReadF32("down.sizebox", &c.size.downbox[0], &c.size.downbox[1], &c.size.downbox[2], &c.size.downbox[3])
@@ -15035,10 +15044,10 @@ func (c *Char) canPush() bool {
 	if !c.csf(CSF_playerpush) || c.isclsnproxy || c.scf(SCF_standby) || c.scf(SCF_disabled) {
 		return false
 	}
-	// Mugen does a real Clsn2 overlap check instead of a length check
-	// But a second overlap check on top of the size box would be too strict and more expensive
-	// Mugen has no real pushbox, just Clsn2 overlap plus a width check on the x-axis only
-	// Height is only limited for standing chars, which are skipped if the other is above them by more than their height
+	// Mugen has no real pushbox, just a Clsn2 overlap check plus a width check on the x-axis only
+	// Height only matters for standing chars, which are skipped if the other is above them by more than their height
+	// We only require Clsn2 to exist, since an overlap check on top of the size box would be too strict and more expensive
+	// TODO: With this code shape, ASF_sizepushonly would work better as a "clsn2require" parameter in PlayerPush
 	if !c.asf(ASF_sizepushonly) && len(c.getClsnLocal(2)) == 0 {
 		return false
 	}
