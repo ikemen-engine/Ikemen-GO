@@ -8619,6 +8619,16 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.ctrl()))
 		return 1
 	})
+	luaRegister(l, "customBoundLeft", func(*lua.LState) int {
+		left, _ := sys.debugWC.customBoundValues()
+		l.Push(lua.LNumber(left))
+		return 1
+	})
+	luaRegister(l, "customBoundRight", func(*lua.LState) int {
+		_, right := sys.debugWC.customBoundValues()
+		l.Push(lua.LNumber(right))
+		return 1
+	})
 	luaRegister(l, "debugMode", func(*lua.LState) int {
 		switch strings.ToLower(strArg(l, 1)) {
 		case "accel":

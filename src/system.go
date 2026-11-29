@@ -3000,6 +3000,12 @@ func (s *System) action() {
 	s.charTextsUpdate()
 	s.matchStoryboards.update()
 
+	if s.tickNextFrame() {
+		for _, c := range s.charList.runOrder {
+			c.expireCustomBounds()
+		}
+	}
+
 	// Adjust game speed
 	if s.tickNextFrame() && !s.motif.me.active {
 		spd := float32(s.gameLogicSpeed()) / float32(s.gameRenderSpeed())

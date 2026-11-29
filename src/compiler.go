@@ -113,6 +113,7 @@ func newCharCompiler() *CharCompiler {
 		"reversaldef":        c.reversalDef,
 		"runstate":           c.runState,
 		"screenbound":        c.screenBound,
+		"customboundset":     c.customBoundSet,
 		"selfstate":          c.selfState,
 		"sndpan":             c.sndPan,
 		"sprpriority":        c.sprPriority,
@@ -397,6 +398,8 @@ var triggerMap = map[string]int{
 	"combocount":         1,
 	"consecutivewins":    1,
 	"const1080p":         1,
+	"customboundleft":    1,
+	"customboundright":   1,
 	"decisiveround":      1,
 	"defence":            1,
 	"defencemul":         1,
@@ -2564,6 +2567,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		out.append(OC_ex_, OC_ex_const1080p)
 	case "ctrl":
 		out.append(OC_ctrl)
+	case "customboundleft":
+		out.append(OC_ex3_, OC_ex3_customboundleft)
+	case "customboundright":
+		out.append(OC_ex3_, OC_ex3_customboundright)
 	case "displayname":
 		out.append(OC_const_, OC_const_displayname)
 	case "drawgame":

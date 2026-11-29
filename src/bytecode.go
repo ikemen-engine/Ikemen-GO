@@ -1277,6 +1277,8 @@ const (
 	OC_ex3_animprefix
 	OC_ex3_inrunstate
 	OC_ex3_bindid
+	OC_ex3_customboundleft
+	OC_ex3_customboundright
 )
 
 type StringPool struct {
@@ -4939,6 +4941,12 @@ func (be BytecodeExp) run_ex3(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushB(c.inRunState)
 	case OC_ex3_bindid:
 		sys.bcStack.PushI(c.bindTo.id)
+	case OC_ex3_customboundleft:
+		left, _ := c.customBoundValues()
+		sys.bcStack.PushF(left)
+	case OC_ex3_customboundright:
+		_, right := c.customBoundValues()
+		sys.bcStack.PushF(right)
 	default:
 		LogMessage("%v", be[*i-1])
 		c.panic("Invalid bytecode OpCode encountered")
@@ -12945,6 +12953,70 @@ func (sc changeMovelist) Run(c *Char, _ []int32) bool {
 		return false
 	}
 	crun.movelist = v
+	return false
+}
+
+type customBoundSet StateControllerBase
+
+const (
+	customBoundSet_value byte = iota
+	customBoundSet_left
+	customBoundSet_right
+	customBoundSet_time
+	customBoundSet_redirectid
+	customBoundSet_camerabound
+	customBoundSet_postype
+)
+
+func (sc customBoundSet) Run(c *Char, _ []int32) bool {
+	crun := getRedirectedChar(c, StateControllerBase(sc), customBoundSet_redirectid, "CustomBoundSet")
+	if crun == nil {
+		return false
+	}
+
+	enabled := true
+	cameraBound := true
+	stageRelative := false
+	left, right := float32(0), float32(0)
+	hasLeft, hasRight := false, false
+	duration := int32(1)
+	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
+		switch paramID {
+		case customBoundSet_value:
+			enabled = exp[0].evalB(c)
+		case customBoundSet_left:
+			left = exp[0].evalF(c)
+			hasLeft = true
+		case customBoundSet_right:
+			right = exp[0].evalF(c)
+			hasRight = true
+		case customBoundSet_time:
+			duration = exp[0].evalI(c)
+		case customBoundSet_camerabound:
+			cameraBound = exp[0].evalB(c)
+		case customBoundSet_postype:
+			stageRelative = exp[0].evalI(c) == 1
+		}
+		return true
+	})
+
+	if !enabled || duration == 0 {
+		crun.customBounds = CustomBounds{}
+		return false
+	}
+	if stageRelative {
+		stageLeft, stageRight := nativeStageEdges()
+		left += stageLeft
+		right += stageRight
+	}
+	if !hasLeft || !hasRight || duration < -1 ||
+		math.IsNaN(float64(left)) || math.IsNaN(float64(right)) ||
+		math.IsInf(float64(left), 0) || math.IsInf(float64(right), 0) ||
+		left > right {
+		sys.appendToConsole(c.warn() + "CustomBoundSet: invalid left/right/time")
+		return false
+	}
+	crun.customBounds = CustomBounds{Enabled: true, Left: left, Right: right, Time: duration, CameraBound: cameraBound}
 	return false
 }
 

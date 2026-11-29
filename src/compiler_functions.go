@@ -7234,6 +7234,46 @@ func (c *CharCompiler) overrideClsn(is IniSection, sc *StateControllerBase) (Sta
 	return *ret, err
 }
 
+func (c *CharCompiler) customBoundSet(is IniSection, sc *StateControllerBase) (StateController, error) {
+	ret, err := (*customBoundSet)(sc), c.stateSec(is, func() error {
+		if err := c.paramValue(is, sc, "redirectid", customBoundSet_redirectid, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "value", customBoundSet_value, VT_Bool, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "left", customBoundSet_left, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "right", customBoundSet_right, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "time", customBoundSet_time, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "camerabound", customBoundSet_camerabound, VT_Bool, 1, false); err != nil {
+			return err
+		}
+		if err := c.stateParam(is, "postype", false, func(data string) error {
+			var mode int32
+			switch strings.ToLower(strings.TrimSpace(data)) {
+			case "none", `"none"`:
+				mode = 0
+			case "stage", `"stage"`:
+				mode = 1
+			default:
+				return Error("Invalid CustomBoundSet postype: " + data)
+			}
+			sc.add(customBoundSet_postype, sc.iToExp(mode))
+			return nil
+		}); err != nil {
+			return err
+		}
+		return nil
+	})
+	return *ret, err
+}
+
 // It's just a Null... Has no effect whatsoever.
 func (c *CharCompiler) null(is IniSection, sc *StateControllerBase) (StateController, error) {
 	return nullStateController, nil
