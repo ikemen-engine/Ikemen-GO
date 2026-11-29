@@ -2792,15 +2792,15 @@ func (s *System) charUpdate() {
 	}
 }
 
-// Run collision detection for chars and projectiles
-func (s *System) globalCollision() {
+// Run hit detection for chars and projectiles
+func (s *System) globalHitDetection() {
 	for i := range s.projs {
 		for j, p := range s.projs[i] {
 			p.tradeDetection(i, j)
 		}
 	}
 
-	s.charList.collisionDetection()
+	s.charList.hitDetection()
 
 	// Clear temporary slices to release their pointers
 	s.hitDetectionSort = PointerSliceReset(s.hitDetectionSort)
@@ -3100,8 +3100,18 @@ func (s *System) action() {
 		s.fightScreen.step()
 	}
 
+	// Push chars apart in the same frame they move
+	// So the positions they interpolate between never overlap at slow game speeds
+	if s.tickFrame() {
+		s.charList.pushDetectionAll()
+	}
+
+	// Must run after push so drawing and the camera use resolved positions
+	s.charList.interpolatePosition()
+	s.charList.track()
+
 	if s.tickNextFrame() {
-		s.globalCollision() // This could perhaps happen during "tick frame" instead? Would need more testing
+		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
 		if s.zScreenApply() {
 			s.cam.ResetTracking()

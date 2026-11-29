@@ -10519,7 +10519,6 @@ func (c *Char) applyBind(bc *Char) {
 	// X
 	if !math.IsNaN(float64(c.bindTo.pos[0])) {
 		c.setPosX(c.boundPos(bc, 0), true)
-		c.interPos[0] += bc.interPos[0] - bc.pos[0]
 		c.oldPos[0] += bc.oldPos[0] - bc.pos[0]
 		c.pushed = c.pushed || bc.pushed
 		c.ghv.xoff = 0
@@ -10528,7 +10527,6 @@ func (c *Char) applyBind(bc *Char) {
 	// Y
 	if !math.IsNaN(float64(c.bindTo.pos[1])) {
 		c.setPosY(c.boundPos(bc, 1), true)
-		c.interPos[1] += bc.interPos[1] - bc.pos[1]
 		c.oldPos[1] += bc.oldPos[1] - bc.pos[1]
 		//c.pushed = c.pushed || bc.pushed // No pushing happens on y-axis
 		c.ghv.yoff = 0
@@ -10537,7 +10535,6 @@ func (c *Char) applyBind(bc *Char) {
 	// Z
 	if !math.IsNaN(float64(c.bindTo.pos[2])) {
 		c.setPosZ(c.boundPos(bc, 2), true)
-		c.interPos[2] += bc.interPos[2] - bc.pos[2]
 		c.oldPos[2] += bc.oldPos[2] - bc.pos[2]
 		c.pushed = c.pushed || bc.pushed
 		c.ghv.zoff = 0
@@ -13508,19 +13505,6 @@ func (c *Char) update() {
 		c.finalDefense = float64(((float32(c.gi().defenceBase) * customDefense * c.superDefenseMul * c.fallDefenseMul) / 100))
 	}
 
-	// Update position interpolation
-	if c.acttmp > 0 {
-		spd := sys.tickInterpolation()
-		if c.pushed {
-			spd = 0
-		}
-		if !c.csf(CSF_posfreeze) {
-			for i := 0; i < 3; i++ {
-				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
-			}
-		}
-	}
-
 	// KO sound echo
 	if c.koEchoTimer > 0 {
 		if !c.scf(SCF_ko) || sys.gsf(GSF_nokosnd) {
@@ -13540,14 +13524,6 @@ func (c *Char) update() {
 	}
 
 	if sys.tickNextFrame() {
-		// Reset interpolation reference position
-		c.oldPos = c.pos
-		//c.dustOldPos = c.pos // We need this one separated because PosAdd and such change oldPos
-
-		// Reset pushed flag
-		// This flag is used to prevent position interpolation when chars push each other
-		c.pushed = false
-
 		// Signal that all tasks have finished
 		c.minus = 3
 	}
@@ -13787,10 +13763,6 @@ func (c *Char) debugHitByState(boxgroup, boxindex int32) (hb, mtk bool, txt stri
 
 // Prepare collision boxes and debug text for drawing
 func (c *Char) cueDebugDraw() {
-	// Known issue: positions and player pushing resolve on different tick conditions,
-	// so Clsn can briefly draw a "moved but not pushed" overlap at slow game speeds
-	// Using oldPos here would fix it, but it's also a bit of a hack and the issue is harmless
-	// The alternative is far more dangerous: reordering globalCollision() and such functions
 	x := c.pos[0] * c.localscl
 	y := c.pos[1] * c.localscl
 	xoff := c.offsetX() * c.localscl
@@ -14605,6 +14577,30 @@ func (cl *CharList) update() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
 			c.update()
+		}
+	}
+}
+
+func (cl *CharList) interpolatePosition() {
+	spd := sys.tickInterpolation()
+	for _, c := range cl.runOrder {
+		if !c.scf(SCF_disabled) {
+			for i := 0; i < 3; i++ {
+				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
+			}
+			// Reset interpolation reference position
+			// Must happen after interpolating, or the last frame of each tick jumps to the final position
+			if sys.tickNextFrame() {
+				c.oldPos = c.pos
+				//c.dustOldPos = c.pos // We need this one separated because PosAdd and such change oldPos
+			}
+		}
+	}
+}
+
+func (cl *CharList) track() {
+	for _, c := range cl.runOrder {
+		if !c.scf(SCF_disabled) {
 			c.track(sys.cam.fightView(), c.interPos)
 		}
 	}
@@ -15320,10 +15316,6 @@ func (cl *CharList) pushDetection(c *Char) {
 					}
 				}
 			}
-
-			// Update position interpolation
-			c.setPosX(c.pos[0], true)
-			getter.setPosX(getter.pos[0], true)
 		}
 
 		// TODO: Z axis push might need some decision for who stays in the corner, like X axis
@@ -15392,10 +15384,6 @@ func (cl *CharList) pushDetection(c *Char) {
 					}
 				}
 			}
-
-			// Update position interpolation
-			c.setPosZ(c.pos[2], true)
-			getter.setPosZ(getter.pos[2], true)
 		}
 	}
 }
@@ -15414,7 +15402,21 @@ func (cl *CharList) rebindIfPushed() {
 	}
 }
 
-func (cl *CharList) collisionDetection() {
+// Push players apart, then rebind those whose bind target moved
+// This must happen before hit detection
+// https://github.com/ikemen-engine/Ikemen-GO/issues/1941
+func (cl *CharList) pushDetectionAll() {
+	// The pushed flag only lives during this step
+	for _, c := range cl.runOrder {
+		c.pushed = false
+	}
+	for _, c := range cl.runOrder {
+		cl.pushDetection(c)
+	}
+	cl.rebindIfPushed()
+}
+
+func (cl *CharList) hitDetection() {
 	// Temp slice for sorting
 	sortedOrder := make([]int, len(cl.runOrder))
 	for i := range sortedOrder {
@@ -15448,17 +15450,6 @@ func (cl *CharList) collisionDetection() {
 		// Fallback to ID's
 		return chari.id < charj.id
 	})
-
-	// Push detection for players
-	// This must happen before hit detection
-	// https://github.com/ikemen-engine/Ikemen-GO/issues/1941
-	// It doesn't need to run in "sortedOrder", but it should be harmless
-	for _, idx := range sortedOrder {
-		cl.pushDetection(cl.runOrder[idx])
-	}
-
-	// Rebind players if necessary
-	cl.rebindIfPushed()
 
 	// Reset GetHit flag for all characters before running hit detection
 	// This used to be in hitDetectionPlayer(), but because that now iterates attackers instead of targets it needs to be outside
