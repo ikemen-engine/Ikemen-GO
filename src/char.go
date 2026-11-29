@@ -13921,7 +13921,7 @@ func (c *Char) cueDebugDraw() {
 		}
 
 		// Add size box (width * height)
-		if c.csf(CSF_playerpush) {
+		if c.canPush() {
 			boxes3 := c.getClsnWorld(3)
 			sys.debugcsize.Add(boxes3, x, y, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
@@ -15031,9 +15031,23 @@ func (cl *CharList) hitDetectionProjectile(getter *Char) {
 	}
 }
 
+func (c *Char) canPush() bool {
+	if !c.csf(CSF_playerpush) || c.isclsnproxy || c.scf(SCF_standby) || c.scf(SCF_disabled) {
+		return false
+	}
+	// Mugen does a real Clsn2 overlap check instead of a length check
+	// But a second overlap check on top of the size box would be too strict and more expensive
+	// Mugen has no real pushbox, just Clsn2 overlap plus a width check on the x-axis only
+	// Height is only limited for standing chars, which are skipped if the other is above them by more than their height
+	if !c.asf(ASF_sizepushonly) && len(c.getClsnLocal(2)) == 0 {
+		return false
+	}
+	return true
+}
+
 func (cl *CharList) pushDetection(c *Char) {
 	// Stop outer loop if char can't push at all
-	if !c.csf(CSF_playerpush) || c.scf(SCF_standby) || c.scf(SCF_disabled) {
+	if !c.canPush() {
 		return
 	}
 
@@ -15044,7 +15058,7 @@ func (cl *CharList) pushDetection(c *Char) {
 		}
 
 		// Stop current iteration if getter can't push at all
-		if !getter.csf(CSF_playerpush) || getter.scf(SCF_standby) || getter.scf(SCF_disabled) {
+		if !getter.canPush() {
 			continue
 		}
 
@@ -15143,12 +15157,6 @@ func (cl *CharList) pushDetection(c *Char) {
 
 		// If players are barely touching but the pushing distance will be 0, just skip the no-op math
 		if overlapX == 0 && overlapZ == 0 {
-			continue
-		}
-
-		// Check for Clsn2 overlap
-		// A significant difference between Mugen and commercial games is that only the former does this
-		if !c.asf(ASF_sizepushonly) && !getter.clsnCheck(c, 2, 2, false) {
 			continue
 		}
 

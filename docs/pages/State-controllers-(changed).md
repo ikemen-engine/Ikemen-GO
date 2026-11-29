@@ -363,6 +363,9 @@ While asserted, makes the player code be processed after all other players.
 
 In Ikemen, like Mugen, characters will push each other when both their size boxes (width * height) and their Clsn2 boxes overlap. Asserting this flag makes it so that only the size boxes are checked, as in most fighting games.
 
+**Nightly build only:**
+Clsn2 overlap is no longer necessary, so this flag disables the Clsn2 presence check instead.
+
 #### <a name="changed_assertspecial_flag_skipfightdisplay">SkipFightDisplay</a>
 
 While asserted, the "fight" announcement on round start will be skipped.
