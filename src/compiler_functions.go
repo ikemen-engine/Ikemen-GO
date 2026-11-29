@@ -7319,9 +7319,6 @@ func (c *CharCompiler) customBoundSet(is IniSection, sc *StateControllerBase) (S
 		if err := c.paramValue(is, sc, "redirectid", customBoundSet_redirectid, VT_Int, 1, false); err != nil {
 			return err
 		}
-		if err := c.paramValue(is, sc, "value", customBoundSet_value, VT_Bool, 1, false); err != nil {
-			return err
-		}
 		if err := c.paramValue(is, sc, "left", customBoundSet_left, VT_Float, 1, false); err != nil {
 			return err
 		}

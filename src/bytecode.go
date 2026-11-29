@@ -13069,8 +13069,7 @@ func (sc changeMovelist) Run(c *Char, _ []int32) bool {
 type customBoundSet StateControllerBase
 
 const (
-	customBoundSet_value byte = iota
-	customBoundSet_left
+	customBoundSet_left byte = iota
 	customBoundSet_right
 	customBoundSet_time
 	customBoundSet_redirectid
@@ -13084,7 +13083,6 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return false
 	}
 
-	enabled := true
 	cameraBound := true
 	stageRelative := false
 	left, right := float32(0), float32(0)
@@ -13092,8 +13090,6 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 	duration := int32(1)
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
-		case customBoundSet_value:
-			enabled = exp[0].evalB(c)
 		case customBoundSet_left:
 			left = exp[0].evalF(c)
 			hasLeft = true
@@ -13110,16 +13106,28 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	if !enabled || duration == 0 {
+	if duration == 0 {
 		crun.customBounds = CustomBounds{}
 		return false
 	}
 	if stageRelative {
 		stageLeft, stageRight := nativeStageEdges()
-		left += stageLeft
-		right += stageRight
+		if hasLeft {
+			left += stageLeft
+		}
+		if hasRight {
+			right += stageRight
+		}
 	}
-	if !hasLeft || !hasRight || duration < -1 ||
+	currentLeft, currentRight := crun.customBoundValues()
+	if !hasLeft {
+		left = currentLeft
+	}
+	if !hasRight {
+		right = currentRight
+	}
+
+	if duration < -1 ||
 		math.IsNaN(float64(left)) || math.IsNaN(float64(right)) ||
 		math.IsInf(float64(left), 0) || math.IsInf(float64(right), 0) ||
 		left > right {
