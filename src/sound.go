@@ -1451,8 +1451,7 @@ func (s *SoundChannels) Tick(view soundPanView) {
 	}
 }
 
-// TODO: Maybe name these duck methods/vars with something specifically related to pause and loss of focus
-func (s *SoundChannels) Duck(duckMul float32, freeze bool) {
+func (s *SoundChannels) Duck(duckMul float32) {
 	channels := *s
 	for i := range channels {
 		ch := &channels[i]
@@ -1461,9 +1460,20 @@ func (s *SoundChannels) Duck(duckMul float32, freeze bool) {
 		}
 		ch.sfx.duckMul = duckMul
 		ch.sfx.publishGains()
-		if freeze {
+	}
+}
+
+// Pauses or resumes every playing sound, for game pauses that silence sounds
+func (s *SoundChannels) SetGamePaused(pause bool) {
+	channels := *s
+	for i := range channels {
+		ch := &channels[i]
+		if !ch.IsPlaying() || ch.ctrl == nil || ch.sfx == nil {
+			continue
+		}
+		if pause {
 			ch.SetPaused(true)
-		} else if ch.ctrl.Paused && ch.sfx.freqmul > 0 {
+		} else if ch.sfx.freqmul > 0 { // A freqmul of 0 means the sound was paused on purpose, so leave it paused
 			ch.SetPaused(false)
 		}
 	}

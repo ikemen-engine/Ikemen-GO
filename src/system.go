@@ -254,6 +254,7 @@ type System struct {
 	focusSoundVolume    int
 	focusMuted          bool
 	duckingFlag         bool          // Whether charSoundChannels currently carry a non-1 duckMul
+	charSoundsPaused    bool          // Whether charSoundChannels are paused by a silent pause
 	motifDuckingFlag    bool          // Whether soundChannels currently carry a non-1 duckMul
 	soundChannels       SoundChannels // System sounds. Lifebars etc
 	charSoundChannels   [MaxPlayerNo]SoundChannels
@@ -1126,42 +1127,56 @@ func (s *System) applyPauseFocusVolume() {
 	// The window losing focus applies its own volume percentage, independent of the pause menu
 	s.focusMuted = s.cfg.Sound.FocusLossVolume < 100 && s.window != nil && !s.window.Focused()
 
+	// Use the pause flag directly, since matchPaused() briefly reads as unpaused during and right after frame steps
+	paused := s.paused || s.motifPauseGame()
+	pauseSilence := paused && s.cfg.Sound.PauseMasterVolume == 0
+
 	// Check pause and focus loss volume levels
 	// If both are active at once, the quieter one wins
-	pauseSoundVolume := 100
-	if s.matchPaused() {
-		pauseSoundVolume = Min(pauseSoundVolume, s.cfg.Sound.PauseMasterVolume)
-	}
-	if s.focusMuted {
-		pauseSoundVolume = Min(pauseSoundVolume, s.cfg.Sound.FocusLossVolume)
-	}
-
-	pauseSilence := s.matchPaused() && s.cfg.Sound.PauseMasterVolume == 0
-
-	// Music stays at pause volume during frame steps, since it doesn't follow the stepped frames
 	// Music volume is kept in a field because the music reads it whenever its volume is refreshed, while char sounds only get theirs here
-	musicPaused := s.matchPaused() || (s.paused && s.frameStepFlag)
 	s.pauseMusicVolume = 100
-	if musicPaused {
+	if paused {
 		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.PauseMasterVolume)
 	}
 	if s.focusMuted {
 		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.FocusLossVolume)
 	}
-	musicSilence := musicPaused && s.cfg.Sound.PauseMasterVolume == 0
 
-	bgmPause := s.nomusic || musicSilence || s.bgm.freqmul == 0 || s.motifPauseMusic()
+	bgmPause := s.nomusic || pauseSilence || s.bgm.freqmul == 0 || s.motifPauseMusic()
 	s.bgm.SetPaused(bgmPause)
 	s.bgm.UpdateVolume()
 
 	// Update char sounds
+	// In a silent pause they're paused instead of muted, so sounds started by a frame step can still be heard
+	pauseSoundVolume := s.pauseMusicVolume
+	if pauseSilence {
+		pauseSoundVolume = 100
+		if s.focusMuted {
+			pauseSoundVolume = s.cfg.Sound.FocusLossVolume
+		}
+	}
 	ducking := pauseSoundVolume < 100
 	if ducking || s.duckingFlag {
 		duckMul := float32(pauseSoundVolume) / 100
 		for i := range s.charSoundChannels {
-			s.charSoundChannels[i].Duck(duckMul, pauseSilence)
+			s.charSoundChannels[i].Duck(duckMul)
 		}
 		s.duckingFlag = ducking
+	}
+
+	// Pause only when the silent pause starts and resume when it ends, so sounds started in between keep playing
+	if pauseSilence != s.charSoundsPaused {
+		for i := range s.charSoundChannels {
+			s.charSoundChannels[i].SetGamePaused(pauseSilence)
+		}
+		s.charSoundsPaused = pauseSilence
+	}
+
+	// Frame steps resume the paused sounds too, so they play along with the new ones
+	if pauseSilence && s.frameStepFlag {
+		for i := range s.charSoundChannels {
+			s.charSoundChannels[i].SetGamePaused(false)
+		}
 	}
 
 	// Update system sounds
@@ -1172,7 +1187,7 @@ func (s *System) applyPauseFocusVolume() {
 	}
 	motifDucking := s.focusSoundVolume < 100
 	if motifDucking || s.motifDuckingFlag {
-		s.soundChannels.Duck(float32(s.focusSoundVolume)/100, false)
+		s.soundChannels.Duck(float32(s.focusSoundVolume) / 100)
 		s.motifDuckingFlag = motifDucking
 	}
 }
