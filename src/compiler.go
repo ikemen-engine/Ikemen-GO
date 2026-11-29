@@ -4190,6 +4190,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_const_stagevar_bound_screenleft
 		case "bound.screenright":
 			opc = OC_const_stagevar_bound_screenright
+		case "bound.zscreentop":
+			opc = OC_const_stagevar_bound_zscreentop
+		case "bound.zscreenbottom":
+			opc = OC_const_stagevar_bound_zscreenbottom
 		case "stageinfo.autoturn":
 			opc = OC_const_stagevar_stageinfo_autoturn
 		case "stageinfo.localcoord.x":

@@ -646,6 +646,8 @@ const (
 	OC_const_stagevar_scaling_botscale
 	OC_const_stagevar_bound_screenleft
 	OC_const_stagevar_bound_screenright
+	OC_const_stagevar_bound_zscreentop
+	OC_const_stagevar_bound_zscreenbottom
 	OC_const_stagevar_stageinfo_autoturn
 	OC_const_stagevar_stageinfo_localcoord_x
 	OC_const_stagevar_stageinfo_localcoord_y
@@ -3249,6 +3251,10 @@ func (be BytecodeExp) run_const(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(int32(float32(sys.stage.screenleft) * sys.stage.localscl / oc.localscl))
 	case OC_const_stagevar_bound_screenright:
 		sys.bcStack.PushI(int32(float32(sys.stage.screenright) * sys.stage.localscl / oc.localscl))
+	case OC_const_stagevar_bound_zscreentop:
+		sys.bcStack.PushF(sys.stage.zscreentop * sys.stage.localscl / oc.localscl)
+	case OC_const_stagevar_bound_zscreenbottom:
+		sys.bcStack.PushF(sys.stage.zscreenbottom * sys.stage.localscl / oc.localscl)
 	case OC_const_stagevar_stageinfo_autoturn:
 		sys.bcStack.PushB(sys.stage.autoturn)
 	case OC_const_stagevar_stageinfo_localcoord_x:
@@ -11057,13 +11063,17 @@ func (sc screenBound) Run(c *Char, _ []int32) bool {
 	}
 
 	// In Mugen everything defaults to false if not specified
-	value := false
+	boundX, boundZ := false, false
 	movex, movey := false, false
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case screenBound_value:
-			value = exp[0].evalB(c)
+			boundX = exp[0].evalB(c)
+			boundZ = boundX
+			if len(exp) > 1 {
+				boundZ = exp[1].evalB(c)
+			}
 		case screenBound_movecamera:
 			movex = exp[0].evalB(c)
 			if len(exp) > 1 {
@@ -11073,7 +11083,8 @@ func (sc screenBound) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	crun.setCSF(CSF_screenbound, value)
+	crun.setCSF(CSF_screenbound, boundX)
+	crun.setCSF(CSF_zscreenbound, boundZ)
 	crun.setCSF(CSF_movecamera_x, movex)
 	crun.setCSF(CSF_movecamera_y, movey)
 
@@ -15618,6 +15629,8 @@ const (
 	modifyStageVar_scaling_botscale
 	modifyStageVar_bound_screenleft
 	modifyStageVar_bound_screenright
+	modifyStageVar_bound_zscreentop
+	modifyStageVar_bound_zscreenbottom
 	modifyStageVar_stageinfo_autoturn
 	modifyStageVar_stageinfo_resetbg
 	modifyStageVar_stageinfo_xscale
@@ -15797,6 +15810,10 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		case modifyStageVar_bound_screenright:
 			s.screenright = int32(exp[0].evalF(c) * scaleratio)
 			shouldResetCamera = true
+		case modifyStageVar_bound_zscreentop:
+			s.zscreentop = exp[0].evalF(c) * scaleratio
+		case modifyStageVar_bound_zscreenbottom:
+			s.zscreenbottom = exp[0].evalF(c) * scaleratio
 		// StageInfo group
 		case modifyStageVar_stageinfo_autoturn:
 			s.autoturn = exp[0].evalB(c)
@@ -15967,6 +15984,13 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	if shouldResetCamera {
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
+		if sys.zScreen.active {
+			g := &sys.zScreen.ground
+			y, z := g.ywithoutbound, g.zwithoutbound
+			g.stageCamera = s.stageCamera
+			g.ywithoutbound, g.zwithoutbound = y, z
+			g.Reset()
+		}
 	}
 	return false
 }

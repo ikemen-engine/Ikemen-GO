@@ -520,9 +520,6 @@ void main(void) {
 		}
 	}
 	
-	// PBR output (FragColor.rgb) is now LINEAR, pre-multiplied by FragColor.a here
-	FragColor.rgb *= FragColor.a; // we already multiply by vColor above
-
 	if(!enableAlpha){
 		if(FragColor.a < alphaThreshold){
 			discard;
@@ -533,23 +530,15 @@ void main(void) {
 		discard;
 	}
 
-	// Gamma Correction (Required for Vulkan path rendering to an sRGB target)
-	// This happens *before* all PalFX operations, in an attempt to get results from PalFX equivalent to performing the same operations in an actual image editor.
-	vec3 c_straight = pow(FragColor.rgb, vec3(1.0/2.2));
+	// Apply gamma and PalFX to straight RGB before premultiplying for blending
+	vec3 c_straight = clamp(pow(FragColor.rgb, vec3(1.0/2.2)), 0.0, 1.0);
 	float alpha = FragColor.a;
-
-	// Un-premultiply to get straight-alpha color
-	if (alpha > 0.0) {
-		c_straight /= alpha;
-		c_straight = clamp(c_straight, 0.0, 1.0);
-	}
 	
 	// Apply PalFX
 	if (hue != 0.0) {
 		c_straight = hue_shift(c_straight, hue);
 	}
 	
-	// INVERSION FIX: Correctly applied on un-premultiplied color
 	if (neg != 0) {
 		c_straight = vec3(1.0) - c_straight; 
 	}
@@ -567,6 +556,6 @@ void main(void) {
 	c_straight *= mult;
 	c_straight = clamp(c_straight, 0.0, 1.0);
 
-	// Re-premultiply alpha
+	// Premultiply the final color for blending
 	FragColor.rgb = c_straight * alpha;
 }

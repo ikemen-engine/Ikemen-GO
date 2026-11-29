@@ -1133,6 +1133,8 @@ type Stage struct {
 	rightbound      float32
 	screenleft      int32
 	screenright     int32
+	zscreentop      float32
+	zscreenbottom   float32
 	zoffsetlink     int32
 	hires           bool
 	autoturn        bool
@@ -1364,6 +1366,8 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 	if sec, _ := getSection("bound"); sec != nil {
 		sec.ReadI32("screenleft", &s.screenleft)
 		sec.ReadI32("screenright", &s.screenright)
+		sec.ReadF32("zscreentop", &s.zscreentop)
+		sec.ReadF32("zscreenbottom", &s.zscreenbottom)
 	}
 
 	// PlayerInfo Group

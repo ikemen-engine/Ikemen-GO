@@ -1828,9 +1828,9 @@ func (b *bufReadSeeker) Read(p []byte) (int, error) {
 	return m, nil
 }
 
-func (b *bufReadSeeker) Seek(offset int64, whence int) (int64, error) {
+func (b *bufReadSeeker) Seek(offset int64, origin int) (int64, error) {
 	var np int64
-	switch whence {
+	switch origin {
 	case io.SeekStart:
 		np = offset
 	case io.SeekCurrent:
@@ -1845,7 +1845,7 @@ func (b *bufReadSeeker) Seek(offset int64, whence int) (int64, error) {
 		}
 		np = b.size + offset
 	default:
-		return b.pos, fmt.Errorf("bufReadSeeker: bad whence %d", whence)
+		return b.pos, fmt.Errorf("bufReadSeeker: bad origin %d", origin)
 	}
 	if np < 0 {
 		return b.pos, fmt.Errorf("bufReadSeeker: negative position")
