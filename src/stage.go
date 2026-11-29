@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"gopkg.in/ini.v1"
 )
 
 type StageProps struct {
@@ -1479,11 +1477,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 
 	// Music group
 	if sec, secName := getSection("music"); sec != nil {
-		iniFile, err := LoadINIText(str, ini.LoadOptions{
-			Insensitive:             true,
-			SkipUnrecognizableLines: true,
-		})
-
+		music, err := parseMusicGroup(str)
 		if err != nil {
 			fmt.Printf("Failed to load INI file: %v\n", err)
 			return nil, err
@@ -1491,7 +1485,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 
 		sec.ReadF32("bgmratio", &s.bgmratio)
 		sec.ReadI32("bgmtrigger", &s.bgmtrigger)
-		s.music = parseMusicSection(iniFile.Section(secName))
+		s.music = music
 		s.music.DebugDump(fmt.Sprintf("Stage %s [%s]", def, secName))
 	}
 
