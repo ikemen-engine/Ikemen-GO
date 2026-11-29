@@ -4835,8 +4835,7 @@ func (bk *RoundStartBackup) Restore() {
 			// Restore shallow copy from backup
 			*c = *bkup
 
-			// AI levels are not backed up. Keep the controller in sync with
-			// the current AI level rather than the round-start controller.
+			// Keep the controller in sync with the current AI.
 			if c.playerNo >= 0 && c.playerNo < len(sys.aiLevel) {
 				if sys.aiLevel[c.playerNo] == 0 {
 					c.controller = c.playerNo
