@@ -170,7 +170,7 @@ var sys = System{
 	soundMixer:       &beep.Mixer{},
 	videoMixer:       &beep.Mixer{},
 	bgm:              *newBgm(),
-	pauseSoundVolume: 100,
+	pauseMusicVolume: 100,
 	focusSoundVolume: 100,
 	//soundChannels: newSoundChannels(16), // Lazy allocation in Request()
 	allPalFX: newPalFX(),
@@ -250,7 +250,7 @@ type System struct {
 	videoMixer          *beep.Mixer
 	bgm                 Bgm
 	matchMusicSel       []*bgMusic
-	pauseSoundVolume    int
+	pauseMusicVolume    int
 	focusSoundVolume    int
 	focusMuted          bool
 	duckingFlag         bool          // Whether charSoundChannels currently carry a non-1 duckMul
@@ -1128,24 +1128,36 @@ func (s *System) applyPauseFocusVolume() {
 
 	// Check pause and focus loss volume levels
 	// If both are active at once, the quieter one wins
-	s.pauseSoundVolume = 100
+	pauseSoundVolume := 100
 	if s.matchPaused() {
-		s.pauseSoundVolume = Min(s.pauseSoundVolume, s.cfg.Sound.PauseMasterVolume)
+		pauseSoundVolume = Min(pauseSoundVolume, s.cfg.Sound.PauseMasterVolume)
 	}
 	if s.focusMuted {
-		s.pauseSoundVolume = Min(s.pauseSoundVolume, s.cfg.Sound.FocusLossVolume)
+		pauseSoundVolume = Min(pauseSoundVolume, s.cfg.Sound.FocusLossVolume)
 	}
 
 	pauseSilence := s.matchPaused() && s.cfg.Sound.PauseMasterVolume == 0
 
-	bgmPause := s.nomusic || pauseSilence || s.bgm.freqmul == 0 || s.motifPauseMusic()
+	// Music stays at pause volume during frame steps, since it doesn't follow the stepped frames
+	// Music volume is kept in a field because the music reads it whenever its volume is refreshed, while char sounds only get theirs here
+	musicPaused := s.matchPaused() || (s.paused && s.frameStepFlag)
+	s.pauseMusicVolume = 100
+	if musicPaused {
+		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.PauseMasterVolume)
+	}
+	if s.focusMuted {
+		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.FocusLossVolume)
+	}
+	musicSilence := musicPaused && s.cfg.Sound.PauseMasterVolume == 0
+
+	bgmPause := s.nomusic || musicSilence || s.bgm.freqmul == 0 || s.motifPauseMusic()
 	s.bgm.SetPaused(bgmPause)
 	s.bgm.UpdateVolume()
 
 	// Update char sounds
-	ducking := s.pauseSoundVolume < 100
+	ducking := pauseSoundVolume < 100
 	if ducking || s.duckingFlag {
-		duckMul := float32(s.pauseSoundVolume) / 100
+		duckMul := float32(pauseSoundVolume) / 100
 		for i := range s.charSoundChannels {
 			s.charSoundChannels[i].Duck(duckMul, pauseSilence)
 		}
