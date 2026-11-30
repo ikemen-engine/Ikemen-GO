@@ -16307,7 +16307,14 @@ func (sc modifyPlayer) Run(c *Char, _ []int32) bool {
 type getHitVarSet StateControllerBase
 
 const (
-	getHitVarSet_airtype byte = iota
+	getHitVarSet_air_animtype byte = iota
+	getHitVarSet_air_velocity_x
+	getHitVarSet_air_velocity_y
+	getHitVarSet_air_velocity_z
+	getHitVarSet_airguard_velocity_x
+	getHitVarSet_airguard_velocity_y
+	getHitVarSet_airguard_velocity_z
+	getHitVarSet_airtype
 	getHitVarSet_animtype
 	getHitVarSet_attr
 	getHitVarSet_chainid
@@ -16317,7 +16324,12 @@ const (
 	getHitVarSet_dizzypoints
 	getHitVarSet_down_recover
 	getHitVarSet_down_recovertime
+	getHitVarSet_down_velocity_x
+	getHitVarSet_down_velocity_y
+	getHitVarSet_down_velocity_z
+	getHitVarSet_facing
 	getHitVarSet_fall
+	getHitVarSet_fall_animtype
 	getHitVarSet_fall_damage
 	getHitVarSet_fall_envshake_ampl
 	getHitVarSet_fall_envshake_freq
@@ -16330,29 +16342,54 @@ const (
 	getHitVarSet_fall_kill
 	getHitVarSet_fall_recover
 	getHitVarSet_fall_recovertime
+	getHitVarSet_fall_time
 	getHitVarSet_fall_xvel
 	getHitVarSet_fall_yvel
 	getHitVarSet_fall_zvel
 	getHitVarSet_fallcount
 	getHitVarSet_ground_animtype
+	getHitVarSet_ground_velocity_x
+	getHitVarSet_ground_velocity_y
+	getHitVarSet_ground_velocity_z
 	getHitVarSet_groundtype
+	getHitVarSet_guard_velocity_x
+	getHitVarSet_guard_velocity_y
+	getHitVarSet_guard_velocity_z
 	getHitVarSet_guardcount
+	getHitVarSet_guarddamage
 	getHitVarSet_guarded
+	getHitVarSet_guardflag
+	getHitVarSet_guardko
 	getHitVarSet_guardpoints
+	getHitVarSet_guardpower
 	getHitVarSet_hit
 	getHitVarSet_hitcount
+	getHitVarSet_hitdamage
+	getHitVarSet_hitpower
 	getHitVarSet_hitshaketime
 	getHitVarSet_hittime
+	getHitVarSet_keepstate
+	getHitVarSet_kill
 	getHitVarSet_playerid
 	getHitVarSet_playerno
+	getHitVarSet_power
+	getHitVarSet_priority
 	getHitVarSet_projid
 	getHitVarSet_redlife
 	getHitVarSet_reversed
+	getHitVarSet_score
 	getHitVarSet_slidetime
+	getHitVarSet_sparkx
+	getHitVarSet_sparky
 	getHitVarSet_stand_friction
 	getHitVarSet_teamside
+	getHitVarSet_xoff
+	getHitVarSet_yoff
+	getHitVarSet_zoff
 	getHitVarSet_xvel
+	getHitVarSet_xveladd
 	getHitVarSet_yvel
+	getHitVarSet_yveladd
 	getHitVarSet_zvel
 	getHitVarSet_xaccel
 	getHitVarSet_yaccel
@@ -16380,6 +16417,20 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
+		case getHitVarSet_air_animtype:
+			crun.ghv.airanimtype = Reaction(exp[0].evalI(c))
+		case getHitVarSet_air_velocity_x:
+			crun.ghv.air_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_air_velocity_y:
+			crun.ghv.air_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_air_velocity_z:
+			crun.ghv.air_velocity[2] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_x:
+			crun.ghv.airguard_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_y:
+			crun.ghv.airguard_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_z:
+			crun.ghv.airguard_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_airtype:
 			crun.ghv.airtype = HitType(exp[0].evalI(c))
 		case getHitVarSet_animtype:
@@ -16400,8 +16451,18 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.down_recover = exp[0].evalB(c)
 		case getHitVarSet_down_recovertime:
 			crun.ghv.down_recovertime = exp[0].evalI(c)
+		case getHitVarSet_down_velocity_x:
+			crun.ghv.down_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_down_velocity_y:
+			crun.ghv.down_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_down_velocity_z:
+			crun.ghv.down_velocity[2] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_facing:
+			crun.ghv.facing = exp[0].evalI(c)
 		case getHitVarSet_fall:
 			crun.ghv.fallflag = exp[0].evalB(c)
+		case getHitVarSet_fall_animtype:
+			crun.ghv.fall_animtype = Reaction(exp[0].evalI(c))
 		case getHitVarSet_fall_damage:
 			crun.ghv.fall_damage = exp[0].evalI(c)
 		case getHitVarSet_fall_envshake_ampl:
@@ -16426,6 +16487,8 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.fall_recover = exp[0].evalB(c)
 		case getHitVarSet_fall_recovertime:
 			crun.ghv.fall_recovertime = exp[0].evalI(c)
+		case getHitVarSet_fall_time:
+			crun.ghv.fall_time = exp[0].evalI(c)
 		case getHitVarSet_fall_xvel:
 			crun.ghv.fall_xvelocity = exp[0].evalF(c) * redirscale
 		case getHitVarSet_fall_yvel:
@@ -16434,42 +16497,92 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.fall_zvelocity = exp[0].evalF(c) * redirscale
 		case getHitVarSet_fallcount:
 			crun.ghv.fallcount = exp[0].evalI(c)
+		case getHitVarSet_ground_animtype:
+			crun.ghv.groundanimtype = Reaction(exp[0].evalI(c))
+		case getHitVarSet_ground_velocity_x:
+			crun.ghv.ground_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_ground_velocity_y:
+			crun.ghv.ground_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_ground_velocity_z:
+			crun.ghv.ground_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_groundtype:
 			crun.ghv.groundtype = HitType(exp[0].evalI(c))
+		case getHitVarSet_guard_velocity_x:
+			crun.ghv.guard_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_guard_velocity_y:
+			crun.ghv.guard_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_guard_velocity_z:
+			crun.ghv.guard_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_guardcount:
 			crun.ghv.guardcount = exp[0].evalI(c)
+		case getHitVarSet_guarddamage:
+			crun.ghv.guarddamage = exp[0].evalI(c)
 		case getHitVarSet_guarded:
 			setContact(MC_Guarded, exp[0].evalB(c))
+		case getHitVarSet_guardflag:
+			crun.ghv.guardflag = evalHitFlag(exp, c)
+		case getHitVarSet_guardko:
+			crun.ghv.guardko = exp[0].evalB(c)
 		case getHitVarSet_guardpoints:
 			crun.ghv.guardpoints = exp[0].evalI(c)
+		case getHitVarSet_guardpower:
+			crun.ghv.guardpower = exp[0].evalI(c)
 		case getHitVarSet_hit:
 			setContact(MC_Hit, exp[0].evalB(c))
 		case getHitVarSet_hitcount:
 			crun.ghv.hitcount = exp[0].evalI(c)
+		case getHitVarSet_hitdamage:
+			crun.ghv.hitdamage = exp[0].evalI(c)
+		case getHitVarSet_hitpower:
+			crun.ghv.hitpower = exp[0].evalI(c)
 		case getHitVarSet_hittime:
 			crun.ghv.hittime = exp[0].evalI(c)
 		case getHitVarSet_hitshaketime:
 			crun.ghv.hitshaketime = exp[0].evalI(c)
+		case getHitVarSet_keepstate:
+			crun.ghv.keepstate = exp[0].evalB(c)
+		case getHitVarSet_kill:
+			crun.ghv.kill = exp[0].evalB(c)
 		case getHitVarSet_playerid:
 			crun.ghv.playerid = exp[0].evalI(c)
 		case getHitVarSet_playerno:
 			crun.ghv.playerno = int(exp[0].evalI(c)) - 1
+		case getHitVarSet_power:
+			crun.ghv.power = exp[0].evalI(c)
+		case getHitVarSet_priority:
+			crun.ghv.priority = exp[0].evalI(c)
 		case getHitVarSet_projid:
 			crun.ghv.projid = exp[0].evalI(c)
 		case getHitVarSet_redlife:
 			crun.ghv.redlife = exp[0].evalI(c)
 		case getHitVarSet_reversed:
 			setContact(MC_Reversed, exp[0].evalB(c))
+		case getHitVarSet_score:
+			crun.ghv.score = exp[0].evalF(c)
 		case getHitVarSet_slidetime:
 			crun.ghv.slidetime = exp[0].evalI(c)
+		case getHitVarSet_sparkx:
+			crun.ghv.sparkxy[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_sparky:
+			crun.ghv.sparkxy[1] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_stand_friction:
 			crun.ghv.stand_friction = exp[0].evalF(c)
 		case getHitVarSet_teamside:
 			crun.ghv.teamside = int(exp[0].evalI(c)) - 1
+		case getHitVarSet_xoff:
+			crun.ghv.xoff = exp[0].evalF(c) * redirscale
+		case getHitVarSet_yoff:
+			crun.ghv.yoff = exp[0].evalF(c) * redirscale
+		case getHitVarSet_zoff:
+			crun.ghv.zoff = exp[0].evalF(c) * redirscale
 		case getHitVarSet_xvel:
 			crun.ghv.xvel = exp[0].evalF(c) * redirscale
+		case getHitVarSet_xveladd:
+			crun.ghv.xveladd = exp[0].evalF(c) * redirscale
 		case getHitVarSet_yvel:
 			crun.ghv.yvel = exp[0].evalF(c) * redirscale
+		case getHitVarSet_yveladd:
+			crun.ghv.yveladd = exp[0].evalF(c) * redirscale
 		case getHitVarSet_zvel:
 			crun.ghv.zvel = exp[0].evalF(c) * redirscale
 		case getHitVarSet_xaccel:

@@ -6703,6 +6703,34 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_redirectid, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "air.animtype",
+			getHitVarSet_air_animtype, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "air.velocity.x",
+			getHitVarSet_air_velocity_x, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "air.velocity.y",
+			getHitVarSet_air_velocity_y, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "air.velocity.z",
+			getHitVarSet_air_velocity_z, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "airguard.velocity.x",
+			getHitVarSet_airguard_velocity_x, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "airguard.velocity.y",
+			getHitVarSet_airguard_velocity_y, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "airguard.velocity.z",
+			getHitVarSet_airguard_velocity_z, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "airtype",
 			getHitVarSet_airtype, VT_Int, 1, false); err != nil {
 			return err
@@ -6744,8 +6772,28 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_down_recovertime, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "down.velocity.x",
+			getHitVarSet_down_velocity_x, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "down.velocity.y",
+			getHitVarSet_down_velocity_y, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "down.velocity.z",
+			getHitVarSet_down_velocity_z, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "facing",
+			getHitVarSet_facing, VT_Int, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "fall",
 			getHitVarSet_fall, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "fall.animtype",
+			getHitVarSet_fall_animtype, VT_Int, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "fall.damage",
@@ -6796,6 +6844,10 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_fall_recovertime, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "fall.time",
+			getHitVarSet_fall_time, VT_Int, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "fall.xvel",
 			getHitVarSet_fall_xvel, VT_Float, 1, false); err != nil {
 			return err
@@ -6812,20 +6864,65 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_fallcount, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "ground.animtype",
+			getHitVarSet_ground_animtype, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "ground.velocity.x",
+			getHitVarSet_ground_velocity_x, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "ground.velocity.y",
+			getHitVarSet_ground_velocity_y, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "ground.velocity.z",
+			getHitVarSet_ground_velocity_z, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "groundtype",
 			getHitVarSet_groundtype, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "guard.velocity.x",
+			getHitVarSet_guard_velocity_x, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "guard.velocity.y",
+			getHitVarSet_guard_velocity_y, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "guard.velocity.z",
+			getHitVarSet_guard_velocity_z, VT_Float, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "guardcount",
 			getHitVarSet_guardcount, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "guarddamage",
+			getHitVarSet_guarddamage, VT_Int, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "guarded",
 			getHitVarSet_guarded, VT_Bool, 1, false); err != nil {
 			return err
 		}
+		if err := c.stateParam(is, "guardflag", false, func(data string) error {
+			return c.parseHitFlagExpression(sc, getHitVarSet_guardflag, data)
+		}); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "guardko",
+			getHitVarSet_guardko, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "guardpoints",
 			getHitVarSet_guardpoints, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "guardpower",
+			getHitVarSet_guardpower, VT_Int, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "hit",
@@ -6836,6 +6933,14 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_hitcount, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "hitdamage",
+			getHitVarSet_hitdamage, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "hitpower",
+			getHitVarSet_hitpower, VT_Int, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "hitshaketime",
 			getHitVarSet_hitshaketime, VT_Int, 1, false); err != nil {
 			return err
@@ -6844,12 +6949,28 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_hittime, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "keepstate",
+			getHitVarSet_keepstate, VT_Bool, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "kill",
+			getHitVarSet_kill, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "playerid",
 			getHitVarSet_playerid, VT_Int, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "playerno",
 			getHitVarSet_playerno, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "power",
+			getHitVarSet_power, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "priority",
+			getHitVarSet_priority, VT_Int, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "projid",
@@ -6864,6 +6985,18 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_reversed, VT_Bool, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "score",
+			getHitVarSet_score, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "sparkx",
+			getHitVarSet_sparkx, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "sparky",
+			getHitVarSet_sparky, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "stand.friction",
 			getHitVarSet_stand_friction, VT_Float, 1, false); err != nil {
 			return err
@@ -6876,8 +7009,24 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_teamside, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "xoff",
+			getHitVarSet_xoff, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "yoff",
+			getHitVarSet_yoff, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "zoff",
+			getHitVarSet_zoff, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "xvel",
 			getHitVarSet_xvel, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "xveladd",
+			getHitVarSet_xveladd, VT_Float, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "xaccel",
@@ -6894,6 +7043,10 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 		}
 		if err := c.paramValue(is, sc, "yvel",
 			getHitVarSet_yvel, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "yveladd",
+			getHitVarSet_yveladd, VT_Float, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "zvel",

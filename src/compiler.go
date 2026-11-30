@@ -2905,6 +2905,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_fall_envshake_mul
 		case "fall.envshake.dir":
 			opc = OC_ex_gethitvar_fall_envshake_dir
+		case "fall.envshake.diradd":
+			opc = OC_ex_gethitvar_fall_envshake_diradd
+		case "fall.envshake.decay":
+			opc = OC_ex_gethitvar_fall_envshake_decay
 		case "attr":
 			opc = OC_ex_gethitvar_attr
 			isFlag = 1
