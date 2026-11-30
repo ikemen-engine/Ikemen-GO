@@ -344,39 +344,30 @@ func (nc *NetConnection) Accept(port int) error {
 	lnLocal := nc.ln
 	SafeGo(func() {
 		defer lnLocal.Close()
+		for {
+			tempConn, err := lnLocal.AcceptTCP()
+			if err != nil {
+				return
+			}
+			if nc.isClosing() {
+				tempConn.Close()
+				return
+			}
 
-		tempConn, err := lnLocal.AcceptTCP()
-		if err != nil {
+			_ = tempConn.SetDeadline(time.Now().Add(2 * time.Second))
+			var ack [len("IKEMENGO")]byte
+			if _, err = tempConn.Write([]byte("IKEMENGO")); err == nil {
+				_, err = io.ReadFull(tempConn, ack[:])
+			}
+			if err != nil || string(ack[:]) != "IKEMENGO" {
+				tempConn.Close()
+				continue
+			}
+
+			_ = tempConn.SetDeadline(time.Time{})
+			nc.publishConnection(tempConn)
 			return
 		}
-
-		if nc.isClosing() {
-			tempConn.Close()
-			return
-		}
-
-		// Don't allow the handshake to block forever (important when shutting down).
-		_ = tempConn.SetDeadline(time.Now().Add(2 * time.Second))
-
-		//Send handshake
-		if _, err := tempConn.Write([]byte("IKEMENGO")); err != nil {
-			tempConn.Close()
-			return
-		}
-
-		// Wait for client acknowledgment
-		ack := make([]byte, 8) // Length of our "password"
-		_, err = io.ReadFull(tempConn, ack)
-		if err != nil || string(ack) != "IKEMENGO" {
-			tempConn.Close()
-			return
-		}
-
-		// Handshake complete; clear deadlines for normal play.
-		_ = tempConn.SetDeadline(time.Time{})
-
-		// Rollback reads the peer address from the adopted socket at match startup.
-		nc.publishConnection(tempConn)
 	})
 
 	return nil
