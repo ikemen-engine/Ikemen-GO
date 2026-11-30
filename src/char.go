@@ -3971,6 +3971,7 @@ type Char struct {
 	stchtmp              bool
 	inguarddist          bool
 	guarddef             GuardDef
+	pushable             bool
 	pushed               bool
 	hitdefContact        bool
 	hitActive            bool  // Snapshot of attack state after states run
@@ -13902,7 +13903,7 @@ func (c *Char) cueDebugDraw() {
 		}
 
 		// Add size box (width * height)
-		if c.canPush() {
+		if c.pushable {
 			boxes3 := c.getClsnWorld(3)
 			sys.debugcsize.Add(boxes3, x, y, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
@@ -15042,7 +15043,9 @@ func (c *Char) canPush() bool {
 	}
 	// Mugen has no real pushbox, just a Clsn2 overlap check plus a width check on the x-axis only
 	// Height only matters for standing chars, which are skipped if the other is above them by more than their height
-	// We only require Clsn2 to exist, since an overlap check on top of the size box would be too strict and more expensive
+	// We use the size box as a real pushbox instead, like commercial fighting games
+	// Also checking Clsn2 overlap on top of that would be too strict and more expensive
+	// But we still require Clsn2 to exist for backward compatibility, as an approximation to Mugen's behavior
 	// TODO: With this code shape, ASF_sizepushonly would work better as a "clsn2require" parameter in PlayerPush
 	if !c.asf(ASF_sizepushonly) && len(c.getClsnLocal(2)) == 0 {
 		return false
@@ -15052,7 +15055,13 @@ func (c *Char) canPush() bool {
 
 func (cl *CharList) pushDetection(c *Char) {
 	// Stop outer loop if char can't push at all
-	if !c.canPush() {
+	if !c.pushable {
+		return
+	}
+
+	// Get c's size boxes only once outside the loop
+	cboxes := c.getClsnWorld(3) // c.getAnySizeBox()
+	if len(cboxes) == 0 {
 		return
 	}
 
@@ -15063,7 +15072,7 @@ func (cl *CharList) pushDetection(c *Char) {
 		}
 
 		// Stop current iteration if getter can't push at all
-		if !getter.canPush() {
+		if !getter.pushable {
 			continue
 		}
 
@@ -15081,11 +15090,9 @@ func (cl *CharList) pushDetection(c *Char) {
 			}
 		}
 
-		// Get size boxes
-		cboxes := c.getClsnWorld(3) // c.getAnySizeBox()
+		// Get getter size boxes
 		gboxes := getter.getClsnWorld(3)
-
-		if cboxes == nil || gboxes == nil {
+		if len(gboxes) == 0 {
 			continue
 		}
 
@@ -15406,10 +15413,14 @@ func (cl *CharList) rebindIfPushed() {
 // This must happen before hit detection
 // https://github.com/ikemen-engine/Ikemen-GO/issues/1941
 func (cl *CharList) pushDetectionAll() {
-	// The pushed flag only lives during this step
+	// Prepare push state for each char
 	for _, c := range cl.runOrder {
+		// Check push eligibility once per char now instead of once per pair later
+		c.pushable = c.canPush()
+		// The pushed flag only lives during this step
 		c.pushed = false
 	}
+	// Run the actual push loop
 	for _, c := range cl.runOrder {
 		cl.pushDetection(c)
 	}
