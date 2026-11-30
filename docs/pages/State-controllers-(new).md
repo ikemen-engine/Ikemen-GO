@@ -237,8 +237,10 @@ Valid values are "Fighting", "Follow" or "Free". Fighting works like common MUGE
 
 **Optional parameters:**
 
-Pos: X (float), Y (float). This should be used during Free view, as it lets a character directly control the camera position values.
-FollowID: ID (int). When in Follow view and a player/helper ID is specified in this parameter, camera will start following that player/helper.
+**pos = *x*, *y* (float, float)**
+This should be used during Free view, as it lets a character directly control the camera position values.
+**followid = *id* (int)**
+When in Follow view and a player/helper ID is specified in this parameter, camera will start following that player/helper.
 
 **Details:**
 When in Free view, Screenbound and Movecamera will not influence camera or char positions. Follow view will only be influenced by Screenbound/Movecamera from the player being followed (this might change in the future).
@@ -507,6 +509,9 @@ Adds the specified amount to the player's dizzy points.
 **value = *add_amt* (int)**
 *add_amt* is the number to add to the player's dizzy points.
 
+**absolute = *abs_flag* (bool)**
+If set to 1, the value is not divided by the player's defence multiplier. Defaults to 0.
+
 **Example:**
 ```go
 dizzyPointsAdd{value: 10}
@@ -531,7 +536,7 @@ dizzyPointsSet{value: 100}
 Changes a player's `GetHitVar` directly, without requiring a hit.
 
 **Supported parameters:**
-airtype, animtype, attr, chainid, ctrltime, damage, dizzypoints, down.recovertime, fall, fall.damage, fall.envshake.ampl, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.xvel, fall.yvel, fallcount, groundtype, guardcount, guarded, guardpoints, hitcount, hitshaketime, hittime, ID, playerno, redlife, slidetime, xvel, yaccel, yvel
+ID, airtype, animtype, attr, chainid, crouch.friction, ctrltime, damage, dizzypoints, down.recover, down.recovertime, fall, fall.damage, fall.envshake.ampl, fall.envshake.decay, fall.envshake.dir, fall.envshake.diradd, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.xvel, fall.yvel, fall.zvel, fallcount, groundtype, guardcount, guarded, guardpoints, hitcount, hitshaketime, hittime, playerid, playerno, projid, redlife, slidetime, stand.friction, teamside, xaccel, xvel, yaccel, yvel, zaccel, zvel
 
 **Example:**
 ```ini
@@ -580,6 +585,9 @@ Adds the specified amount to the player's guard points.
 
 **value = *add_amt* (int)**
 *add_amt* is the number to add to the player's guard points.
+
+**absolute = *abs_flag* (bool)**
+If set to 1, the value is not divided by the player's defence multiplier. Defaults to 0.
 
 **Example:**
 ```go
@@ -659,7 +667,7 @@ Color bank of the font to use. Refer to the font for what color banks it has. De
 **font.color = *r*, *g*, *b*, *a* (int, int, int, int)**
 Color adjustment values for the font. Defaults to values assigned by lifebar DEF file. Alpha is optional.
 
-Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with a `palfx.` prefix, for example `palfx.hue`, for message text rendering. <!-- inherit: palfx prefix=palfx. -->
+Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with the `palfx.` prefix, for example `palfx.hue`. They apply to the message text. <!-- inherit: palfx prefix=palfx. -->
 
 **refreshtype = *type* (int)**
 Determines how to handle duplicate messages:
@@ -683,6 +691,26 @@ lifebarAction{
     font.color: 256, 256, 256, 256;
     refreshtype: 2;
 }
+```
+
+## <a name="new_loadstate">LoadState</a>
+
+Restores the game state saved by the last [SaveState](State-controllers-(new).md#new_savestate). The state is restored before the next frame. If no state was saved, a message is printed to the debug console instead.
+This controller is meant for debugging and training tools.
+
+**Required parameters:**
+
+none
+
+**Optional parameters:**
+
+none
+
+**Example:**
+```ini
+[State Test]
+type = LoadState
+trigger1 = Command = "load"
 ```
 
 ## <a name="new_loadfile">LoadFile</a>
@@ -877,6 +905,12 @@ group and image that should modify background controller *shader.texN.spr* param
 **shader.texX.anim = *anim_no* (int)** (nightly build only)
 anim no that should modify background controller *shader.texN.anim* parameter (used by following BGCtrl type: *ShaderSet*)
 
+**source = *pal_group*, *pal_item* (int, int)**
+**dest = *pal_group*, *pal_item* (int, int)**
+Values that should modify background controller *source* and *dest* parameters (used by following BGCtrl type: *RemapPal*).
+
+Accepts all [PalFX](State-controllers-(changed).md#changed_palfx) parameters, which modify the parameters of PalFX background controllers. <!-- inherit: palfx -->
+
 **Notes:**
 This state controller affects background controllers marked with [sctrlid](Background-features.md#new_bgctrl_sctrlid), which is normally not known by individual characters. For this reason the best way to use this sctrl is through [AttachedChar](Stage-features.md#new_info_attachedchar) associated with particular stage.
 
@@ -969,7 +1003,7 @@ none
 
 **Optional parameters:**
 
-same as HitDef
+Accepts all [HitDef](State-controllers-(changed).md#changed_hitdef) parameters. <!-- inherit: hitdef -->
 
 **Example:**
 ```ini
@@ -1075,6 +1109,8 @@ none
 
 **Optional parameters:**
 
+Accepts all [Projectile](State-controllers-(changed).md#changed_projectile) parameters. <!-- inherit: projectile -->
+
 **ID = *projectile_ID* (int)**
 The ID of the projectiles to modify. Defaults to -1 (all the player's projectiles)
 
@@ -1122,6 +1158,16 @@ none
 **shader.texX.anim = *anim_no* (int)** (nightly build only)
 **shader.playerno = *player_number* (int)** (nightly build only)
 
+**angle = *angle* (float)**
+**xangle = *xangle* (float)**
+**yangle = *yangle* (float)**
+Rotation, as in the Explod parameters of the same names.
+
+**keeptransform = *flag* (bool)**
+If set to 1, the reflection keeps the transformations of the player's sprite, such as `xshear`, and the values set here are added to them. If set to 0, only the values set here are used. Defaults to 1.
+
+Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.time`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
+
 **Example:**
 ```go
 modifyReflection{
@@ -1150,7 +1196,7 @@ none
 
 **Optional parameters:**
 
-same as ReversalDef
+Accepts all [ReversalDef](State-controllers-(changed).md#changed_reversaldef) parameters. <!-- inherit: reversaldef -->
 
 **Example:**
 ```ini
@@ -1189,6 +1235,16 @@ none
 **shader.texX.spr = *group*, *image* (int)** (nightly build only)
 **shader.texX.anim = *anim_no* (int)** (nightly build only)
 **shader.playerno = *player_number* (int)** (nightly build only)
+
+**angle = *angle* (float)**
+**xangle = *xangle* (float)**
+**yangle = *yangle* (float)**
+Rotation, as in the Explod parameters of the same names.
+
+**keeptransform = *flag* (bool)**
+If set to 1, the shadow keeps the transformations of the player's sprite, such as `xshear`, and the values set here are added to them. If set to 0, only the values set here are used. Defaults to 1.
+
+Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.time`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
 
 **Example:**
 ```go
@@ -1253,6 +1309,12 @@ Changes whether or not this sound should loop forever (nonzero) or not at all (0
 
 **loopcount = *new_loop_count* (int)**
 Changes the number of times this sound should loop.
+
+**stopongethit = *stop* (bool)**
+This parameter makes the sound be interrupted if the player gets hit.
+
+**stoponchangestate = *stop* (bool)**
+This parameter makes the sound be interrupted if the player changes states.
 
 **Example:**
 ```ini
@@ -1355,6 +1417,8 @@ Changes the shader.tex.sprX parameter.
 **shader.texX.anim = *anim_no* (int)** (nightly build only)
 Changes the shader.texX.anim parameter.
 
+Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with the `palfx.` prefix, for example `palfx.hue`. (nightly build only) <!-- inherit: palfx prefix=palfx. -->
+
 **Example:**
 ```ini
 [State Test]
@@ -1387,7 +1451,7 @@ none
 **camera.tensionhigh = *tension_high* (int)**
 **camera.tensionlow = *tension_low* (int)**
 **camera.tension = *tension* (int)**
-**camera.tension = *ztension* (int)** (nightly build only)
+**camera.ztension = *ztension* (int)** (nightly build only)
 **camera.startzoom = *start_zoom* (float)**
 **camera.zoomout = *zoom_in* (float)**
 **camera.zoomin = *zoom_out* (float)**
@@ -1401,6 +1465,7 @@ none
 **camera.yscrollspeed = *y_scroll_speed* (float)**
 **camera.ytension.enable = *enable_flag* (bool)**
 **camera.autocenter = *enable_flag* (bool)**
+**camera.lowestcap = *enable_flag* (bool)**
 **camera.zautocenter = *enable_flag* (bool)** (nightly build only)
 **playerinfo.leftbound = *left_bound* (float)**
 **playerinfo.rightbound = *right_bound* (float)**
@@ -1414,9 +1479,14 @@ none
 **playerinfo.p2startz = *p2startz_pos* (int)**
 **playerinfo.p1facing = *p1_facing* (int)**
 **playerinfo.p2facing = *p2_facing* (int)**
+**scaling.topz = *top_z* (float)**
+**scaling.botz = *bot_z* (float)**
 **scaling.topscale = *top_scale* (float)** (M.U.G.E.N versions before 1.0 only)
+**scaling.botscale = *bot_scale* (float)** (M.U.G.E.N versions before 1.0 only)
 **bound.screenleft = *screen_left* (int)**
 **bound.screenright = *screen_right* (int)**
+**bound.zscreentop = *z_screen_top* (float)** (nightly build only)
+**bound.zscreenbottom = *z_screen_bottom* (float)** (nightly build only)
 **stageinfo.autoturn = *autoturn* (bool)**
 **stageinfo.resetbg = *resetbg* (bool)**
 **stageinfo.xscale = *xscale* (float)**
@@ -1439,11 +1509,12 @@ none
 **shadow.yscale = *scale* (float)**
 **shadow.shader.name = *shader_name* (string)** (nightly build only)
 **shadow.shader.paramX = *value* (float)** (nightly build only)
-**shadow.shader.tex1 = *group*, *image* (int, int)** (nightly build only)
-**shadow.shader.anim1 = *anim_no* (int)** (nightly build only)
-**shadow.shader.tex2 = *group*, *image* (int, int)** (nightly build only)
-**shadow.shader.anim2 = *anim_no* (int)** (nightly build only)
+**shadow.shader.tex1.spr = *group*, *image* (int, int)** (nightly build only)
+**shadow.shader.tex1.anim = *anim_no* (int)** (nightly build only)
+**shadow.shader.tex2.spr = *group*, *image* (int, int)** (nightly build only)
+**shadow.shader.tex2.anim = *anim_no* (int)** (nightly build only)
 **reflection.angle = *angle* (int)**
+**reflection.color = *r*, *g*, *b* (int, int, int)**
 **reflection.fade.range = *end*, *begin* (int, int)**
 **reflection.focallength = *focallength* (float)**
 **reflection.intensity = *intensity* (int)**
@@ -1452,15 +1523,16 @@ none
 **reflection.window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)**
 **reflection.xangle = *xangle* (int)**
 **reflection.xscale = *scale* (float)**
+**reflection.xshear = *xshear* (float)**
 **reflection.yangle = *yangle* (int)**
 **reflection.ydelta = *delta* (float)**
 **reflection.yscale = *scale* (float)**
 **reflection.shader.name = *shader_name* (string)** (nightly build only)
 **reflection.shader.paramX = *value* (float)** (nightly build only)
-**reflection.shader.tex1 = *group*, *image* (int, int)** (nightly build only)
-**reflection.shader.anim1 = *anim_no* (int)** (nightly build only)
-**reflection.shader.tex2 = *group*, *image* (int, int)** (nightly build only)
-**reflection.shader.anim2 = *anim_no* (int)** (nightly build only)
+**reflection.shader.tex1.spr = *group*, *image* (int, int)** (nightly build only)
+**reflection.shader.tex1.anim = *anim_no* (int)** (nightly build only)
+**reflection.shader.tex2.spr = *group*, *image* (int, int)** (nightly build only)
+**reflection.shader.tex2.anim = *anim_no* (int)** (nightly build only)
 
 **Details:**
 camera.ytension.enable is enabled by default when a stage uses tensionhigh and tensionlow
@@ -1487,6 +1559,8 @@ Using this state controller will update the specified parameters of currently ac
 none
 
 **Optional parameters:**
+
+Accepts all [Storyboard](State-controllers-(new).md#new_storyboard) parameters. <!-- inherit: storyboard -->
 
 **ID = *storyboard_ID* (int)**
 The ID of the storyboards to modify. Defaults to -1 (all the player's active storyboards).
@@ -1536,6 +1610,8 @@ Using this state controller will update the specified parameters for the texts w
 none
 
 **Optional parameters:**
+
+Accepts all [Text](State-controllers-(new).md#new_textrender) parameters. <!-- inherit: text -->
 
 **ID = *text_id* (int)**
 The ID of the texts to modify. Defaults to -1 (all the player's texts)
@@ -1615,6 +1691,10 @@ Specifies a name of the map that we add value to.
 **value = *expr* (int or float)**
 *expr* is the value to add to the map.
 
+**index = *index* (int)** (nightly build only)
+The index of the map entry to add to. This lets a single map name act as an array.
+Index `0` is the same as having no index.
+
 **Example:**
 ```go
 parentMapAdd{
@@ -1634,6 +1714,10 @@ Specifies a name of the map that we assign value to.
 
 **value = *expr* (int or float) (or string in nightly build)**
 *expr* is the value to assign to the map.
+
+**index = *index* (int)** (nightly build only)
+The index of the map entry to assign. This lets a single map name act as an array.
+Index `0` is the same as having no index.
 
 **Example:**
 ```go
@@ -1735,7 +1819,7 @@ playBgm{
 
 This controller is only useful for debugging. PrintToConsole prints a specified message to debug mode console, as well as terminal / command line window, if it's opened.
 
-The syntax is the same as DisplayToClipboard:
+Accepts all [DisplayToClipboard](State-controllers-(changed).md#changed_clipboard) parameters. <!-- inherit: displaytoclipboard -->
 
 **Required parameters:**
 
@@ -1746,7 +1830,7 @@ Following format specifiers are accepted: %v (any type), %d, %i, %f, %F, %e, %E,
 
 **Optional parameters:**
 
-**params =** *exp_1, exp_2, (...)*
+**params = *exp_1*, *exp_2*, ... (int, float or string)**
 
 Unlimited amount of numeric arguments can be specified in the format string. These should be listed under the params item, in order. The type of each parameter must match its format specifier. You cannot specify more or less parameters than are called for in the format string.
 
@@ -1862,6 +1946,9 @@ none
 **ID = *remove_id* (int)**
 remove_id is the ID number of the texts to remove. If omitted, removes all texts owned by the player.
 
+**index = *text_index* (int)**
+The index of the texts to remove. Defaults to -1 (all the texts with the ID).
+
 **Example:**
 ```ini
 [State Test]
@@ -1882,6 +1969,10 @@ Specifies a name of the map that we add value to.
 **value = *expr* (int or float)**
 *expr* is the value to add to the map.
 
+**index = *index* (int)** (nightly build only)
+The index of the map entry to add to. This lets a single map name act as an array.
+Index `0` is the same as having no index.
+
 **Example:**
 ```go
 rootMapAdd{map: "example"; value: 1}
@@ -1898,6 +1989,10 @@ Specifies a name of the map that we assign value to.
 
 **value = *expr* (int or float) (or string in nightly build)**
 *expr* is the value to assign to the map.
+
+**index = *index* (int)** (nightly build only)
+The index of the map entry to assign. This lets a single map name act as an array.
+Index `0` is the same as having no index.
 
 **Example:**
 ```go
@@ -1928,6 +2023,8 @@ If the player is a helper, adds value to root's working variables. Either a floa
 **var(var_no) = *int_expr* (int version)**
 **fvar(var_no) = *float_expr* (float version)**
 
+Accepts all [VarAdd](State-controllers-(changed).md#changed_varset) parameters. <!-- inherit: varadd -->
+
 **Example:**
 ```go
 rootVarAdd{v: 0; value: 1}
@@ -1956,6 +2053,8 @@ If the player is a helper, sets value root's working variables. Either a float v
 **Alternate syntax:**
 **var(var_no) = *int_expr* (int version)**
 **fvar(var_no) = *float_expr* (float version)**
+
+Accepts all [VarSet](State-controllers-(changed).md#changed_varset) parameters. <!-- inherit: varset -->
 
 **Example:**
 ```go
@@ -2051,7 +2150,8 @@ Sets the specified custom shader to the character.
 **shader = "*shader_name*" (string)**
 Specify the name from the currently loaded custom shader.
 
-Note: In the nightly build the syntax was changed to `name`.
+**name = "*shader_name*" (string)** (nightly build only)
+Replaces `shader` in the nightly build. Works the same way.
 
 **Optional parameters:**
 
@@ -2080,7 +2180,8 @@ layout(push_constant, std430) uniform u {
 };
 ```
 
-Note: In the nightly build the syntax was changed to `paramX`. Additionally, shader language uses an array instead:
+**paramX = *value* (float)** (nightly build only)
+Replaces `shaderparam.pX` in the nightly build. Additionally, shader language uses an array instead:
 
 **OpenGL:**
 ```
@@ -2104,7 +2205,9 @@ Note that since textures are loaded as raw data, images with palettes may not di
 
 Shadertex textures are defined within custom shaders, for example
 
-Note: In the nightly build the syntax was changed to `texX.spr` and `texX.anim`.
+**texX.spr = *group*, *image* (int, int)** (nightly build only)
+**texX.anim = *anim_no* (int)** (nightly build only)
+Replace `shadertexX.spr` and `shadertexX.anim` in the nightly build.
 
 **OpenGL:**
 ```
@@ -2192,6 +2295,26 @@ shiftInput{input: R; output: L}
 # Disable button a
 shiftInput{input: a; output: none}
 
+```
+
+## <a name="new_savestate">SaveState</a>
+
+Saves the current game state, so that [LoadState](State-controllers-(new).md#new_loadstate) can return to it. The state is saved before the next frame. Only one state is kept; saving again replaces it.
+This controller is meant for debugging and training tools.
+
+**Required parameters:**
+
+none
+
+**Optional parameters:**
+
+none
+
+**Example:**
+```ini
+[State Test]
+type = SaveState
+trigger1 = Command = "save"
 ```
 
 ## <a name="new_scoreadd">ScoreAdd</a>
@@ -2317,7 +2440,7 @@ none
 
 **Optional parameters:**
 
-*All [TagOut](State-controllers-(new).md#new_tagout) parameters work with some extra ones specified bellow*
+Accepts all [TagOut](State-controllers-(new).md#new_tagout) parameters, plus the following ones. <!-- inherit: tagout -->
 **ctrl = "*ctrl_flag*" (int)**
 Sets the P1 control flag.
 
@@ -2406,6 +2529,8 @@ Adds the specified amount to all targets' dizzy points.
 **ID = *target_id* (int)**
 Specifies the desired target ID to affect. Only targets with this target ID will be affected. Defaults to -1 (affects all targets.)
 
+Accepts all [DizzyPointsAdd](State-controllers-(new).md#new_dizzypointsadd) parameters. <!-- inherit: dizzypointsadd -->
+
 **Example:**
 ```go
 targetDizzyPointsAdd{value: 10; ID: -1}
@@ -2424,6 +2549,8 @@ Adds the specified amount to all targets' guard points.
 
 **ID = *target_id* (int)**
 Specifies the desired target ID to affect. Only targets with this target ID will be affected. Defaults to -1 (affects all targets.)
+
+Accepts all [GuardPointsAdd](State-controllers-(new).md#new_guardpointsadd) parameters. <!-- inherit: guardpointsadd -->
 
 **Example:**
 ```go
@@ -2483,6 +2610,10 @@ Specifies a name of the map that we add value to.
 **value = *expr* (int or float)**
 *expr* is the value to add to the map.
 
+**index = *index* (int)** (nightly build only)
+The index of the map entry to add to. This lets a single map name act as an array.
+Index `0` is the same as having no index.
+
 **Example:**
 ```go
 teamMapAdd{map: "example"; value: 1}
@@ -2499,6 +2630,10 @@ Specifies a name of the map that we assign value to.
 
 **value = *expr* (int or float) (or string in nightly build)**
 *expr* is the value to assign to the map.
+
+**index = *index* (int)** (nightly build only)
+The index of the map entry to assign. This lets a single map name act as an array.
+Index `0` is the same as having no index.
 
 **Example:**
 ```go
@@ -2527,11 +2662,11 @@ Sets custom localcoord. If omitted, lifebar font defaults to the lifebar localco
 **text = "*format_string*" (string)**
 Text to be rendered. Defaults to "%v" (rendering first *params* argument of any type). *format_string* must be encased in double-quotes. It is a *printf* format string. You can use \t to generate a tab character (tab width is equivalent to 4 characters) and \n to break lines. To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string. Accepted format specifiers: %v (any type), %d, %i, %f, %F, %e, %E, %g, or %G. Syntax such as %0.2f is also supported.
 
-**params =** *exp_1, exp_2, (...)*
+**params = *exp_1*, *exp_2*, ... (int, float or string)**
 
 Unlimited amount of numeric arguments can be specified in the format string. These should be listed under the params item, in order. The type of each parameter must match its format specifier.
 
-**font = [F]font_no (int)**
+**font = [F]*font_no* (int)**
 *font_no* specifies the number of the font to use for text rendering. The 'F' prefix is optional: if included, then the text is rendred using lifebar (fight.def) fonts. Otherwise font [declared](Character-features.md#def_files_font) in character's DEF file is used. If specified font doesn't exist than the debug font is used. Defaults to debug font.
 
 **bank = *bank_no* (int)**
@@ -2576,11 +2711,20 @@ Specifies the amount of horizontal shearing to apply to the text. Defaults to 0.
 **maxdist = *maxdist* (float)**
 Specifies the maximum velocity beyond which additional velocity will no longer be applied. Defaults to 0 (unlimited).
 
-**palfx.key**
-The text sctrl can accept all the same key values from [PalFX state controller](https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx)
+Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with the `palfx.` prefix, for example `palfx.hue`. <!-- inherit: palfx prefix=palfx. -->
 
 **hidewithbars = *bvalue* (bool)**
 Enabling this parameter hides the text automatically when the fight screen is hidden.
+
+**xangle = *xangle* (float)**
+**yangle = *yangle* (float)**
+Rotation around the X and Y axes, as in the Explod parameters of the same names.
+
+**projection = *projection* (string)**
+**focallength = *focallength* (float)**
+As in the Explod [projection](State-controllers-(changed).md#changed_explod_projection) and [focallength](State-controllers-(changed).md#changed_explod_focallength) parameters.
+
+Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.name`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
 
 **Example:**
 ```go

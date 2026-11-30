@@ -55,6 +55,26 @@ X is limited to 0 to 15, and a maximum of 16 values ​​can be sent.
 
 Specifies the player number who owns the shader to be used. Defaults to own player number.
 
+### <a name="changed_afterimage_alpha">alpha</a>
+
+**alpha = *source*, *dest* (int, int)**
+Sets the source and destination alpha used by `trans`, as in the [Trans](State-controllers-(changed).md#changed_trans) controller. Requires `trans` to be set.
+
+### <a name="changed_afterimage_ignorehitpause">ignorehitpause</a>
+
+**ignorehitpause = *flag* (bool)**
+Besides its usual meaning, decides whether afterimage frames keep being recorded during hit pause. With the `afterimage.` prefix (Explod, Projectile) it only has this meaning. Defaults to 1.
+
+### <a name="changed_afterimage_palhue">palhue</a>
+
+**palhue = *hue* (int)**
+Rotates the hue of the afterimages. Works like the PalFX [hue](State-controllers-(changed).md#changed_palfx_hue) parameter. Defaults to 0.
+
+### <a name="changed_afterimage_palscroll">palscroll</a> (nightly build only)
+
+**palscroll = *scroll* (int)**
+Scrolls the palette colors of the afterimages. Works like the PalFX [scroll](State-controllers-(changed).md#changed_palfx_scroll) parameter. Defaults to 0.
+
 ## <a name="changed_allpalfx">AllPalFx parameters</a>
 
 ### <a name="changed_allpalfx_invertblend">invertblend</a>
@@ -69,7 +89,7 @@ For AllPalFx it accepts 2 values:
 
 Defaults to 0 if omitted. If 1 it inverts blending on chars "layer".
 
-## <a name="changed_angledraw">AngleDraw, AngleSet, AngleMul parameters</a>
+## <a name="changed_angledraw">AngleAdd, AngleDraw, AngleSet, AngleMul parameters</a>
 
 ### <a name="changed_angledraw_xangle">xangle</a>
 
@@ -100,6 +120,9 @@ Setting this parameter to 0 will disable the specified flags instead. Defaults t
 ### <a name="changed_assertspecial_flag">Flag</a>
 
 AssertSpecial now allows setting up to 8 flags at a time.
+
+**flagN = *flag_name* (string)**
+`flag4` to `flag8` work like `flag`, `flag2` and `flag3`.
 
 **Example:**
 ```ini
@@ -509,6 +532,11 @@ This parameter lets a character use the specified animation from another charact
 Due to the way State -1 is normally used to read inputs and change states, Mugen had it so that using a `ChangeState` in a negative state would stop the execution of the rest of the code in that state. Setting `Continue` to 1 will disable this behavior.
 When a `ChangeState` is redirected, `Continue` will default to 1.
 
+### <a name="changed_changestate_readplayerid">ReadPlayerID</a>
+
+**readplayerid = *player_id* (int)**
+Change to the state of the character with the specified Player ID. If successful, it would take the character with the specified PlayerID to the selected state.
+
 ## <a name="changed_defencemulset">DefenceMulSet Parameters</a>
 
 In Mugen, `DefenceMulSet` changes the player's final defense multiplier. That means it will override any defense buffs such as those gained through the `fall.defence_up` constant or the `SuperPause` `p2defmul` parameter. In Ikemen GO, it is only another multiplier, meaning the other defense buffs will still work correctly.
@@ -549,6 +577,13 @@ onhit = 0
 multype = 1
 ignorehitpause = 1
 ```
+
+## <a name="changed_destroyself">DestroySelf parameters</a>
+
+### <a name="changed_destroyself_removetexts">RemoveTexts</a>
+
+**removetexts = *flag* (bool)**
+If set to 1, also removes the texts created by the player with the [Text](State-controllers-(new).md#new_textrender) controller. Defaults to 0.
 
 ## <a name="changed_envshake">EnvShake parameters</a>
 
@@ -610,7 +645,7 @@ Note: This parameter has been superseded by the `decay` parameter.
 ## <a name="changed_explod">Explod parameters</a>
 
 ### <a name="changed_explod_aferimage">AfterImage</a>
-Explods now support AfterImage parameters (e.g. afterimage.time, afterimage.length, afterimage.trans). Usage is identical to Projectile's AfterImage.
+Accepts the [AfterImage](State-controllers-(changed).md#changed_afterimage) parameters with the `afterimage.` prefix, for example `afterimage.time`. <!-- inherit: afterimage prefix=afterimage. -->
 
 ### <a name="changed_explod_animelem">AnimElem</a>
 
@@ -811,7 +846,8 @@ Layer number 1 is effectively the same as the legacy `ontop` parameter.
 
 ### <a name="changed_explod_palfx">PalFx</a>
 
-Apply palette effects on explods. The parameters are the same as in the HitDef controller. Requires `ownpal` to be a nonzero value.
+Applies palette effects to the explod. Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with the `palfx.` prefix, for example `palfx.hue`. <!-- inherit: palfx prefix=palfx. -->
+Requires `ownpal` to be a nonzero value.
 
 ### <a name="changed_explod_projection">Projection</a>
 
@@ -829,6 +865,8 @@ If 0, disables reflection on the explod regardless of its shadow color. If 1, en
 If set to 1, the Explod will be removed if the character changes state. Defaults to 0.
 
 ### <a name="changed_explod_shader">Shader</a>
+
+Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.name`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
 
 **shader = "*shader_name*" (string)**
 
@@ -937,6 +975,16 @@ This parameter takes four numbers (similar to the format of a Clsn box) which fo
 
 Specifies the amount of horizontal shearing to apply to the explod. Defaults to 0.
 
+### <a name="changed_explod_alpha">alpha</a>
+
+**alpha = *source*, *dest* (int, int)**
+Sets the source and destination alpha used by `trans`, as in the [Trans](State-controllers-(changed).md#changed_trans) controller. Requires `trans` to be set.
+
+### <a name="changed_explod_velocity">velocity</a>
+
+**velocity = *x_vel*, *y_vel*, *z_vel* (float, float, float)**
+Alternative name for `vel`. Used only when `vel` is not specified.
+
 ## <a name="changed_forcefeedback">Forcefeedback parameters</a>
 Note: The below parameters are considered "new API" and override all `freq` and `ampl` parameters of ForceFeedback. `ampl` is ignored regardless of API used.
 
@@ -1019,6 +1067,15 @@ If set to 1, the helper won't be destroyed after skipping round 1 intro and will
 
 New size constants like `depth` and `weight` can also be attributed to helpers upon their creation, with the `size` prefix.
 
+**size.depth = *top*, *bottom* (int, int)**
+See [depth](Character-features.md#cns_size_depth).
+
+**size.weight = *weight* (int)**
+See [weight](Character-features.md#cns_size_weight).
+
+**size.pushfactor = *factor* (float)**
+See [pushfactor](Character-features.md#cns_size_pushfactor).
+
 **Example:**
 ```ini
 type = Helper
@@ -1040,6 +1097,12 @@ In Mugen, the behavior of `HitBy` (and `NotHitBy`) is not as documented. The pla
 
 `HitBy` (and `NotHitBy`) now also accepts a syntax similar to `HitOverride`, using `attr` and `slot` instead of `value`. Every player has access to 8 individual slots (numbered 0 to 7).
 This new syntax is required to use the new features.
+
+**attr = *attr_string* (string)**
+Same format as `value`.
+
+**slot = *slot_no* (int)**
+The slot to set, from 0 to 7.
 
 **Example:** Equivalent code in old and new syntax:
 ```ini
@@ -1121,6 +1184,12 @@ Using this parameter limits vulnerability to a specific player number.
 Using this parameter limits vulnerability to a specific player ID.
 
 ## <a name="changed_hitdef">HitDef parameters</a>
+
+Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters with the `palfx.` prefix, for example `palfx.hue`. <!-- inherit: palfx prefix=palfx. -->
+
+Accepts the [EnvShake](State-controllers-(changed).md#changed_envshake) parameters with the `envshake.` prefix, for example `envshake.diradd`. <!-- inherit: envshake prefix=envshake. -->
+
+Accepts the [EnvShake](State-controllers-(changed).md#changed_envshake) parameters with the `fall.envshake.` prefix, for example `fall.envshake.diradd`. <!-- inherit: envshake prefix=fall.envshake. -->
 
 ### <a name="changed_hitdef_air_cornerpush_velmul">air.cornerpush.velmul (changed)</a> (nightly build only)
 
@@ -1447,6 +1516,11 @@ For backwards compatibility reasons, this acceleration is not used by default, a
 Specifies the z acceleration to impart to P2 if the hit connects. Defaults to 0.
 For backwards compatibility reasons, this acceleration is not used by default, as it is not called by `common1.cns`.
 
+### <a name="changed_hitdef_sprpriority">sprpriority</a>
+
+**sprpriority = *drawing_priority* (int)**
+Alternative name for `p1sprpriority`, kept from DOS M.U.G.E.N. Used only when `p1sprpriority` is not specified.
+
 ## <a name="changed_hitoverride">HitOverride parameters</a>
 
 ### <a name="changed_hitoverride_forceguard">forceguard</a>
@@ -1493,6 +1567,8 @@ A nonzero flag means to change that z-component of the player's velocity to the 
 
 ## <a name="changed_modifyexplod">ModifyExplod parameters</a>
 
+Accepts all [Explod](State-controllers-(changed).md#changed_explod) parameters. <!-- inherit: explod -->
+
 ### <a name="changed_modifyexplod_ikemenversion">IkemenVersion</a>
 
 In general, characters with `ikemenversion` are able to to modify their explods more freely.
@@ -1529,7 +1605,7 @@ Modifies the `under` parameter of an existing Explod.
 
 ## <a name="changed_nothitby">NotHitBy parameters</a>
 
-See HitBy.
+Accepts all [HitBy](State-controllers-(changed).md#changed_hitby) parameters. <!-- inherit: hitby -->
 
 ## <a name="changed_palfx">PalFx parameters</a>
 
@@ -1598,6 +1674,11 @@ Sets the wave shape of all the "sin" parameters. Choose from:
 Also accepts string expressions. Every shape uses the same range as `sine`.
 `saw` is useful for looping effects: with an amplitude of half a turn (`sinhue = 256, period` or `sinscroll = 128, period`), the colors go through a full turn at a steady rate and loop without a visible jump.
 
+## <a name="changed_parentvar">ParentVarAdd, ParentVarSet parameters</a>
+
+Accepts all [VarSet](State-controllers-(changed).md#changed_varset) parameters, including `sysv` and `sysfv`. <!-- inherit: varset -->
+ParentVarAdd adds to the variable like VarAdd.
+
 ## <a name="changed_playerpush">PlayerPush parameters</a>
 
 ### <a name="changed_playerpush_priority">Priority</a>
@@ -1657,7 +1738,23 @@ This parameter makes the sound be interrupted if the player gets hit. Defaults t
 
 This parameter makes the sound be interrupted if the player changes states.
 
+### <a name="changed_playsnd_volume">Volume</a>
+
+**volume = *volume* (int)**
+Volume adjustment from older M.U.G.E.N versions. Adds *volume* × 25 / 128 to the volume scale. Use `volumescale` instead.
+
+## <a name="changed_posvel">PosAdd, PosSet, VelAdd, VelMul, VelSet parameters</a>
+
+### <a name="changed_posvel_z">Z</a>
+
+**z = *z_value* (float)**
+The Z axis component, used like `x` and `y`.
+
 ## <a name="changed_projectile">Projectile parameters</a>
+
+Accepts the [AfterImage](State-controllers-(changed).md#changed_afterimage) parameters with the `afterimage.` prefix, for example `afterimage.palhue`. <!-- inherit: afterimage prefix=afterimage. -->
+
+Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.name`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
 
 ### <a name="changed_projectile_ikemenversion">IkemenVersion</a>
 
@@ -1868,6 +1965,11 @@ All parameters now accept string expressions.
 Example:
 `statetype = ifelse(random < 500, "S", "C")`
 
+### <a name="changed_statetypeset_value">Value</a>
+
+**value = *state_type* (string)**
+Alternative name for `statetype`. Used only when `statetype` is not specified.
+
 ## <a name="changed_stopsnd">StopSnd parameters</a>
 
 ### <a name="changed_stopsnd_channel">Channel</a>
@@ -1875,6 +1977,8 @@ Example:
 Mugen allowed stopping all sounds for all players with `channel = -1`, but had no way to stop only the player's own sound channels. Using `channel = -2` will now do just that.
 
 ## <a name="changed_superpause">SuperPause</a>
+
+Accepts all [Pause](https://potsmugen.github.io/ikemen-merged-docs/sctrl#pause-old) parameters. <!-- inherit: pause -->
 
 ### <a name="changed_superpause_brightness">Brightness</a>
 
@@ -1907,6 +2011,11 @@ If set to 1, enables life to dizzy points conversion support using `Default.Life
 ### <a name="changed_targetlifeadd_index">Index</a>
 
 The index of the target to be affected. Defaults to -1 (all).
+
+### <a name="changed_targetlifeadd_redlife">RedLife</a>
+
+**redlife = *redlife_flag* (bool)**
+If set to 1, enables life to red life conversion support using `Default.LifeToRedLifeMul` / `Super.LifeToRedLifeMul` const. Defaults to 1.
 
 ## <a name="changed_targetpoweradd">TargetPowerAdd parameters</a>
 
@@ -1966,6 +2075,16 @@ Native implementation of a classic Mugen trick.
 ```
 trans{trans: subAlpha; alpha: 256, 256}
 ```
+
+## <a name="changed_varset">VarSet, VarAdd parameters</a>
+
+### <a name="changed_varset_sysv">SysV, SysFV</a>
+
+**sysv = *var_no* (int)**
+Selects the system int variable *var_no* (`SysVar`), the same way `v` selects `Var`.
+
+**sysfv = *var_no* (int)**
+Selects the system float variable *var_no* (`SysFVar`), the same way `fv` selects `FVar`.
 
 ## <a name="changed_zoom">Zoom parameters</a>
 

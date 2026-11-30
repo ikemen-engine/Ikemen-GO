@@ -1,8 +1,8 @@
 # Ikemen GO documentation
 
-This folder documents what Ikemen GO adds to or changes from M.U.G.E.N. For features inherited unchanged from M.U.G.E.N, see Elecbyte's [M.U.G.E.N 1.1 documentation](https://www.elecbyte.com/mugendocs-11b1/mugen.html).
+This folder documents what Ikemen GO adds to or changes from M.U.G.E.N. For features inherited unchanged from M.U.G.E.N, see the [merged Ikemen GO and M.U.G.E.N documentation](https://potsmugen.github.io/ikemen-merged-docs/).
 
-The same pages are published to the [wiki](https://github.com/ikemen-engine/Ikemen-GO/wiki), and [ikemen-merged-docs](https://potsmugen.github.io/ikemen-merged-docs/) combines them with the M.U.G.E.N docs into one reference.
+The same pages are published to the [wiki](https://github.com/ikemen-engine/Ikemen-GO/wiki).
 
 ## Getting started
 
