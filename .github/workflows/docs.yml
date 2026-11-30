@@ -1,0 +1,118 @@
+name: Docs
+
+# Checks docs/ on PRs and publishes docs/pages/ to the wiki from develop.
+
+on:
+  pull_request:
+    paths:
+      - docs/**
+      - .github/scripts/docs_wiki.py
+      - .github/workflows/docs.yml
+  push:
+    branches: [ develop ]
+    paths:
+      - docs/**
+      - .github/scripts/docs_wiki.py
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Push the result to the wiki (unchecked = preview only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  check:
+    name: Check docs
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docs-check-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate docs
+        run: python .github/scripts/docs_wiki.py check --docs docs
+
+      - name: Preview wiki changes
+        run: |
+          set -euo pipefail
+          git clone --quiet "https://github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+          python .github/scripts/docs_wiki.py build --docs docs --wiki wiki
+          cd wiki
+          git add -A
+          {
+            echo "## Wiki changes this would publish"
+            echo
+            if git diff --cached --quiet; then
+              echo "None."
+            else
+              echo '```'
+              git diff --cached --stat
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish to wiki
+    needs: check
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: docs-wiki-publish
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check out wiki repository
+        env:
+          GH_TOKEN: ${{ secrets.WIKI_PUSH_TOKEN }}
+          FALLBACK_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          token="${GH_TOKEN:-}"
+          if [ -z "$token" ]; then
+            token="$FALLBACK_TOKEN"
+          fi
+          git clone "https://x-access-token:${token}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+
+      - name: Build wiki from docs
+        run: python .github/scripts/docs_wiki.py build --docs docs --wiki wiki
+
+      - name: Commit and push wiki update
+        working-directory: wiki
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "$BOT_EMAIL"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No wiki changes detected."
+            exit 0
+          fi
+          git commit -m "docs(wiki): sync from ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
+          git push origin HEAD
