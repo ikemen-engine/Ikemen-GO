@@ -2276,6 +2276,19 @@ func systemScriptInit(l *lua.LState) {
 		sys.uiResetTokenGuard()
 		return 0
 	})
+	luaRegister(l, "fadeActive", func(*lua.LState) int {
+		l.Push(lua.LBool(sys.motif.fadeOut.isFading() || sys.motif.fadeIn.isFading()))
+		return 1
+	})
+	luaRegister(l, "fadeInInit", func(*lua.LState) int {
+		f, ok := toUserData(l, 1).(*Fade)
+		if !ok {
+			userDataError(l, 1, f)
+		}
+		sys.motif.fadeOut.reset()
+		f.init(sys.motif.fadeIn, true)
+		return 0
+	})
 	luaRegister(l, "fadeNew", func(*lua.LState) int {
 		f := newFade()
 
@@ -2327,19 +2340,6 @@ func systemScriptInit(l *lua.LState) {
 
 		l.Push(newUserData(l, f))
 		return 1
-	})
-	luaRegister(l, "fadeActive", func(*lua.LState) int {
-		l.Push(lua.LBool(sys.motif.fadeOut.isFading() || sys.motif.fadeIn.isFading()))
-		return 1
-	})
-	luaRegister(l, "fadeInInit", func(*lua.LState) int {
-		f, ok := toUserData(l, 1).(*Fade)
-		if !ok {
-			userDataError(l, 1, f)
-		}
-		sys.motif.fadeOut.reset()
-		f.init(sys.motif.fadeIn, true)
-		return 0
 	})
 	luaRegister(l, "fadeOutInit", func(*lua.LState) int {
 		f, ok := toUserData(l, 1).(*Fade)
@@ -3663,6 +3663,10 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(tbl)
 		return 1
 	})
+	luaRegister(l, "loadCancel", func(*lua.LState) int {
+		sys.loadCancel()
+		return 0
+	})
 	luaRegister(l, "loadDebugFont", func(l *lua.LState) int {
 		ts := NewTextSprite()
 		ts.palfx.ignoreAllPalFX = true
@@ -3685,6 +3689,18 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "loadDebugStatus", func(l *lua.LState) int {
 		sys.statusLFunc, _ = sys.luaLState.GetGlobal(strArg(l, 1)).(*lua.LFunction)
+		return 0
+	})
+	luaRegister(l, "loadFightScreen", func(l *lua.LState) int {
+		def := ""
+		if !nilArg(l, 1) {
+			def = strArg(l, 1)
+		}
+		fs, err := loadFightScreen(def)
+		if err != nil {
+			l.RaiseError("\nCan't load fight screen %v: %v\n", def, err.Error())
+		}
+		sys.fightScreen = *fs
 		return 0
 	})
 	luaRegister(l, "loadFile", func(l *lua.LState) int {
@@ -3755,18 +3771,6 @@ func systemScriptInit(l *lua.LState) {
 		}
 		l.Push(iniToLuaTable(l, iniFile, normalizeSections, keepMeta))
 		return 1
-	})
-	luaRegister(l, "loadFightScreen", func(l *lua.LState) int {
-		def := ""
-		if !nilArg(l, 1) {
-			def = strArg(l, 1)
-		}
-		fs, err := loadFightScreen(def)
-		if err != nil {
-			l.RaiseError("\nCan't load fight screen %v: %v\n", def, err.Error())
-		}
-		sys.fightScreen = *fs
-		return 0
 	})
 	luaRegister(l, "loadMotif", func(l *lua.LState) int {
 		def := ""
@@ -4309,10 +4313,6 @@ func systemScriptInit(l *lua.LState) {
 		}
 		return 0
 	})
-	luaRegister(l, "loadCancel", func(*lua.LState) int {
-		sys.loadCancel()
-		return 0
-	})
 	luaRegister(l, "loadState", func(*lua.LState) int {
 		sys.loadStateFlag = true
 		return 0
@@ -4358,15 +4358,6 @@ func systemScriptInit(l *lua.LState) {
 		}
 		sys.debugWC.mapSetValue(strArg(l, 1), mv, scType)
 		return 0
-	})
-	luaRegister(l, "motifIsInherited", func(l *lua.LState) int {
-		key := strings.ToLower(l.CheckString(1))
-		l.Push(lua.LBool(sys.motif.inheritedKeys[key]))
-		return 1
-	})
-	luaRegister(l, "storyboardCanceled", func(l *lua.LState) int {
-		l.Push(lua.LBool(sys.storyboard.canceled))
-		return 1
 	})
 	luaRegister(l, "modelNew", func(l *lua.LState) int {
 		if nilArg(l, 1) {
@@ -4478,8 +4469,9 @@ func systemScriptInit(l *lua.LState) {
 		l.RaiseError("\nmodifyStoryboard: %v\n", err.Error())
 		return 0
 	})
-	luaRegister(l, "netPlay", func(*lua.LState) int {
-		l.Push(lua.LBool(sys.netplay()))
+	luaRegister(l, "motifIsInherited", func(l *lua.LState) int {
+		key := strings.ToLower(l.CheckString(1))
+		l.Push(lua.LBool(sys.motif.inheritedKeys[key]))
 		return 1
 	})
 	luaRegister(l, "netLoadingReady", func(l *lua.LState) int {
@@ -4493,6 +4485,10 @@ func systemScriptInit(l *lua.LState) {
 			return 1
 		}
 		l.Push(lua.LBool(ready))
+		return 1
+	})
+	luaRegister(l, "netPlay", func(*lua.LState) int {
+		l.Push(lua.LBool(sys.netplay()))
 		return 1
 	})
 	luaRegister(l, "panicError", func(*lua.LState) int {
@@ -5102,18 +5098,18 @@ func systemScriptInit(l *lua.LState) {
 		}
 		return 0
 	})
-	luaRegister(l, "resetGameStats", func(*lua.LState) int {
-		sys.statsLog.reset()
-		sys.continueFlg = false
-		sys.persistRoundCount = 0
-		return 0
-	})
 	luaRegister(l, "resetGameParams", func(*lua.LState) int {
 		if sys.sel.gameParams == nil {
 			sys.sel.gameParams = newGameParamsFromMotif(&sys.motif)
 		} else {
 			sys.sel.gameParams.ResetFromMotif(&sys.motif)
 		}
+		return 0
+	})
+	luaRegister(l, "resetGameStats", func(*lua.LState) int {
+		sys.statsLog.reset()
+		sys.continueFlg = false
+		sys.persistRoundCount = 0
 		return 0
 	})
 	luaRegister(l, "resetKey", func(*lua.LState) int {
@@ -5444,6 +5440,83 @@ func systemScriptInit(l *lua.LState) {
 		sys.debugWC.dizzyPointsSet(int32(numArg(l, 1)))
 		return 0
 	})
+	luaRegister(l, "setFightScreenElements", func(*lua.LState) int {
+		tableArg(l, 1).ForEach(func(key, value lua.LValue) {
+			switch k := key.(type) {
+			case lua.LString:
+				switch strings.ToLower(string(k)) {
+				case "active": // enabled by default
+					sys.fightScreen.active = lua.LVAsBool(value)
+				case "bars": // enabled by default
+					sys.fightScreen.bars = lua.LVAsBool(value)
+				case "guardbar": // enabled depending on config.ini
+					sys.fightScreen.guardbar = lua.LVAsBool(value)
+				case "hidebars": // enabled depending on [Dialogue Info] motif settings
+					sys.fightScreen.hidebars = lua.LVAsBool(value)
+				case "match":
+					sys.fightScreen.match.active = lua.LVAsBool(value)
+				case "mode": // enabled by default
+					sys.fightScreen.mode = lua.LVAsBool(value)
+				case "p1ailevel":
+					sys.fightScreen.aiLevels[0].active = lua.LVAsBool(value)
+				case "p1score":
+					sys.fightScreen.scores[0].active = lua.LVAsBool(value)
+				case "p1wincount":
+					sys.fightScreen.winCounts[0].active = lua.LVAsBool(value)
+				case "p2ailevel":
+					sys.fightScreen.aiLevels[1].active = lua.LVAsBool(value)
+				case "p2score":
+					sys.fightScreen.scores[1].active = lua.LVAsBool(value)
+				case "p2wincount":
+					sys.fightScreen.winCounts[1].active = lua.LVAsBool(value)
+				case "redlifebar": // enabled depending on config.ini
+					sys.fightScreen.redlifebar = lua.LVAsBool(value)
+				case "stunbar": // enabled depending on config.ini
+					sys.fightScreen.stunbar = lua.LVAsBool(value)
+				case "timer":
+					sys.fightScreen.timer.active = lua.LVAsBool(value)
+				default:
+					l.RaiseError("\nInvalid table key: %v\n", k)
+				}
+			default:
+				l.RaiseError("\nInvalid table key type: %v\n", fmt.Sprintf("%T\n", key))
+			}
+		})
+		// elements enabled via fight.def, depending on game mode
+		if _, ok := sys.fightScreen.match.enabled[sys.gameMode]; ok {
+			sys.fightScreen.match.active = sys.fightScreen.match.enabled[sys.gameMode]
+		}
+		for _, v := range sys.fightScreen.aiLevels {
+			if _, ok := v.enabled[sys.gameMode]; ok {
+				v.active = v.enabled[sys.gameMode]
+			}
+		}
+		for _, v := range sys.fightScreen.scores {
+			if _, ok := v.enabled[sys.gameMode]; ok {
+				v.active = v.enabled[sys.gameMode]
+			}
+		}
+		for _, v := range sys.fightScreen.winCounts {
+			if _, ok := v.enabled[sys.gameMode]; ok {
+				v.active = v.enabled[sys.gameMode]
+			}
+		}
+		if _, ok := sys.fightScreen.timer.enabled[sys.gameMode]; ok {
+			sys.fightScreen.timer.active = sys.fightScreen.timer.enabled[sys.gameMode]
+		}
+		return 0
+	})
+	luaRegister(l, "setFightScreenScore", func(*lua.LState) int {
+		sys.scoreStart[0] = float32(numArg(l, 1))
+		if !nilArg(l, 2) {
+			sys.scoreStart[1] = float32(numArg(l, 2))
+		}
+		return 0
+	})
+	luaRegister(l, "setFightScreenTimer", func(*lua.LState) int {
+		sys.timerStart = int32(numArg(l, 1))
+		return 0
+	})
 	luaRegister(l, "setGameMode", func(*lua.LState) int {
 		sys.gameMode = strArg(l, 1)
 		return 0
@@ -5568,83 +5641,6 @@ func systemScriptInit(l *lua.LState) {
 		if sys.debugWC.alive() {
 			sys.debugWC.lifeSet(int32(numArg(l, 1)))
 		}
-		return 0
-	})
-	luaRegister(l, "setFightScreenElements", func(*lua.LState) int {
-		tableArg(l, 1).ForEach(func(key, value lua.LValue) {
-			switch k := key.(type) {
-			case lua.LString:
-				switch strings.ToLower(string(k)) {
-				case "active": // enabled by default
-					sys.fightScreen.active = lua.LVAsBool(value)
-				case "bars": // enabled by default
-					sys.fightScreen.bars = lua.LVAsBool(value)
-				case "guardbar": // enabled depending on config.ini
-					sys.fightScreen.guardbar = lua.LVAsBool(value)
-				case "hidebars": // enabled depending on [Dialogue Info] motif settings
-					sys.fightScreen.hidebars = lua.LVAsBool(value)
-				case "match":
-					sys.fightScreen.match.active = lua.LVAsBool(value)
-				case "mode": // enabled by default
-					sys.fightScreen.mode = lua.LVAsBool(value)
-				case "p1ailevel":
-					sys.fightScreen.aiLevels[0].active = lua.LVAsBool(value)
-				case "p1score":
-					sys.fightScreen.scores[0].active = lua.LVAsBool(value)
-				case "p1wincount":
-					sys.fightScreen.winCounts[0].active = lua.LVAsBool(value)
-				case "p2ailevel":
-					sys.fightScreen.aiLevels[1].active = lua.LVAsBool(value)
-				case "p2score":
-					sys.fightScreen.scores[1].active = lua.LVAsBool(value)
-				case "p2wincount":
-					sys.fightScreen.winCounts[1].active = lua.LVAsBool(value)
-				case "redlifebar": // enabled depending on config.ini
-					sys.fightScreen.redlifebar = lua.LVAsBool(value)
-				case "stunbar": // enabled depending on config.ini
-					sys.fightScreen.stunbar = lua.LVAsBool(value)
-				case "timer":
-					sys.fightScreen.timer.active = lua.LVAsBool(value)
-				default:
-					l.RaiseError("\nInvalid table key: %v\n", k)
-				}
-			default:
-				l.RaiseError("\nInvalid table key type: %v\n", fmt.Sprintf("%T\n", key))
-			}
-		})
-		// elements enabled via fight.def, depending on game mode
-		if _, ok := sys.fightScreen.match.enabled[sys.gameMode]; ok {
-			sys.fightScreen.match.active = sys.fightScreen.match.enabled[sys.gameMode]
-		}
-		for _, v := range sys.fightScreen.aiLevels {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
-			}
-		}
-		for _, v := range sys.fightScreen.scores {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
-			}
-		}
-		for _, v := range sys.fightScreen.winCounts {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
-			}
-		}
-		if _, ok := sys.fightScreen.timer.enabled[sys.gameMode]; ok {
-			sys.fightScreen.timer.active = sys.fightScreen.timer.enabled[sys.gameMode]
-		}
-		return 0
-	})
-	luaRegister(l, "setFightScreenScore", func(*lua.LState) int {
-		sys.scoreStart[0] = float32(numArg(l, 1))
-		if !nilArg(l, 2) {
-			sys.scoreStart[1] = float32(numArg(l, 2))
-		}
-		return 0
-	})
-	luaRegister(l, "setFightScreenTimer", func(*lua.LState) int {
-		sys.timerStart = int32(numArg(l, 1))
 		return 0
 	})
 	luaRegister(l, "setMatchMaxDrawGames", func(l *lua.LState) int {
@@ -5915,6 +5911,10 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "stopSnd", func(l *lua.LState) int {
 		sys.charSoundChannels[sys.debugWC.playerNo].StopAll()
 		return 0
+	})
+	luaRegister(l, "storyboardCanceled", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.storyboard.canceled))
+		return 1
 	})
 	luaRegister(l, "synchronize", func(*lua.LState) int {
 		if err := sys.synchronize(); err != nil {
@@ -6275,7 +6275,6 @@ func systemScriptInit(l *lua.LState) {
 		ts.rot.yangle = float32(numArg(l, 2))
 		return 0
 	})
-
 	luaRegister(l, "textImgUpdate", func(*lua.LState) int {
 		ts, ok := toUserData(l, 1).(*TextSprite)
 		if !ok {
@@ -8078,10 +8077,6 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.inguarddist))
 		return 1
 	})
-	luaRegister(l, "inRunState", func(*lua.LState) int {
-		l.Push(lua.LBool(sys.debugWC.inRunState))
-		return 1
-	})
 	luaRegister(l, "inputTime", func(l *lua.LState) int {
 		key := strArg(l, 1)
 		var ln lua.LNumber
@@ -8126,6 +8121,10 @@ func triggerFunctions(l *lua.LState) {
 			}
 		}
 		l.Push(lua.LNumber(ln))
+		return 1
+	})
+	luaRegister(l, "inRunState", func(*lua.LState) int {
+		l.Push(lua.LBool(sys.debugWC.inRunState))
 		return 1
 	})
 	luaRegister(l, "introState", func(*lua.LState) int {

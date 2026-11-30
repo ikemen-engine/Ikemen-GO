@@ -2170,26 +2170,6 @@ exitReplay()
 
 Exit replay mode and restore normal video settings.
 
-### `fadeNew`
-
-```lua
-fadeNew(params)
-```
-
-Instantiates a Fade userdata for use with fadeInInit and fadeOutInit.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `params`* | `table` | Optional.<br>Parameter table (keys are case-insenstive) :<br>- `time` (int, opt) Duration in ticks<br>- `color` (int[3], opt) RGB values (0–255)<br>- `anim` (*Anim, opt) Animation to play in the fade. If nil or invalid, will play no animation<br>- `sound` (int[2], opt) Sound to play in the fade. Uses motif SND. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `fade` | `Fade` | Fade userdata. |
-
 ### `fadeActive`
 
 ```lua
@@ -2217,6 +2197,26 @@ Initialize a `Fade` object using motif fade-in settings.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `fade` | `Fade` | Fade userdata to initialize. |
+
+### `fadeNew`
+
+```lua
+fadeNew(params)
+```
+
+Instantiates a Fade userdata for use with fadeInInit and fadeOutInit.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `params`* | `table` | Optional.<br>Parameter table (keys are case-insenstive) :<br>- `time` (int, opt) Duration in ticks<br>- `color` (int[3], opt) RGB values (0–255)<br>- `anim` (*Anim, opt) Animation to play in the fade. If nil or invalid, will play no animation<br>- `sound` (int[2], opt) Sound to play in the fade. Uses motif SND. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `fade` | `Fade` | Fade userdata. |
 
 ### `fadeOutInit`
 
@@ -3263,6 +3263,14 @@ Load an AIR/animation definition file and return an animation table.
 | --- | --- | --- |
 | `animTable` | `table` | Table mapping action numbers (int32) to `Animation` userdata. Each value is a parsed `*Animation` (usable with `animNew` and `animSetAnimation`). |
 
+### `loadCancel`
+
+```lua
+loadCancel()
+```
+
+Cancel an in-progress background load, clean up partially loaded assets, and reset the netplay loading handshake.
+
 ### `loadDebugFont`
 
 ```lua
@@ -3305,6 +3313,20 @@ Register the Lua function used to draw debug status.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `funcName` | `string` | Global Lua function name used for debug status. |
+
+### `loadFightScreen`
+
+```lua
+loadFightScreen(defPath)
+```
+
+Load the fight screen definition.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `defPath`* | `string` | Optional. FightScreen def file path. If empty or omitted, uses default. |
 
 ### `loadFile`
 
@@ -3383,20 +3405,6 @@ Load an INI file and convert it to a nested Lua table.
 | --- | --- | --- |
 | `ini` | `table` | Table of sections; each section is a table of keys to strings. Dotted keys are converted to nested subtables. |
 
-### `loadFightScreen`
-
-```lua
-loadFightScreen(defPath)
-```
-
-Load the fight screen definition.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `defPath`* | `string` | Optional. FightScreen def file path. If empty or omitted, uses default. |
-
 ### `loadMotif`
 
 ```lua
@@ -3430,14 +3438,6 @@ Validate selection and start asynchronous loading of characters and stage.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `params`* | `string` | Optional. Optional comma-separated parameter string (from launchFight and quickvs options) |
-
-### `loadCancel`
-
-```lua
-loadCancel()
-```
-
-Cancel an in-progress background load, clean up partially loaded assets, and reset the netplay loading handshake.
 
 ### `loadState`
 
@@ -3524,40 +3524,6 @@ mapSet(name, value, mapType)
 | 2 | `value` | `number\|string` | Map value to set. |
 | 3 | `mapType`* | `string` | Optional. Map operation type. `"add"` adds to the existing value, anything else replaces it. |
 
-### `motifIsInherited`
-
-```lua
-motifIsInherited(key)
-```
-
-Returns whether a motif value was inherited from another motif parameter.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `key` | `string` | Motif key path. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-|  | `boolean` |  |
-
-### `storyboardCanceled`
-
-```lua
-storyboardCanceled()
-```
-
-Check whether the most recent storyboard was canceled by the player.
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `canceled` | `boolean` | `true` if the storyboard was canceled via Esc or cancel key. |
-
 ### `modelNew`
 
 ```lua
@@ -3623,19 +3589,25 @@ Modify a currently loaded storyboard using a query string path.
 | 1 | `query` | `string` | Parameter path in storyboard (for example `"scenedef.stopmusic"`). |
 | 2 | `value` | `any` | New value:<br>- `boolean`: stored as boolean<br>- `nil`: remove/clear value depending on context<br>- `table`: treated as array of strings<br>- other: converted to string |
 
-### `netPlay`
+### `motifIsInherited`
 
 ```lua
-netPlay()
+motifIsInherited(key)
 ```
 
-Check whether the current session is running in netplay mode.
+Returns whether a motif value was inherited from another motif parameter.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `key` | `string` | Motif key path. |
 
 **Returns**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `active` | `boolean` | `true` if netplay is currently active. |
+|  | `boolean` |  |
 
 ### `netLoadingReady`
 
@@ -3650,6 +3622,20 @@ Poll the non-blocking netplay loading handshake. Returns `true` when both peers 
 | Name | Type | Description |
 | --- | --- | --- |
 | `ready` | `boolean` | `true` if both sides are ready (or no net connection exists). |
+
+### `netPlay`
+
+```lua
+netPlay()
+```
+
+Check whether the current session is running in netplay mode.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `active` | `boolean` | `true` if netplay is currently active. |
 
 ### `panicError`
 
@@ -4130,14 +4116,6 @@ resetAILevel()
 
 Reset AI level for all players to 0 (human control).
 
-### `resetGameStats`
-
-```lua
-resetGameStats()
-```
-
-Clear all accumulated game statistics.
-
 ### `resetGameParams`
 
 ```lua
@@ -4145,6 +4123,14 @@ resetGameParams()
 ```
 
 Reset per-match game parameters to motif defaults. Called before `loadStart` when background loading feeds params incrementally via `selectChar`.
+
+### `resetGameStats`
+
+```lua
+resetGameStats()
+```
+
+Clear all accumulated game statistics.
 
 ### `resetKey`
 
@@ -4562,6 +4548,49 @@ setDizzyPoints(value)
 | --- | --- | --- | --- |
 | 1 | `value` | `int32` | Dizzy points value. |
 
+### `setFightScreenElements`
+
+```lua
+setFightScreenElements(elements)
+```
+
+Force enable/disable of fight screen elements.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `elements` | `table` | Table of boolean flags (keys are case-insensitive):<br>- `active` (boolean) enable lifebar drawing<br>- `bars` (boolean) main life bars<br>- `guardbar` (boolean) guard bar<br>- `hidebars` (boolean) hide bars during dialogue<br>- `match` (boolean) match info<br>- `mode` (boolean) mode display<br>- `p1ailevel`, `p2ailevel` (boolean) AI level displays<br>- `p1score`, `p2score` (boolean) score displays<br>- `p1wincount`, `p2wincount` (boolean) win count displays<br>- `redlifebar` (boolean) red life bar<br>- `stunbar` (boolean) stun bar<br>- `timer` (boolean) round timer |
+
+### `setFightScreenScore`
+
+```lua
+setFightScreenScore(p1Score, p2Score)
+```
+
+Set initial fight screen scores for both teams.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `p1Score` | `float32` | Starting score for team 1. |
+| 2 | `p2Score`* | `float32` | Optional. Starting score for team 2 (defaults to 0 if omitted). |
+
+### `setFightScreenTimer`
+
+```lua
+setFightScreenTimer(time)
+```
+
+Set initial round timer value displayed on the fight screen.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `time` | `int32` | Initial timer value. |
+
 ### `setGameMode`
 
 ```lua
@@ -4675,49 +4704,6 @@ setLife(life)
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `life` | `int32` | New life value (only applied if the character is alive). |
-
-### `setFightScreenElements`
-
-```lua
-setFightScreenElements(elements)
-```
-
-Force enable/disable of fight screen elements.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `elements` | `table` | Table of boolean flags (keys are case-insensitive):<br>- `active` (boolean) enable lifebar drawing<br>- `bars` (boolean) main life bars<br>- `guardbar` (boolean) guard bar<br>- `hidebars` (boolean) hide bars during dialogue<br>- `match` (boolean) match info<br>- `mode` (boolean) mode display<br>- `p1ailevel`, `p2ailevel` (boolean) AI level displays<br>- `p1score`, `p2score` (boolean) score displays<br>- `p1wincount`, `p2wincount` (boolean) win count displays<br>- `redlifebar` (boolean) red life bar<br>- `stunbar` (boolean) stun bar<br>- `timer` (boolean) round timer |
-
-### `setFightScreenScore`
-
-```lua
-setFightScreenScore(p1Score, p2Score)
-```
-
-Set initial fight screen scores for both teams.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `p1Score` | `float32` | Starting score for team 1. |
-| 2 | `p2Score`* | `float32` | Optional. Starting score for team 2 (defaults to 0 if omitted). |
-
-### `setFightScreenTimer`
-
-```lua
-setFightScreenTimer(time)
-```
-
-Set initial round timer value displayed on the fight screen.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `time` | `int32` | Initial timer value. |
 
 ### `setMatchMaxDrawGames`
 
@@ -5046,6 +5032,20 @@ stopSnd()
 ```
 
 [redirectable] Stop all character's sounds.
+
+### `storyboardCanceled`
+
+```lua
+storyboardCanceled()
+```
+
+Check whether the most recent storyboard was canceled by the player.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `canceled` | `boolean` | `true` if the storyboard was canceled via Esc or cancel key. |
 
 ### `synchronize`
 
@@ -5922,8 +5922,8 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `inCustomState`
 - `index`
 - `inGuardDist`
-- `inRunState`
 - `inputTime`
+- `inRunState`
 - `introState`
 - `isAsserted`
 - `isHelper`
