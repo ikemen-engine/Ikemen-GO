@@ -42,7 +42,6 @@ type stageCamera struct {
 	boundhighzoomdelta      float32
 	verticalfollowzoomdelta float32
 	zoomindelay             float32
-	zoomindelaytime         float32
 	zoominspeed             float32
 	zoomoutspeed            float32
 	yscrollspeed            float32
@@ -51,24 +50,6 @@ type stageCamera struct {
 	far                     float32
 	near                    float32
 	aspectcorrection        float32
-	zoomanchorcorrection    float32
-	ywithoutbound           float32
-	zwithoutbound           float32 // Y offset from depth in world units, before camera scale
-	highest                 float32
-	prevHighest             float32
-	zfrontest               float32
-	prevZfrontest           float32
-	zbackest                float32
-	prevZbackest            float32
-	lowest                  float32
-	prevLowest              float32
-	leftest                 float32
-	prevLeftest             float32
-	rightest                float32
-	prevRightest            float32
-	leftestvel              float32
-	rightestvel             float32
-	skipSmoothing           bool
 	maxRight                float32
 	minLeft                 float32
 	autoZoom                bool
@@ -103,21 +84,67 @@ const (
 	Free_View
 )
 
-type Camera struct {
+// Stage camera settings and calculated bounds shared by both framing states
+type cameraSetup struct {
 	stageCamera
-	View                            CameraView
-	Pos, ScreenPos, Offset          [2]float32
-	XMin, XMax                      float32
-	Scale, MinScale                 float32
+	XMin, XMax, MinScale            float32
 	boundL, boundR, boundH, boundLo float32
-	zoff                            float32
-	halfWidth                       float32
-	FollowChar                      *Char
-	LegacyZoomMin                   float32
-	LegacyZoomMax                   float32
-	ExtraBoundH                     float32
-	framing, prevFraming            yzFraming
-	bodyBounds                      bodyBounds
+	halfWidth, ExtraBoundH          float32
+}
+
+// Reset tracking and smoothing when ModifyStageVar changes the camera settings
+type framingHistory struct {
+	zoomindelaytime      float32
+	zoomanchorcorrection float32
+	ywithoutbound        float32
+	zwithoutbound        float32 // Y offset from depth in world units, before camera scale
+	highest              float32
+	prevHighest          float32
+	zfrontest            float32
+	prevZfrontest        float32
+	zbackest             float32
+	prevZbackest         float32
+	lowest               float32
+	prevLowest           float32
+	leftest              float32
+	prevLeftest          float32
+	rightest             float32
+	prevRightest         float32
+	leftestvel           float32
+	rightestvel          float32
+	skipSmoothing        bool
+}
+
+type framingState struct {
+	framingHistory
+	Pos                  [2]float32
+	Scale, zoff          float32
+	framing, prevFraming yzFraming
+	bodyBounds           bodyBounds
+}
+
+// Shared camera setup and the framing state being advanced
+type fightFraming struct {
+	*cameraSetup
+	*framingState
+	previous *bodyBounds // Bodies visible before movement, used during the ground step
+}
+
+type Camera struct {
+	cameraSetup
+	framingState
+	View                         CameraView
+	ScreenPos, Offset            [2]float32
+	FollowChar                   *Char
+	LegacyZoomMin, LegacyZoomMax float32
+}
+
+func (c *Camera) fightView() fightFraming {
+	return fightFraming{cameraSetup: &c.cameraSetup, framingState: &c.framingState}
+}
+
+func (s *System) groundView() fightFraming {
+	return fightFraming{cameraSetup: &s.cam.cameraSetup, framingState: &s.zScreen.ground}
 }
 
 // Camera framing from character height and depth
@@ -233,7 +260,7 @@ func (c *Camera) Init() {
 	c.Update(c.Scale/c.BaseScale(), c.Pos[0], c.Pos[1])
 }
 
-func (c *Camera) ResetTracking() {
+func (c *framingState) ResetTracking() {
 	c.framing = yzFraming{}
 	c.bodyBounds = bodyBounds{}
 	c.leftest = math.MaxFloat32
@@ -258,7 +285,7 @@ func (c *Camera) setScreenPos(x, y, scl float32) {
 
 // Use last known good positions if the current ones are invalid
 // Mugen does not do this. Instead, if either axis is not updated (if no character has movecamera) the camera does not move at all
-func (c *Camera) SaveRestoreTracking() {
+func (c *framingState) SaveRestoreTracking() {
 	if c.highest == math.MaxFloat32 {
 		c.highest = c.prevHighest
 	} else {
@@ -300,7 +327,7 @@ func (c *Camera) SaveRestoreTracking() {
 	}
 }
 
-func (c *Camera) trackYZFraming(y float32, moveY, moveZ bool) {
+func (c *framingState) trackYZFraming(y float32, moveY, moveZ bool) {
 	if math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) {
 		return
 	}
@@ -316,15 +343,19 @@ func (c *Camera) trackYZFraming(y float32, moveY, moveZ bool) {
 }
 
 func (c *Camera) Update(scl, x, y float32) {
+	c.fightView().updateScale(scl)
+	c.setScreenPos(x, y, scl)
+}
+
+func (c fightFraming) updateScale(scl float32) {
 	c.Scale = c.BaseScale() * scl
 	c.zoff = float32(c.zoffset) * c.localscl
 	if sys.stage.stageCamera.zoomanchor {
 		c.zoomanchorcorrection = (c.zoff - c.aspectcorrection) - c.groundLevelAt(scl)
 	}
-	c.setScreenPos(x, y, scl)
 }
 
-func (c *Camera) ScaleBound(scl, sclmul float32) float32 {
+func (c *cameraSetup) ScaleBound(scl, sclmul float32) float32 {
 	if c.zoomEnabled() {
 		if sys.debugPaused() {
 			sclmul = 1
@@ -352,16 +383,15 @@ func (c *Camera) StageViewArea() (left, right, top, bottom float32) {
 	return
 }
 
-func (c *Camera) zCameraOffsetBounds() (top, bottom float32) {
+func (c *cameraSetup) zCameraOffsetBounds() (top, bottom float32) {
 	zScale := c.localscl * c.depthtoscreen * c.BaseScale()
 	zTop := float32(c.zboundtop) * zScale
 	zBottom := float32(c.zboundbot) * zScale
 	return Min(zTop, zBottom), Max(zTop, zBottom)
 }
 
-func (c *Camera) XBound(scl, x float32) float32 {
-	left, right, _, _ := c.StageViewArea()
-	return Clamp(x, left+c.halfWidth/scl, right-c.halfWidth/scl)
+func (c *cameraSetup) XBound(scl, x float32) float32 {
+	return Clamp(x, c.minLeft+c.halfWidth/scl, c.maxRight-c.halfWidth/scl)
 }
 
 // Lowest scale whose view still fits inside the stage view area
@@ -370,7 +400,7 @@ func (c *Camera) MinZoomScale() float32 {
 	return Max(float32(sys.gameWidth)/(right-left), float32(sys.gameHeight)/(bottom-top))
 }
 
-func (c *Camera) yzFramingBounds() (top, bottom float32) {
+func (c fightFraming) yzFramingBounds() (top, bottom float32) {
 	top, bottom = c.framing.highest, c.framing.lowest
 	if c.lowestcap {
 		floorCap := float32(c.boundhigh)*c.localscl - (float32(sys.gameHeight)-c.GroundLevel()-float32(c.tensionlow))/c.zoomout
@@ -388,7 +418,7 @@ func (c *Camera) yzFramingBounds() (top, bottom float32) {
 	return top, bottom
 }
 
-func (c *Camera) yzFramingScale() float32 {
+func (c fightFraming) yzFramingScale() float32 {
 	top, bottom := c.yzFramingBounds()
 	span := Max(0, bottom-top)
 	if span == 0 {
@@ -398,11 +428,8 @@ func (c *Camera) yzFramingScale() float32 {
 }
 
 // Adjust Z first to preserve the camera's Y target when possible
-func (c *Camera) fitYZTarget(y, z, scale float32) (float32, float32) {
+func (c fightFraming) fitYZTarget(y, z, scale float32) (float32, float32) {
 	baseScale := c.BaseScale()
-	if baseScale <= 0 {
-		return y, z
-	}
 	top, bottom := c.yzFramingBounds()
 	minCamera := bottom - (float32(sys.gameHeight)-c.GroundLevel())/scale
 	maxCamera := top + c.GroundLevel()/scale
@@ -442,7 +469,7 @@ func (c *Camera) YBound(scl, y float32) float32 {
 	return Clamp(y, top+above/scl, bottom-below/scl)
 }
 
-func (c *Camera) BaseScale() float32 {
+func (c *cameraSetup) BaseScale() float32 {
 	// Camera calculations divide by the base scale
 	if c.ztopscale <= 0 || !IsFinite(c.ztopscale) {
 		return 1
@@ -450,12 +477,14 @@ func (c *Camera) BaseScale() float32 {
 	return c.ztopscale
 }
 
-func (c *Camera) GroundLevel() float32 {
+func (c *Camera) GroundLevel() float32 { return c.fightView().GroundLevel() }
+
+func (c fightFraming) GroundLevel() float32 {
 	return c.zoff - c.aspectcorrection - c.zoomanchorcorrection
 }
 
 // Screen Y coordinate of the ground line at the given zoom scale
-func (c *Camera) groundLevelAt(scale float32) float32 {
+func (c fightFraming) groundLevelAt(scale float32) float32 {
 	if sys.stage.stageCamera.zoomanchor {
 		return sys.gameHeight - (sys.gameHeight-c.zoff+c.aspectcorrection)*scale
 	}
@@ -463,6 +492,9 @@ func (c *Camera) groundLevelAt(scale float32) float32 {
 }
 
 func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale float32) {
+	if c.View == Fighting_View {
+		return c.fightView().advance(x, y, scale)
+	}
 	// Default to no change
 	newX = x
 	newY = y
@@ -475,302 +507,6 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 	if !sys.debugPaused() {
 		newY = y / scale
 		switch c.View {
-		case Fighting_View:
-
-			c.SaveRestoreTracking()
-			useYZFraming := c.ytensionenable && sys.zEnabled() && c.framing.valid
-			// Keep the previous Y separate from Z while following jumps and smoothing.
-			oldY := y/scale - c.zwithoutbound*c.BaseScale()
-			newY = oldY
-
-			if c.lowestcap {
-				c.lowest = Max(c.lowest, float32(c.boundhigh)*c.localscl-(float32(sys.gameHeight)-c.GroundLevel()-float32(c.tensionlow))/c.zoomout)
-			}
-
-			tension := Max(0, float32(c.tension)*c.localscl)
-			oldLeft, oldRight := x-c.halfWidth/scale, x+c.halfWidth/scale
-			targetLeft, targetRight := oldLeft, oldRight
-
-			if c.autocenter {
-				targetLeft = Min(Max((c.leftest+c.rightest)/2-c.halfWidth/scale, c.minLeft), c.maxRight-2*c.halfWidth/scale)
-				targetRight = targetLeft + 2*c.halfWidth/scale
-			}
-
-			// Adjust target edges when characters exceed tension zones
-			if c.leftest < targetLeft+tension {
-				diff := targetLeft - Max(c.leftest-tension, c.minLeft)
-				targetLeft = Max(c.leftest-tension, c.minLeft)
-				targetRight = Max(oldRight-diff, Min(c.rightest+tension, c.maxRight))
-			} else if c.rightest > targetRight-tension {
-				diff := targetRight - Min(c.rightest+tension, c.maxRight)
-				targetRight = Min(c.rightest+tension, c.maxRight)
-				targetLeft = Min(oldLeft-diff, Max(c.leftest-tension, c.minLeft))
-			}
-
-			if c.halfWidth*2/(targetRight-targetLeft) < c.zoomout {
-				rLeft := Max(targetLeft+tension-c.leftest, 0)
-				rRight := Max(c.rightest-(targetRight-tension), 0)
-				diff := 2 * ((targetRight-targetLeft)/2 - c.halfWidth/c.zoomout)
-				if rLeft > rRight {
-					diff2 := rLeft - rRight
-					targetRight -= Min(diff2, diff)
-					diff -= Min(diff2, diff)
-				} else if rRight > rLeft {
-					diff2 := rRight - rLeft
-					targetLeft += Min(diff2, diff)
-					diff -= Min(diff2, diff)
-				}
-				targetLeft += diff / 2
-				targetRight -= diff / 2
-				if c.leftest-targetLeft < float32(sys.stage.screenleft)*c.localscl {
-					diff := Min(float32(sys.stage.screenleft)*c.localscl-(c.leftest-targetLeft), targetLeft-c.minLeft)
-					if targetRight-c.rightest < float32(sys.stage.screenright)*c.localscl {
-						diff2 := Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)
-						//diff = diff + (Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)-diff)/2
-						diff = diff - diff2
-					}
-					targetLeft -= diff
-					targetRight -= diff
-				} else if targetRight-c.rightest < float32(sys.stage.screenright)*c.localscl {
-					diff := Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)
-					targetLeft += diff
-					targetRight += diff
-				}
-			}
-
-			maxScale := c.zoomin
-			if c.ytensionenable {
-				if useYZFraming {
-					maxScale = Min(c.yzFramingScale(), maxScale)
-				} else {
-					maxScale = Min(Max(float32(sys.gameHeight)/((c.lowest+float32(c.tensionlow)*c.localscl)-(c.highest-float32(c.tensionhigh)*c.localscl)), c.zoomout), maxScale)
-				}
-			}
-
-			if c.halfWidth*2/(targetRight-targetLeft) < maxScale {
-				if c.zoomindelaytime > 0 {
-					c.zoomindelaytime -= 1
-				} else {
-					diffLeft := Max(c.leftest-tension-targetLeft, 0)
-					if diffLeft < 0 {
-						diffLeft = 0
-					}
-					diffRight := Min(c.rightest+tension-targetRight, 0)
-					if diffRight > 0 {
-						diffRight = 0
-					}
-					if c.halfWidth*2/((targetRight+diffRight)-(targetLeft+diffLeft)) > maxScale {
-						tmp := diffLeft / (diffLeft - diffRight) * ((targetRight + diffRight) - (targetLeft + diffLeft) - c.halfWidth*2/maxScale)
-						tmp2 := diffRight / (diffLeft - diffRight) * ((targetRight + diffRight) - (targetLeft + diffLeft) - c.halfWidth*2/maxScale)
-						diffLeft += tmp
-						diffRight += tmp2
-					}
-					if c.halfWidth*2/((targetRight+diffRight)-(targetLeft+diffLeft)) > scale {
-						targetLeft += diffLeft
-						targetRight += diffRight
-					} else {
-						c.zoomindelaytime = c.zoomindelay
-					}
-				}
-			} else {
-				c.zoomindelaytime = c.zoomindelay
-			}
-
-			targetX := (targetLeft + targetRight) / 2
-			targetScale := Min(c.halfWidth*2/(targetRight-targetLeft), maxScale)
-
-			// Calculate the Z camera offset from the tracked Z positions
-			ztension := Max(0, float32(c.ztension)*c.localscl)
-			zTop := sys.zmin + ztension
-			zBottom := sys.zmax - ztension
-			// Character tracking already converted Z to world units.
-			zFront := c.zfrontest
-			zBack := c.zbackest
-			botBound := zBack - zBottom
-			topBound := zFront - zTop
-
-			var zCameraOffset float32
-			base := float32(0)
-			if c.depthtoscreen != 0 {
-				offset := c.zwithoutbound
-				// A jump can shift the combined view while the ground camera stays still
-				if c == &sys.cam && sys.zScreen.ready {
-					offset = sys.zScreen.ground.zwithoutbound
-				}
-				base = offset / c.depthtoscreen
-			}
-			if c.zautocenter {
-				base = (zFront + zBack) / 2
-			}
-			if botBound <= topBound {
-				zCameraOffset = Clamp(base, botBound, topBound)
-			} else {
-				zCameraOffset = (botBound + topBound) / 2
-			}
-
-			// Limit Z camera offset to the configured bounds
-			zCameraOffset = Max(zCameraOffset, float32(c.zboundtop)*c.localscl)
-			zCameraOffset = Min(zCameraOffset, float32(c.zboundbot)*c.localscl)
-			zCameraOffset *= c.depthtoscreen
-
-			if !c.ytensionenable {
-				ywithoutbound := c.ywithoutbound
-				verticalfollow := Max(c.verticalfollow, 0.0) + (targetScale-c.zoomout)*Max(c.verticalfollowzoomdelta, 0.0)
-				targetY := (c.highest + float32(c.floortension)*c.localscl) * verticalfollow
-
-				if c.skipSmoothing {
-					ywithoutbound = targetY
-					newY = ywithoutbound
-				} else {
-					for i := 0; i < 3; i++ {
-						ywithoutbound = ywithoutbound*.85 + targetY*.15
-						if Abs(targetY-ywithoutbound)*sys.heightScale < 1 {
-							ywithoutbound = targetY
-						}
-						if Abs(newY-ywithoutbound) < float32(sys.gameWidth)/320*5.5 {
-							newY = ywithoutbound
-						} else {
-							if newY > ywithoutbound {
-								newY -= float32(sys.gameWidth) / 320 * 0.5
-								newY -= (newY - ywithoutbound) * verticalfollow / 10
-							} else {
-								newY += float32(sys.gameWidth) / 320 * 0.5
-								newY += (ywithoutbound - newY) * verticalfollow / 10
-							}
-						}
-					}
-				}
-				c.ywithoutbound = ywithoutbound
-			} else {
-				// Account for the Z range when calculating the target scale
-				zSoft := c.zoomin
-				if ztension > 0 {
-					t := Clamp((Max(0, botBound-topBound))/(2*ztension), 0, 1)
-					zSoft = c.zoomin + (c.zoomout-c.zoomin)*t
-				}
-				if useYZFraming {
-					targetScale = Min(Min(c.yzFramingScale(), zSoft), targetScale)
-				} else {
-					zSpan := (zBack - zFront + 2*ztension) * c.depthtoscreen
-					zFit := Max(Min(float32(sys.gameHeight)/zSpan, c.zoomin), c.zoomout)
-					zMaxScale := Min(zFit, zSoft)
-					targetScale = Min(Min(Min(Max(float32(sys.gameHeight)/((c.lowest+float32(c.tensionlow)*c.localscl)-(c.highest-float32(c.tensionhigh)*c.localscl)), c.zoomout), c.zoomin), zMaxScale), targetScale)
-				}
-				targetX = Min(Max(targetX, float32(c.boundleft)*c.localscl-c.halfWidth*(1/c.zoomout-1/targetScale)), float32(c.boundright)*c.localscl+c.halfWidth*(1/c.zoomout-1/targetScale))
-				targetLeft = targetX - c.halfWidth/targetScale
-				targetRight = targetX + c.halfWidth/targetScale
-
-				newY = c.ywithoutbound
-				targetY := c.GroundLevel()/targetScale + (c.highest - float32(c.tensionhigh)*c.localscl)
-				// With fixed Z, walking in depth must not borrow the Y travel reserved for jumps
-				if useYZFraming && c.zboundtop != c.zboundbot {
-					targetY, zCameraOffset = c.fitYZTarget(targetY, zCameraOffset, targetScale)
-				}
-
-				if c.skipSmoothing {
-					newY = targetY
-				} else {
-					diff := float32(sys.gameWidth) / 320 * 2.5
-					for i := 0; i < 3; i++ {
-						newY = (newY + targetY) * .5
-						if Abs(targetY-newY) < diff {
-							newY = targetY
-							break
-						} else if targetY-newY > diff {
-							newY = newY + diff
-						} else {
-							newY = newY - diff
-						}
-					}
-				}
-				c.ywithoutbound = newY
-			}
-
-			// Apply tension smoothing to X position
-			newLeft, newRight := oldLeft, oldRight
-			logicScale := 60.0 / float32(sys.gameLogicSpeed())
-
-			if c.skipSmoothing {
-				newLeft, newRight = targetLeft, targetRight
-			} else {
-				diff := float32(sys.gameWidth) / 3200
-				for i := 0; i < 3; i++ {
-					newLeft = newLeft + (targetLeft-newLeft)*0.05*logicScale*c.tensionvel
-					newRight = newRight + (targetRight-newRight)*0.05*logicScale*c.tensionvel
-					diffLeft := targetLeft - newLeft
-					diffRight := targetRight - newRight
-
-					if Abs(diffLeft) <= diff*logicScale*c.tensionvel {
-						newLeft = targetLeft
-					} else if diffLeft > 0 {
-						newLeft += diff * logicScale * c.tensionvel
-					} else {
-						newLeft -= diff * logicScale * c.tensionvel
-					}
-					if newLeft-oldLeft > 0 && newLeft-oldLeft < c.rightestvel {
-						newLeft = Min(oldLeft+c.rightestvel, targetLeft)
-					} else if newLeft-oldLeft < 0 && newLeft-oldLeft > c.leftestvel {
-						newLeft = Max(oldLeft+c.leftestvel, targetLeft)
-					}
-
-					if Abs(diffRight) <= diff*logicScale*c.tensionvel {
-						newRight = targetRight
-					} else if diffRight > 0 {
-						newRight += diff * logicScale * c.tensionvel
-					} else {
-						newRight -= diff * logicScale * c.tensionvel
-					}
-					if newRight-oldRight > 0 && newRight-oldRight < c.rightestvel {
-						newRight = Min(oldRight+c.rightestvel, targetRight)
-					} else if newRight-oldRight < 0 && newRight-oldRight > c.leftestvel {
-						newRight = Max(oldRight+c.leftestvel, targetRight)
-					}
-				}
-			}
-
-			newScale = Min(c.halfWidth*2/(newRight-newLeft), c.zoomin)
-			newLeft, newRight, newScale = c.reduceZoomSpeed(newLeft, newRight, newScale, oldLeft, oldRight, scale)
-			newX = (newLeft + newRight) / 2
-			newY = c.reduceYScrollSpeed(newY, oldY)
-			// Limit the smoothed zoom to keep tracked players within the screen margins
-			if c.bodyBounds.valid && c.zoomoutspeed != 0 {
-				fit := c.zScreenFitScale(newScale, newY)
-				if c.ytensionenable || fit != newScale {
-					newX = c.XBound(fit, newX)
-				}
-				newScale = fit
-			}
-			newY = c.boundY(newY, newScale)
-
-			newZ := c.zwithoutbound
-			if c.skipSmoothing {
-				newZ = zCameraOffset
-			} else {
-				diff := float32(sys.gameWidth) / 3200
-				blend := Clamp(0.05*c.ztensionvel, 0, 1)
-				for i := 0; i < 3; i++ {
-					newZ = newZ + (zCameraOffset-newZ)*blend
-					if Abs(zCameraOffset-newZ) < diff {
-						newZ = zCameraOffset
-						break
-					}
-				}
-			}
-
-			groundY := newY / newScale
-			if (c.highest != 0 || c.lowest != 0) && sys.zScreen.active {
-				g := &sys.zScreen.ground
-				groundY = g.Pos[1]/(g.Scale/g.BaseScale()) - g.zwithoutbound*g.BaseScale()
-			}
-			if lo, hi, ok := c.zScreenCameraRange(newScale, groundY); ok {
-				newZ = Clamp(newZ*c.BaseScale(), lo, hi) / c.BaseScale()
-			} else if c.bodyBounds.valid {
-				loZ, hiZ := c.zCameraOffsetBounds()
-				newZ = Clamp((lo+hi)/2, loZ, hiZ) / c.BaseScale()
-			}
-			c.zwithoutbound = newZ
-			// boundY scales the Y component, Z needs the full sprite camera scale
-			newY += newZ * newScale * c.BaseScale()
 		case Follow_View:
 			newX = c.FollowChar.pos[0]
 			newY = c.FollowChar.pos[1] * Pow(c.verticalfollow, Min(1, 1/Pow(c.Scale, 4)))
@@ -787,7 +523,312 @@ func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale f
 	return
 }
 
-func (c *Camera) reduceZoomSpeed(newLeft float32, newRight float32, newScale float32, oldLeft float32, oldRight float32, oldScale float32) (float32, float32, float32) {
+// Advance framing from the tracked extents. Ground tracking supplies zero jump height.
+func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32) {
+	if sys.gsf(GSF_camerafreeze) {
+		return x, y, scale
+	}
+	if sys.debugPaused() {
+		c.skipSmoothing = false
+		return x, y, scale
+	}
+	c.SaveRestoreTracking()
+	useYZFraming := c.ytensionenable && sys.zEnabled() && c.framing.valid
+	// Keep the previous Y separate from Z while following jumps and smoothing.
+	oldY := y/scale - c.zwithoutbound*c.BaseScale()
+	newY = oldY
+
+	if c.lowestcap {
+		c.lowest = Max(c.lowest, float32(c.boundhigh)*c.localscl-(float32(sys.gameHeight)-c.GroundLevel()-float32(c.tensionlow))/c.zoomout)
+	}
+
+	tension := Max(0, float32(c.tension)*c.localscl)
+	oldLeft, oldRight := x-c.halfWidth/scale, x+c.halfWidth/scale
+	targetLeft, targetRight := oldLeft, oldRight
+
+	if c.autocenter {
+		targetLeft = Min(Max((c.leftest+c.rightest)/2-c.halfWidth/scale, c.minLeft), c.maxRight-2*c.halfWidth/scale)
+		targetRight = targetLeft + 2*c.halfWidth/scale
+	}
+
+	// Adjust target edges when characters exceed tension zones
+	if c.leftest < targetLeft+tension {
+		diff := targetLeft - Max(c.leftest-tension, c.minLeft)
+		targetLeft = Max(c.leftest-tension, c.minLeft)
+		targetRight = Max(oldRight-diff, Min(c.rightest+tension, c.maxRight))
+	} else if c.rightest > targetRight-tension {
+		diff := targetRight - Min(c.rightest+tension, c.maxRight)
+		targetRight = Min(c.rightest+tension, c.maxRight)
+		targetLeft = Min(oldLeft-diff, Max(c.leftest-tension, c.minLeft))
+	}
+
+	if c.halfWidth*2/(targetRight-targetLeft) < c.zoomout {
+		rLeft := Max(targetLeft+tension-c.leftest, 0)
+		rRight := Max(c.rightest-(targetRight-tension), 0)
+		diff := 2 * ((targetRight-targetLeft)/2 - c.halfWidth/c.zoomout)
+		if rLeft > rRight {
+			diff2 := rLeft - rRight
+			targetRight -= Min(diff2, diff)
+			diff -= Min(diff2, diff)
+		} else if rRight > rLeft {
+			diff2 := rRight - rLeft
+			targetLeft += Min(diff2, diff)
+			diff -= Min(diff2, diff)
+		}
+		targetLeft += diff / 2
+		targetRight -= diff / 2
+		if c.leftest-targetLeft < float32(sys.stage.screenleft)*c.localscl {
+			diff := Min(float32(sys.stage.screenleft)*c.localscl-(c.leftest-targetLeft), targetLeft-c.minLeft)
+			if targetRight-c.rightest < float32(sys.stage.screenright)*c.localscl {
+				diff2 := Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)
+				//diff = diff + (Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)-diff)/2
+				diff = diff - diff2
+			}
+			targetLeft -= diff
+			targetRight -= diff
+		} else if targetRight-c.rightest < float32(sys.stage.screenright)*c.localscl {
+			diff := Min(float32(sys.stage.screenright)*c.localscl-(targetRight-c.rightest), c.maxRight-targetRight)
+			targetLeft += diff
+			targetRight += diff
+		}
+	}
+
+	maxScale := c.zoomin
+	if c.ytensionenable {
+		if useYZFraming {
+			maxScale = Min(c.yzFramingScale(), maxScale)
+		} else {
+			maxScale = Min(Max(float32(sys.gameHeight)/((c.lowest+float32(c.tensionlow)*c.localscl)-(c.highest-float32(c.tensionhigh)*c.localscl)), c.zoomout), maxScale)
+		}
+	}
+
+	if c.halfWidth*2/(targetRight-targetLeft) < maxScale {
+		if c.zoomindelaytime > 0 {
+			c.zoomindelaytime -= 1
+		} else {
+			diffLeft := Max(c.leftest-tension-targetLeft, 0)
+			if diffLeft < 0 {
+				diffLeft = 0
+			}
+			diffRight := Min(c.rightest+tension-targetRight, 0)
+			if diffRight > 0 {
+				diffRight = 0
+			}
+			if c.halfWidth*2/((targetRight+diffRight)-(targetLeft+diffLeft)) > maxScale {
+				tmp := diffLeft / (diffLeft - diffRight) * ((targetRight + diffRight) - (targetLeft + diffLeft) - c.halfWidth*2/maxScale)
+				tmp2 := diffRight / (diffLeft - diffRight) * ((targetRight + diffRight) - (targetLeft + diffLeft) - c.halfWidth*2/maxScale)
+				diffLeft += tmp
+				diffRight += tmp2
+			}
+			if c.halfWidth*2/((targetRight+diffRight)-(targetLeft+diffLeft)) > scale {
+				targetLeft += diffLeft
+				targetRight += diffRight
+			} else {
+				c.zoomindelaytime = c.zoomindelay
+			}
+		}
+	} else {
+		c.zoomindelaytime = c.zoomindelay
+	}
+
+	targetX := (targetLeft + targetRight) / 2
+	targetScale := Min(c.halfWidth*2/(targetRight-targetLeft), maxScale)
+
+	// Calculate the Z camera offset from the tracked Z positions
+	ztension := Max(0, float32(c.ztension)*c.localscl)
+	zTop := sys.zmin + ztension
+	zBottom := sys.zmax - ztension
+	// Character tracking already converted Z to world units.
+	zFront := c.zfrontest
+	zBack := c.zbackest
+	botBound := zBack - zBottom
+	topBound := zFront - zTop
+
+	var zCameraOffset float32
+	base := float32(0)
+	if c.depthtoscreen != 0 {
+		offset := c.zwithoutbound
+		// A jump can shift the combined view while the ground camera stays still
+		if c.previous == nil && sys.zScreen.ready {
+			offset = sys.zScreen.ground.zwithoutbound
+		}
+		base = offset / c.depthtoscreen
+	}
+	if c.zautocenter {
+		base = (zFront + zBack) / 2
+	}
+	if botBound <= topBound {
+		zCameraOffset = Clamp(base, botBound, topBound)
+	} else {
+		zCameraOffset = (botBound + topBound) / 2
+	}
+
+	// Limit Z camera offset to the configured bounds
+	zCameraOffset = Max(zCameraOffset, float32(c.zboundtop)*c.localscl)
+	zCameraOffset = Min(zCameraOffset, float32(c.zboundbot)*c.localscl)
+	zCameraOffset *= c.depthtoscreen
+
+	if !c.ytensionenable {
+		ywithoutbound := c.ywithoutbound
+		verticalfollow := Max(c.verticalfollow, 0.0) + (targetScale-c.zoomout)*Max(c.verticalfollowzoomdelta, 0.0)
+		targetY := (c.highest + float32(c.floortension)*c.localscl) * verticalfollow
+
+		if c.skipSmoothing {
+			ywithoutbound = targetY
+			newY = ywithoutbound
+		} else {
+			for i := 0; i < 3; i++ {
+				ywithoutbound = ywithoutbound*.85 + targetY*.15
+				if Abs(targetY-ywithoutbound)*sys.heightScale < 1 {
+					ywithoutbound = targetY
+				}
+				if Abs(newY-ywithoutbound) < float32(sys.gameWidth)/320*5.5 {
+					newY = ywithoutbound
+				} else {
+					if newY > ywithoutbound {
+						newY -= float32(sys.gameWidth) / 320 * 0.5
+						newY -= (newY - ywithoutbound) * verticalfollow / 10
+					} else {
+						newY += float32(sys.gameWidth) / 320 * 0.5
+						newY += (ywithoutbound - newY) * verticalfollow / 10
+					}
+				}
+			}
+		}
+		c.ywithoutbound = ywithoutbound
+	} else {
+		// Account for the Z range when calculating the target scale
+		zSoft := c.zoomin
+		if ztension > 0 {
+			t := Clamp((Max(0, botBound-topBound))/(2*ztension), 0, 1)
+			zSoft = c.zoomin + (c.zoomout-c.zoomin)*t
+		}
+		if !useYZFraming {
+			zSpan := (zBack - zFront + 2*ztension) * c.depthtoscreen
+			zFit := Max(Min(float32(sys.gameHeight)/zSpan, c.zoomin), c.zoomout)
+			zSoft = Min(zFit, zSoft)
+		}
+		targetScale = Min(targetScale, zSoft)
+		targetX = Min(Max(targetX, float32(c.boundleft)*c.localscl-c.halfWidth*(1/c.zoomout-1/targetScale)), float32(c.boundright)*c.localscl+c.halfWidth*(1/c.zoomout-1/targetScale))
+		targetLeft = targetX - c.halfWidth/targetScale
+		targetRight = targetX + c.halfWidth/targetScale
+
+		newY = c.ywithoutbound
+		targetY := c.GroundLevel()/targetScale + (c.highest - float32(c.tensionhigh)*c.localscl)
+		// With fixed Z, walking in depth must not borrow the Y travel reserved for jumps
+		if useYZFraming && c.zboundtop != c.zboundbot {
+			targetY, zCameraOffset = c.fitYZTarget(targetY, zCameraOffset, targetScale)
+		}
+
+		if c.skipSmoothing {
+			newY = targetY
+		} else {
+			diff := float32(sys.gameWidth) / 320 * 2.5
+			for i := 0; i < 3; i++ {
+				newY = (newY + targetY) * .5
+				if Abs(targetY-newY) < diff {
+					newY = targetY
+					break
+				} else if targetY-newY > diff {
+					newY = newY + diff
+				} else {
+					newY = newY - diff
+				}
+			}
+		}
+		c.ywithoutbound = newY
+	}
+
+	// Apply tension smoothing to X position
+	newLeft, newRight := oldLeft, oldRight
+	logicScale := 60.0 / float32(sys.gameLogicSpeed())
+
+	if c.skipSmoothing {
+		newLeft, newRight = targetLeft, targetRight
+	} else {
+		diff := float32(sys.gameWidth) / 3200
+		for i := 0; i < 3; i++ {
+			newLeft = newLeft + (targetLeft-newLeft)*0.05*logicScale*c.tensionvel
+			newRight = newRight + (targetRight-newRight)*0.05*logicScale*c.tensionvel
+			diffLeft := targetLeft - newLeft
+			diffRight := targetRight - newRight
+
+			if Abs(diffLeft) <= diff*logicScale*c.tensionvel {
+				newLeft = targetLeft
+			} else if diffLeft > 0 {
+				newLeft += diff * logicScale * c.tensionvel
+			} else {
+				newLeft -= diff * logicScale * c.tensionvel
+			}
+			if newLeft-oldLeft > 0 && newLeft-oldLeft < c.rightestvel {
+				newLeft = Min(oldLeft+c.rightestvel, targetLeft)
+			} else if newLeft-oldLeft < 0 && newLeft-oldLeft > c.leftestvel {
+				newLeft = Max(oldLeft+c.leftestvel, targetLeft)
+			}
+
+			if Abs(diffRight) <= diff*logicScale*c.tensionvel {
+				newRight = targetRight
+			} else if diffRight > 0 {
+				newRight += diff * logicScale * c.tensionvel
+			} else {
+				newRight -= diff * logicScale * c.tensionvel
+			}
+			if newRight-oldRight > 0 && newRight-oldRight < c.rightestvel {
+				newRight = Min(oldRight+c.rightestvel, targetRight)
+			} else if newRight-oldRight < 0 && newRight-oldRight > c.leftestvel {
+				newRight = Max(oldRight+c.leftestvel, targetRight)
+			}
+		}
+	}
+
+	newScale = Min(c.halfWidth*2/(newRight-newLeft), c.zoomin)
+	newLeft, newRight, newScale = c.reduceZoomSpeed(newLeft, newRight, newScale, oldLeft, oldRight, scale)
+	newX = (newLeft + newRight) / 2
+	newY = c.reduceYScrollSpeed(newY, oldY)
+	// Limit the smoothed zoom to keep tracked players within the screen margins
+	if c.bodyBounds.valid && c.zoomoutspeed != 0 {
+		fit := c.zScreenFitScale(newScale, newY)
+		if c.ytensionenable || fit != newScale {
+			newX = c.XBound(fit, newX)
+		}
+		newScale = fit
+	}
+	newY = c.boundY(newY, newScale)
+
+	newZ := c.zwithoutbound
+	if c.skipSmoothing {
+		newZ = zCameraOffset
+	} else {
+		diff := float32(sys.gameWidth) / 3200
+		blend := Clamp(0.05*c.ztensionvel, 0, 1)
+		for i := 0; i < 3; i++ {
+			newZ = newZ + (zCameraOffset-newZ)*blend
+			if Abs(zCameraOffset-newZ) < diff {
+				newZ = zCameraOffset
+				break
+			}
+		}
+	}
+
+	groundY := newY / newScale
+	if (c.highest != 0 || c.lowest != 0) && sys.zScreen.active {
+		g := sys.groundView()
+		groundY = g.Pos[1]/(g.Scale/g.BaseScale()) - g.zwithoutbound*g.BaseScale()
+	}
+	if lo, hi, ok := c.zScreenCameraRange(&c.bodyBounds, newScale, groundY); ok {
+		newZ = Clamp(newZ*c.BaseScale(), lo, hi) / c.BaseScale()
+	} else if c.bodyBounds.valid {
+		loZ, hiZ := c.zCameraOffsetBounds()
+		newZ = Clamp((lo+hi)/2, loZ, hiZ) / c.BaseScale()
+	}
+	c.zwithoutbound = newZ
+	// boundY scales the Y component, Z needs the full sprite camera scale
+	newY += newZ * newScale * c.BaseScale()
+	c.skipSmoothing = false
+	return
+}
+
+func (c fightFraming) reduceZoomSpeed(newLeft float32, newRight float32, newScale float32, oldLeft float32, oldRight float32, oldScale float32) (float32, float32, float32) {
 	const minBoundDiff float32 = 5e-5
 	const minScaleDiff float32 = 5e-4
 
@@ -826,7 +867,7 @@ func (c *Camera) reduceZoomSpeed(newLeft float32, newRight float32, newScale flo
 	return c.hardLimit(adjustedNewLeft, adjustedNewRight)
 }
 
-func (c *Camera) keepScreenEdge(left float32, right float32) (float32, float32) {
+func (c fightFraming) keepScreenEdge(left float32, right float32) (float32, float32) {
 	screenLeftest := c.leftest - float32(sys.stage.screenleft)*c.localscl
 	if left > screenLeftest {
 		right += screenLeftest - left
@@ -842,7 +883,7 @@ func (c *Camera) keepScreenEdge(left float32, right float32) (float32, float32) 
 	return left, right
 }
 
-func (c *Camera) keepStageEdge(left float32, right float32) (float32, float32) {
+func (c *cameraSetup) keepStageEdge(left float32, right float32) (float32, float32) {
 	if left < c.minLeft {
 		right += c.minLeft - left
 		left = c.minLeft
@@ -854,14 +895,14 @@ func (c *Camera) keepStageEdge(left float32, right float32) (float32, float32) {
 	return left, right
 }
 
-func (c *Camera) hardLimit(left float32, right float32) (float32, float32, float32) {
+func (c *cameraSetup) hardLimit(left float32, right float32) (float32, float32, float32) {
 	left = Max(left, c.minLeft)
 	right = Min(right, c.maxRight)
 	scale := Max(Min(c.halfWidth*2/(right-left), c.zoomin), c.zoomout)
 	return left, right, scale
 }
 
-func (c *Camera) reduceYScrollSpeed(newY float32, oldY float32) float32 {
+func (c *cameraSetup) reduceYScrollSpeed(newY float32, oldY float32) float32 {
 	const minYDiff float32 = 5e-5
 
 	yDiff := newY - oldY
@@ -872,7 +913,7 @@ func (c *Camera) reduceYScrollSpeed(newY float32, oldY float32) float32 {
 	return oldY + yDiff*c.yscrollspeed
 }
 
-func (c *Camera) boundY(y float32, scale float32) float32 {
+func (c fightFraming) boundY(y float32, scale float32) float32 {
 	if c.boundhighzoomdelta > 0 {
 		topBound := float32(c.boundhigh)*c.localscl - c.GroundLevel()/c.zoomout
 		boundHigh := float32(c.boundhigh)*c.localscl + ((topBound+c.GroundLevel()/scale)-float32(c.boundhigh)*c.localscl-c.zoomanchorcorrection/scale)/c.boundhighzoomdelta
@@ -882,7 +923,7 @@ func (c *Camera) boundY(y float32, scale float32) float32 {
 	}
 }
 
-func (c *Camera) zoomEnabled() bool {
+func (c *cameraSetup) zoomEnabled() bool {
 	return sys.cfg.Config.ZoomActive && (c.zoomin != 1 || c.zoomout != 1 || c.autoZoom)
 }
 
@@ -899,15 +940,15 @@ func (f *bodyBounds) track(top, bottom, air float32) {
 }
 
 // Use the pre-movement bounds when previewing a step that may be clipped
-func (c *Camera) zScreenBodyBounds() *bodyBounds {
-	if c == &sys.zScreen.ground {
-		return &sys.zScreen.previous
+func (c fightFraming) zScreenBodyBounds() *bodyBounds {
+	if c.previous != nil {
+		return c.previous
 	}
 	return &c.bodyBounds
 }
 
 // Limit zoom to keep tracked players within the screen margins
-func (c *Camera) zScreenFitScale(scale, y float32) float32 {
+func (c fightFraming) zScreenFitScale(scale, y float32) float32 {
 	topMargin, bottomMargin := sys.zScreenMargins()
 	top, bottom := c.bodyBounds.visualTop-topMargin, c.bodyBounds.visualBottom+bottomMargin
 	if span := bottom - top; c.ytensionenable && span > 0 {
@@ -940,8 +981,26 @@ func (c *Camera) zScreenFitScale(scale, y float32) float32 {
 	return Clamp(scale, Max(c.zoomout, c.MinScale), c.zoomin)
 }
 
+// Y limits for walking in Z at the current ground view
+func (c fightFraming) zScreenLimits() (minY, maxY float32) {
+	scale := c.Scale / c.BaseScale()
+	if scale <= 0 {
+		return float32(math.Inf(-1)), float32(math.Inf(1))
+	}
+	topMargin, bottomMargin := sys.zScreenMargins()
+	minY = (c.Pos[1]-c.GroundLevel())/scale + topMargin
+	maxY = (c.Pos[1]+sys.gameHeight-c.GroundLevel())/scale - bottomMargin
+	if scale < c.zoomin {
+		// Keep the lower edge reachable when the camera zooms back in
+		_, bottomZ := c.zCameraOffsetBounds()
+		closeBottom := c.boundLo + bottomZ + (sys.gameHeight-c.groundLevelAt(c.zoomin))/c.zoomin
+		maxY = Min(maxY, closeBottom-bottomMargin)
+	}
+	return minY, maxY
+}
+
 // Combined Y and Z camera range that keeps each player's standing height within the screen margins
-func (c *Camera) zScreenViewRange(body *bodyBounds, scale float32) (lo, hi float32) {
+func (c fightFraming) zScreenViewRange(body *bodyBounds, scale float32) (lo, hi float32) {
 	top, bottom := sys.zScreenMargins()
 	ground := c.groundLevelAt(scale)
 	return body.bottom + bottom - (sys.gameHeight-ground)/scale,
@@ -949,11 +1008,11 @@ func (c *Camera) zScreenViewRange(body *bodyBounds, scale float32) (lo, hi float
 }
 
 // Allowed Z camera offsets for the given Y position and stage bounds
-func (c *Camera) zScreenCameraRange(scale, baseY float32) (lo, hi float32, valid bool) {
-	if !c.bodyBounds.valid || scale <= 0 {
+func (c fightFraming) zScreenCameraRange(body *bodyBounds, scale, baseY float32) (lo, hi float32, valid bool) {
+	if !body.valid || scale <= 0 {
 		return
 	}
-	lo, hi = c.zScreenViewRange(&c.bodyBounds, scale)
+	lo, hi = c.zScreenViewRange(body, scale)
 	zlo, zhi := c.zCameraOffsetBounds()
 	lo, hi = Max(lo-baseY, zlo), Min(hi-baseY, zhi)
 	// Treat nearly coincident limits as equal if rounding reverses them
