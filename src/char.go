@@ -2707,6 +2707,7 @@ type ProjTradeDist struct {
 type Projectile struct {
 	playerno        int
 	ownerId         int32
+	customBounds    CustomBounds
 	id              int32
 	status          ProjStatus
 	hitdef          HitDef
@@ -2839,6 +2840,11 @@ func (p *Projectile) initFromChar(c *Char) *Projectile {
 	} else {
 		p.ownerId = sys.chars[c.playerNo][0].id
 	}
+	// Take a snapshot of the actual projectile owner's bounds. The live owner
+	// takes precedence, so later CustomBoundSet changes affect active projectiles.
+	if owner := p.owner(); owner != nil {
+		p.customBounds = owner.customBounds
+	}
 
 	// Initialize projectile Hitdef. Must be placed after its localscl is determined
 	// https://github.com/ikemen-engine/Ikemen-GO/issues/2087
@@ -2871,6 +2877,14 @@ func (p *Projectile) pauseStatus() bool {
 	return false
 }
 
+// current owner's edges (or the creation time snapshot if the owner was destroyed)
+func (p *Projectile) effectiveEdges() (float32, float32) {
+	if owner := p.owner(); owner != nil {
+		return owner.effectiveEdges()
+	}
+	return p.customBounds.effective(sys.xmin, sys.xmax)
+}
+
 func (p *Projectile) update() {
 	if p.root().scf(SCF_disabled) {
 		return
@@ -2886,10 +2900,11 @@ func (p *Projectile) update() {
 	if sys.tickFrame() && !p.pauseBool && p.hitpause == 0 {
 		// Check if timer has expired or boundaries were reached
 		if p.status == ProjActive {
+			edgeLeft, edgeRight := p.effectiveEdges()
 			if p.removetime == 0 ||
 				p.removetime <= -2 && (p.anim == nil || p.anim.loopend) ||
-				p.pos[0] < (sys.xmin-sys.screenleft())/p.localscl-float32(p.edgebound) ||
-				p.pos[0] > (sys.xmax+sys.screenright())/p.localscl+float32(p.edgebound) ||
+				p.pos[0] < (edgeLeft-sys.screenleft())/p.localscl-float32(p.edgebound) ||
+				p.pos[0] > (edgeRight+sys.screenright())/p.localscl+float32(p.edgebound) ||
 				p.velocity[0]*p.facing < 0 && p.pos[0] < sys.cam.XMin/p.localscl-float32(p.stagebound) ||
 				p.velocity[0]*p.facing > 0 && p.pos[0] > sys.cam.XMax/p.localscl+float32(p.stagebound) ||
 				p.velocity[1] > 0 && p.pos[1] > float32(p.heightbound[1]) ||
@@ -3749,6 +3764,67 @@ type ForceFeedbackParams struct {
 	waveform          FFBWaveform
 }
 
+type CustomBounds struct {
+	Enabled     bool
+	Left, Right float32
+	Time        int32
+	CameraBound bool
+}
+
+// returns actual camera edges when no custom boundary is active.
+func (c *Char) effectiveEdges() (float32, float32) {
+	return c.customBounds.effective(sys.xmin, sys.xmax)
+}
+
+func (b CustomBounds) effective(cameraLeft, cameraRight float32) (float32, float32) {
+	if !b.Enabled {
+		return cameraLeft, cameraRight
+	}
+	if !b.CameraBound {
+		return b.Left, b.Right
+	}
+	left, right := b.Left, b.Right
+	if cameraLeft > left {
+		left = cameraLeft
+	}
+	if cameraRight < right {
+		right = cameraRight
+	}
+	if left > right {
+		return b.Left, b.Right
+	}
+	return left, right
+}
+
+func (c *Char) stepCustomBounds() {
+	if c.customBounds.Enabled && c.customBounds.Time > 0 {
+		c.customBounds.Time--
+	}
+}
+
+func (c *Char) expireCustomBounds() {
+	if c.customBounds.Enabled && c.customBounds.Time == 0 {
+		c.customBounds = CustomBounds{}
+	}
+}
+
+func nativeStageEdges() (float32, float32) {
+	camStart := float32(sys.cam.startx) * sys.cam.localscl
+	left := Max(sys.cam.XMin+camStart+sys.screenleft(), sys.stage.leftbound*sys.stage.localscl)
+	right := Min(sys.cam.XMax+camStart-sys.screenright(), sys.stage.rightbound*sys.stage.localscl)
+	return left, right
+}
+
+// returns the configured horizontal boundaries in engine world coordinates
+// without camera clipping or char localcoord scaling
+// With no active custom boundary it returns the native stage edges
+func (c *Char) customBoundValues() (float32, float32) {
+	if c.customBounds.Enabled {
+		return c.customBounds.Left, c.customBounds.Right
+	}
+	return nativeStageEdges()
+}
+
 type Char struct {
 	name                string
 	palfx               *PalFX
@@ -3903,6 +3979,7 @@ type Char struct {
 	clsnBuffers          [4][]ClsnFinal // Pre-allocated slices for collision checks
 	stillLoading         bool           // Compiler safeguard
 	clsnFilterBuf        []ClsnFinal    // Clsn filtered by HitBy attributes
+	customBounds         CustomBounds
 	//soundChannels        SoundChannels // Moved to system
 }
 
@@ -4011,6 +4088,7 @@ func (c *Char) clearState() {
 	c.hitStateChangeIdx = -1
 	c.pushAffectTeam = 1
 	c.customShader.clear()
+	c.customBounds = CustomBounds{}
 }
 
 func (c *Char) clsnOverlapTrigger(box1, pid, box2 int32) bool {
@@ -5737,10 +5815,11 @@ func (c *Char) backEdgeBodyDist() float32 {
 }
 
 func (c *Char) backEdgeDist() float32 {
+	left, right := c.effectiveEdges()
 	if c.facing < 0 {
-		return sys.xmax/c.localscl - c.pos[0]
+		return right/c.localscl - c.pos[0]
 	}
-	return c.pos[0] - sys.xmin/c.localscl
+	return c.pos[0] - left/c.localscl
 }
 
 func (c *Char) bottomEdge() float32 {
@@ -5875,10 +5954,11 @@ func (c *Char) frontEdgeBodyDist() float32 {
 }
 
 func (c *Char) frontEdgeDist() float32 {
+	left, right := c.effectiveEdges()
 	if c.facing > 0 {
-		return sys.xmax/c.localscl - c.pos[0]
+		return right/c.localscl - c.pos[0]
 	}
-	return c.pos[0] - sys.xmin/c.localscl
+	return c.pos[0] - left/c.localscl
 }
 
 func (c *Char) gameHeight() float32 {
@@ -6044,6 +6124,12 @@ func (c *Char) jugglePoints(id int32) int32 {
 }
 
 func (c *Char) leftEdge() float32 {
+	if c.customBounds.Enabled {
+		cameraLeft := sys.cam.ScreenPos[0]
+		cameraRight := cameraLeft + c.gameWidth()*c.localscl
+		left, _ := c.customBounds.effective(cameraLeft, cameraRight)
+		return left / c.localscl
+	}
 	return sys.cam.ScreenPos[0] / c.localscl
 }
 
@@ -6432,6 +6518,12 @@ func (c *Char) reversalDefAttr(attr int32) bool {
 }
 
 func (c *Char) rightEdge() float32 {
+	if c.customBounds.Enabled {
+		cameraLeft := sys.cam.ScreenPos[0]
+		cameraRight := cameraLeft + c.gameWidth()*c.localscl
+		_, right := c.customBounds.effective(cameraLeft, cameraRight)
+		return right / c.localscl
+	}
 	return sys.cam.ScreenPos[0]/c.localscl + c.gameWidth()
 }
 
@@ -6493,6 +6585,13 @@ func (c *Char) selfStatenoExist(stateno BytecodeValue) BytecodeValue {
 // If the stage is coded incorrectly we must check distance to "leftbound" or "rightbound"
 // https://github.com/ikemen-engine/Ikemen-GO/issues/1996
 func (c *Char) stageFrontEdgeDist() float32 {
+	if c.customBounds.Enabled {
+		left, right := c.customBounds.Left, c.customBounds.Right
+		if c.facing < 0 {
+			return c.pos[0] - left/c.localscl
+		}
+		return right/c.localscl - c.pos[0]
+	}
 	corner := float32(0)
 	camStart := float32(sys.cam.startx) * sys.cam.localscl
 	if c.facing < 0 {
@@ -6507,6 +6606,13 @@ func (c *Char) stageFrontEdgeDist() float32 {
 }
 
 func (c *Char) stageBackEdgeDist() float32 {
+	if c.customBounds.Enabled {
+		left, right := c.customBounds.Left, c.customBounds.Right
+		if c.facing < 0 {
+			return right/c.localscl - c.pos[0]
+		}
+		return c.pos[0] - left/c.localscl
+	}
 	corner := float32(0)
 	camStart := float32(sys.cam.startx) * sys.cam.localscl
 	if c.facing < 0 {
@@ -7303,6 +7409,7 @@ func (c *Char) newHelper() (h *Char) {
 	h.guardPoints, h.guardPointsMax = c.guardPointsMax, c.guardPointsMax
 	h.redLife = h.lifeMax
 	h.prepareNextRound()
+	h.customBounds = c.customBounds
 
 	// Add to player lists
 	c.children = append(c.children, h.id)
@@ -10071,9 +10178,11 @@ func (c *Char) checkCornerPush() (pushDist float32, pushMul float32) {
 		// In Mugen 1.0 and 1.1 this threshold is bugged, varying with game resolution
 		// In Ikemen, this threshold is obsolete
 		getterNextPos := (getter.pos[0] + getter.vel[0]*getter.facing) * getter.localscl
-		getterCornered := getterNextPos <= sys.xmin || getterNextPos >= sys.xmax
+		edgeLeft, edgeRight := getter.effectiveEdges()
+		getterCornered := getterNextPos <= edgeLeft || getterNextPos >= edgeRight
 
-		if !getterCornered || !getter.trackableByCamera() || !getter.csf(CSF_screenbound) {
+		if !getterCornered || !getter.csf(CSF_screenbound) ||
+			(!getter.customBounds.Enabled && !getter.trackableByCamera()) {
 			continue
 		}
 
@@ -10087,10 +10196,10 @@ func (c *Char) checkCornerPush() (pushDist float32, pushMul float32) {
 			getterPos := getter.pos[0] * getter.localscl
 			getterMove := getterNextPos - getterPos
 
-			if getterNextPos > sys.xmax {
-				getterMove = sys.xmax - getterPos
-			} else if getterNextPos < sys.xmin {
-				getterMove = sys.xmin - getterPos
+			if getterNextPos > edgeRight {
+				getterMove = edgeRight - getterPos
+			} else if getterNextPos < edgeLeft {
+				getterMove = edgeLeft - getterPos
 			}
 
 			if Abs(getterMove) < Abs(pushDist) {
@@ -10395,20 +10504,28 @@ func (c *Char) xScreenBound() {
 		return
 	}
 
-	if c.trackableByCamera() {
+	if c.customBounds.Enabled || c.trackableByCamera() {
 		min, max := c.widthEdge[0], -c.widthEdge[1]
 		if c.facing > 0 {
 			min, max = -max, -min
 		}
-		left, right := sys.xmin, sys.xmax
-		x = Clamp(x, min+left/c.localscl, max+right/c.localscl)
+		left, right := c.effectiveEdges()
+		lo, hi := min+left/c.localscl, max+right/c.localscl
+		if c.customBounds.Enabled && c.customBounds.CameraBound && lo > hi {
+			// A body wider than the common area cannot fit at both ends
+			x = lo/2 + hi/2
+		} else {
+			x = Clamp(x, lo, hi)
+		}
 	}
 
 	// Clamp to the stage's left/rightbound limits
 	// In Mugen 1.1, disabling screenbound allows going past these limits for "mugenversion = 1.1" chars
 	// Ikemen continues from there and makes it work that way for all characters
 	// https://github.com/ikemen-engine/Ikemen-GO/discussions/4051
-	x = Clamp(x, sys.stage.leftbound*sys.stage.localscl/c.localscl, sys.stage.rightbound*sys.stage.localscl/c.localscl)
+	if !c.customBounds.Enabled {
+		x = Clamp(x, sys.stage.leftbound*sys.stage.localscl/c.localscl, sys.stage.rightbound*sys.stage.localscl/c.localscl)
+	}
 
 	// Only update interpolation etc if necessary
 	if x != before {
@@ -12591,6 +12708,7 @@ func (c *Char) actionPrepare() {
 			// Reset player pushing properties
 			c.pushPriority = 0
 			c.pushAffectTeam = 1
+			c.stepCustomBounds()
 			// HitBy timers
 			// In Mugen this seems to happen at the end of each frame instead
 			for i := range c.hitby {
