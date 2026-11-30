@@ -10,7 +10,7 @@ Ikemen GO also supports an additional layer, -1, which works the same as layer 0
 
 ### <a name="existing_all_palfx">PalFX</a>
 
-Similarly to [PalFX state controller](http://www.elecbyte.com/mugendocs/sctrls.html#palfx) lifebar `anim` and `spr` elements can have temporary or permanent effects applied to their palettes via `palfx` element types:
+Similarly to [PalFX state controller](https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx) lifebar `anim` and `spr` elements can have temporary or permanent effects applied to their palettes via `palfx` element types:
 * `palfx.time`: *duration*: specifies the number of ticks that the palette effects should last (default: -1 - infinite)
 * `palfx.add`: *add_r*, *add_g*, *add_b*: see below
 * `palfx.mul`: *mul_r*, *mul_g*, *mul_b*: each add component is added to the appropriate component of the palette, and the result is multiplied by the appropriate mul component divided by 256 (default: no change, i.e. add = 0,0,0 and mul = 256,256,256)
@@ -192,7 +192,7 @@ Enabling this parameter inverts the drawing order of the members of the team, th
 
 ### <a name="existing_files_commonfx">CommonFx</a>
 
-`fx1 / fx2 / fx3`: common fx file declaration. These parameters work like [CommonFX from config.json](Miscellaneous-Info/#CommonFX).
+`fx1 / fx2 / fx3`: common fx file declaration. These parameters work like [CommonFX from config.json](Miscellaneous-info.md#common_fx).
 
 
 ## <a name="existing_info">[Info]</a>
@@ -720,7 +720,7 @@ p2.clutch.scale = 0.5,0.5
 
 ## <a name="new_action">[Action]</a>
 
-Definition parameters for displaying text/sprites/anims messages called by [LifebarAction](State-controllers/#new_lifebaraction) state controller.
+Definition parameters for displaying text/sprites/anims messages called by [LifebarAction](State-controllers-(new).md#new_lifebaraction) state controller.
 
 Supported parameters: (in all cases *teamX* refers to team side - *team1* / *team2*)
 * `teamX.pos`: coords to show
@@ -751,7 +751,7 @@ Displays the difficulty level when the player is controlled by the CPU. Supporte
 * `format.decimal.separator`: what symbol should be used to separate decimal points of the value
 * `pX.enabled.modeName`: set to 1 to enable rendering this element in particular game mode (default: 0)
 
-Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.
 
 
 ## <a name="new_guardbar">[Guardbar]</a>
@@ -795,7 +795,7 @@ Controls match number element rendering (used by default in modes like Survival,
   `%s` = match number
 * `enabled.modeName`: set to 1 to enable rendering this element in particular game mode (default: 0)
 
-Where `modeName` should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+Where `modeName` should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.
 
 ## <a name="new_mode">[Mode]</a>
 
@@ -804,7 +804,7 @@ Allows to render lifebar element that should be unique for particular game mode.
 * `modeName.bg`: spr/anim assignment, layout settings (offset, facing, vfacing, layerno, scale, angle, window)
 * `modeName.text`: followed by usual suffixes to control font, displayed string, and text layout settings (offset, facing, layerno, scale, window)
 
-Where `modeName` prefix should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+Where `modeName` prefix should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.
 
 ## <a name="new_score">[Score]</a>
 
@@ -817,7 +817,7 @@ Controls score counter element rendering (used by default in modes like Arcade, 
   `%s` = score value
 * `pX.enabled.modeName`: set to 1 to enable rendering this element in particular game mode (default: 0)
 
-Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.
 
 * `format.integer.pad`: integer left padding (leading zeros)
 * `format.integer.separator`: what symbol should be used as thousands separator (none by default)
@@ -1011,7 +1011,7 @@ Controls timer element rendering (used by default in modes like Time Attack and 
    `%m` = minutes, `%s` = seconds, `%x` = milliseconds
 * `enabled.modeName`: set to 1 to enable rendering this element in particular game mode (default: 0)
 
-where `modeName` should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+where `modeName` should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.
 
 ## <a name="new_wincount">[WinCount]</a>
 
@@ -1024,4 +1024,4 @@ Controls win counter element rendering (used by default in Versus type modes). S
   `%s` = win value
 * `pX.enabled.modeName`: set to 1 to enable rendering this element in particular game mode (default: 0)
 
-Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers/#new_gamemode) trigger.
+Where `pX` is p1 and/or p2, depending on team side. `modeName` should be changed to one of the strings returned by [GameMode](Triggers-(new).md#new_gamemode) trigger.

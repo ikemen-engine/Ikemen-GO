@@ -894,7 +894,7 @@ Number of rounds p1 has to lose to be considered defeated.
 * default story mode: inherited from options
 
 **p1orderselect** = bool
-Decides whether p1 can switch [team order](Miscellaneous-Info#orderselect).
+Decides whether p1 can switch [team order](Miscellaneous-info.md#orderselect).
 
 * default arcade path: `true`
 * default story mode: `false`
@@ -934,7 +934,7 @@ Number of rounds p2 has to lose to be considered defeated.
 * default story mode: inherited from options
 
 **p2orderselect** = bool
-Decides whether p2 can switch [team order](Miscellaneous-Info#orderselect).
+Decides whether p2 can switch [team order](Miscellaneous-info.md#orderselect).
 
 * default arcade path: `true`
 * default story mode: `false`

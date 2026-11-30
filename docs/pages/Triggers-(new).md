@@ -727,7 +727,7 @@ displayToClipboard{text: "The displayed name is %s"; params: displayName}
 
 ## <a name="new_dizzy">Dizzy</a>
 
-Returns 1 if character is under [dizzy effect](Miscellaneous-Info/#dizzy) (assigned by [DizzySet](State-controllers-(new)/#new_dizzyset) sctrl).
+Returns 1 if character is under [dizzy effect](Miscellaneous-info.md#dizzy) (assigned by [DizzySet](State-controllers-(new).md#new_dizzyset) sctrl).
 
 **Format:**  
 Dizzy  
@@ -745,7 +745,7 @@ trigger1 = !Dizzy
 
 ## <a name="new_dizzypoints">DizzyPoints</a>
 
-Returns the amount of [dizzy points](Character-features/#dizzypoints) the player has.
+Returns the amount of [dizzy points](Character-features.md#dizzypoints) the player has.
 
 **Format:**  
 DizzyPoints  
@@ -763,7 +763,7 @@ trigger1 = DizzyPoints = 0
 
 ## <a name="new_dizzypointsmax">DizzyPointsMax</a>
 
-Returns the maximum amount of [dizzy points](Character-features/#dizzypoints) the player can have. This is normally the same value as LifeMax (adjustable in character's CNS `[Data]` section).
+Returns the maximum amount of [dizzy points](Character-features.md#dizzypoints) the player can have. This is normally the same value as LifeMax (adjustable in character's CNS `[Data]` section).
 
 **Format:**  
 DizzyPointsMax  
@@ -990,7 +990,7 @@ The following game modes are detectable by default:
 - versuscoop
 - watch
 
-The trigger can be also used to detect [story mode arcs](Miscellaneous-Info/#arcs) and modes added via [external modules](Miscellaneous-Info/#lua_modules).
+The trigger can be also used to detect [story mode arcs](Lua.md#arcs) and modes added via [external modules](Lua.md#modules).
 
 ### <a name="new_gamemode_string">String return</a> (nightly build only)
 
@@ -1050,7 +1050,7 @@ trigger2 = GameVar(introtime) = FightScreenVar(round.ctrl.time)
 
 ## <a name="new_groundangle">GroundAngle</a>
 
-TODO: ? Related to undocumented [PlatformAngle](State-controllers-(changed)/#changed_projectile_platformangle) projectile parameter.
+TODO: ? Related to undocumented [PlatformAngle](State-controllers-(changed).md#changed_projectile_platformangle) projectile parameter.
 
 **Format:**  
 GroundAngle  
@@ -1068,7 +1068,7 @@ trigger1 = GroundAngle != 0
 
 ## <a name="new_groundlevel">GroundLevel</a>
 
-Returns the character's ground level, which is normally 0 but can be changed via [GroundLevelOffset](State-controllers-(new)/#new_groundleveloffset).  
+Returns the character's ground level, which is normally 0 but can be changed via [GroundLevelOffset](State-controllers-(new).md#new_groundleveloffset).  
 
 **Format:**  
 GroundLevel
@@ -1081,7 +1081,7 @@ float
 
 ## <a name="new_guardbreak">GuardBreak</a>
 
-Returns 1 if character is under [guard break](Miscellaneous-Info/#guardbreak) (assigned by [GuardBreakSet](State-controllers-(new)/#new_guardbreakset) sctrl).
+Returns 1 if character is under [guard break](Miscellaneous-info.md#guardbreak) (assigned by [GuardBreakSet](State-controllers-(new).md#new_guardbreakset) sctrl).
 
 **Format:**  
 GuardBreak  
@@ -1117,7 +1117,7 @@ trigger1 = GuardCount >= 2
 
 ## <a name="new_guardpoints">GuardPoints</a>
 
-Returns the amount of [guard points](Character-features/#guardpoints) the player has.
+Returns the amount of [guard points](Character-features.md#guardpoints) the player has.
 
 **Format:**  
 GuardPoints  
@@ -1135,7 +1135,7 @@ trigger1 = GuardPoints = 0
 
 ## <a name="new_guardpointsmax">GuardPointsMax</a>
 
-Returns the maximum amount of [guard points](Character-features/#guardpoints) the player can have. This is normally the same value as LifeMax (adjustable in character's CNS `[Data]` section).
+Returns the maximum amount of [guard points](Character-features.md#guardpoints) the player can have. This is normally the same value as LifeMax (adjustable in character's CNS `[Data]` section).
 
 **Format:**  
 GuardPointsMax  
@@ -1410,12 +1410,12 @@ trigger1 = InCustomState
 
 ## <a name="new_index">Index</a>
 
-Returns the player's index as an integer. See [PlayerIndex](Triggers-(new)/#redirection_playerindex).
+Returns the player's index as an integer. See [PlayerIndex](Triggers-(new).md#redirection_playerindex).
 
 
 ## <a name="new_indialogue">InDialogue</a>
 
-Returns 1 during ongoing dialogue initiated by [Dialogue](State-controllers-(new)/#new_dialogue) state controller.
+Returns 1 during ongoing dialogue initiated by [Dialogue](State-controllers-(new).md#new_dialogue) state controller.
 
 **Format:**  
 InDialogue  
@@ -1522,7 +1522,7 @@ trigger1 = IsAsserted(noBG)
 
 ## <a name="new_isclsnproxy">IsClsnProxy</a>
 
-Returns if the helper is a [Clsn Proxy](./State-controllers-(changed)#clsnproxy).
+Returns if the helper is a [Clsn Proxy](State-controllers-(changed).md#changed_helper_clsnproxy).
 
 **Format:**  
 IsClsnProxy
@@ -1949,7 +1949,7 @@ Returns the current outro state number:
 2: Players still have control, but the match outcome can no longer be changed  
 3: Players lose control, but the round has not yet entered win states  
 4: Player win states  
-5: Round over (starting from the last frame of the RoundState sequence and continuing through the entire post-round sequence, individually detactable with [MotifState](https://github.com/ikemen-engine/Ikemen-GO/wiki/Triggers-(new)#motifstate) trigger)  
+5: Round over (starting from the last frame of the RoundState sequence and continuing through the entire post-round sequence, individually detactable with [MotifState](Triggers-(new).md#motifstate) trigger)  
 
 **Format:**  
 OutroState  
@@ -2084,7 +2084,7 @@ displayToClipboard{text: "The physics type is %s"; params: physics}
 
 ## <a name="new_playerindexexist">PlayerIndexExist(n)</a>
 
-Returns 1 if a player with the specified index number exists, 0 otherwise. See [PlayerIndex](Triggers-(new)/#redirection_playerindex).
+Returns 1 if a player with the specified index number exists, 0 otherwise. See [PlayerIndex](Triggers-(new).md#redirection_playerindex).
 
 **Example:**  
 ```ini
@@ -2093,7 +2093,7 @@ trigger1 = PlayerIndexExist(2)
 
 ## <a name="new_playerno">PlayerNo</a>
 
-Returns character's player number. Player 1 side uses odd numbers (1, 3, 5, 7), player 2 side even numbers (2, 4, 6, 8). Stage [AttachedChar](Stage-features/#info_attachedchar) uses number outside maximum player range (9).
+Returns character's player number. Player 1 side uses odd numbers (1, 3, 5, 7), player 2 side even numbers (2, 4, 6, 8). Stage [AttachedChar](Stage-features.md#new_info_attachedchar) uses number outside maximum player range (9).
 
 **Format:**  
 PlayerNo  
@@ -2360,7 +2360,7 @@ trigger1 = ReceivedHits > 10
 
 ## <a name="new_redlife">RedLife</a>
 
-Returns the amount of [red life](Miscellaneous-Info/#redlife) the player has.
+Returns the amount of [red life](Miscellaneous-info.md#redlife) the player has.
 
 **Format:**  
 RedLife  
@@ -2480,7 +2480,7 @@ trigger1 = RoundTime > 600
 
 ## <a name="new_runorder">RunOrder</a>
 
-At the start of each frame, players are sorted into a list for code processing based on their current actions (see [character processing order](Miscellaneous-info#character-processing-order)). `RunOrder` returns their position in this list as an integer.
+At the start of each frame, players are sorted into a list for code processing based on their current actions (see [character processing order](Miscellaneous-info.md#character-processing-order)). `RunOrder` returns their position in this list as an integer.
 
 ## <a name="new_scale">Scale</a>
 
@@ -2743,7 +2743,7 @@ trigger1 = StageBGVar(4, 1, actionno) = 40
 
 ## <a name="new_stageconst">StageConst</a>
 
-Returns the value of one of the stage's constants. Stage constant variables can be set under stage's DEF [[Constants]](Stage-features/#constants) section.
+Returns the value of one of the stage's constants. Stage constant variables can be set under stage's DEF [[Constants]](Stage-features.md#constants) section.
 
 **Format:**  
 StageConst(param_name)  
@@ -2780,7 +2780,7 @@ trigger1 = StageFrontEdgeDist < 100
 
 ## <a name="new_stagetime">StageTime</a>
 
-Returns the stage's internal time, or the amount of ticks since the last stage reset. The value returned by this trigger corresponds directly to the amount of times stage backgrounds have been updated (taking into account `pausebg`, `resetbg`, etc), allowing one to for instance reliably synchronize [attachedchar](Stage-features/#info_attachedchar) actions to what's currently displayed by the stage.
+Returns the stage's internal time, or the amount of ticks since the last stage reset. The value returned by this trigger corresponds directly to the amount of times stage backgrounds have been updated (taking into account `pausebg`, `resetbg`, etc), allowing one to for instance reliably synchronize [attachedchar](Stage-features.md#new_info_attachedchar) actions to what's currently displayed by the stage.
 
 **Format:**  
 StageTime  
@@ -2798,7 +2798,7 @@ trigger1 = StageTime > 600
 
 ## <a name="new_standby">Standby</a>
 
-Returns 1 if character is under standby effect (assigned by [TagOut](State-controllers-(new)/#new_tagout) sctrl).
+Returns 1 if character is under standby effect (assigned by [TagOut](State-controllers-(new).md#new_tagout) sctrl).
 
 **Format:**  
 Standby  
@@ -2816,7 +2816,7 @@ trigger1 = !Standby
 
 ## <a name="new_teamleader">TeamLeader</a>
 
-Returns [playerno](Triggers-(new)/#playerno) of the character that is considered a team leader. In modes where only one player is controlled in particular round (*single*, *turns* and *ratio*) it will be either 1 or 2, depending on team side. In *simul* and *tag* modes, team leader is the first party member (again 1 or 2) by default, but who is considered a leader can be also dynamically adjusted via optional [TagIn](State-controllers-(new)/#new_tagin) sctrl *leader* parameter.
+Returns [playerno](Triggers-(new).md#playerno) of the character that is considered a team leader. In modes where only one player is controlled in particular round (*single*, *turns* and *ratio*) it will be either 1 or 2, depending on team side. In *simul* and *tag* modes, team leader is the first party member (again 1 or 2) by default, but who is considered a leader can be also dynamically adjusted via optional [TagIn](State-controllers-(new).md#new_tagin) sctrl *leader* parameter.
 
 Manually swapping leader changes lifebar elements assignment - leader always uses P1 (or P2, depending on team side) lifebar elements, remaining players positions are moved accordingly, in ascending players order.
 

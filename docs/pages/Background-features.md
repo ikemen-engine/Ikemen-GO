@@ -257,7 +257,7 @@ dest = 2,5
 >sctrlid = *ID* (int)  
 >Specifies an ID number to refer to this background controller block by.
 
-Used so a character’s [`ModifyBGCtrl`](State-controllers-(new)#modifybgctrl) can target specific stage background controllers. Different controllers may share the same ID if necessary.
+Used so a character’s [`ModifyBGCtrl`](State-controllers-(new).md#modifybgctrl) can target specific stage background controllers. Different controllers may share the same ID if necessary.
 
 ### <a name="new_bgctrl_shaderset">ShaderSet</a> (nightly build only)
 

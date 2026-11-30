@@ -202,7 +202,7 @@ Define the y shift value of the camera when 3D model is rendered
 
 This parameter can be used to unconditionally slow down the speed at which the camera scrolls vertically. The rate of change of the camera's y position is simply multiplied by the set _`speed_factor`_ at each frame. The default value is 1, which is the fastest speed, matching MUGEN 1.1.
 
-This can be applied e.g. to slow down vertical scrolling when the camera is in the _<q>Y Tension</q>_ mode (when `TensionLow` and `TensionHigh` are set), as the value of `VerticalFollow` is not applied in this case, especially if a zoom slowdown was also applied using parameters such as [`TensionVel`](https://github.com/ikemen-engine/Ikemen-GO/wiki/Stage-features#new_camera_tensionvel) or [`ZoomOutSpeed`](https://github.com/ikemen-engine/Ikemen-GO/wiki/Stage-features#new_camera_zoomoutspeed).
+This can be applied e.g. to slow down vertical scrolling when the camera is in the _<q>Y Tension</q>_ mode (when `TensionLow` and `TensionHigh` are set), as the value of `VerticalFollow` is not applied in this case, especially if a zoom slowdown was also applied using parameters such as [`TensionVel`](Stage-features.md#new_camera_tensionvel) or [`ZoomOutSpeed`](Stage-features.md#new_camera_zoomoutspeed).
 
 
 ### <a name="new_camera_zoomanchor">ZoomAnchor</a>
@@ -230,7 +230,7 @@ This parameter can be used to unconditionally slow down the speed at which the c
 
 This parameter can be used to unconditionally slow down the speed at which the camera zooms out. The rate of change of zoom is simply multiplied by the set _`speed_factor`_ at each frame. The default value is 1, which is the fastest zoom speed, matching MUGEN 1.1.
 
-As opposed to [`TensionVel`](https://github.com/ikemen-engine/Ikemen-GO/wiki/Stage-features#new_camera_tensionvel), this will forcibly keep the zoom out slow, so setting it too low can cause fast moving characters to be blocked by the screen edge before the camera fully zooms out.
+As opposed to [`TensionVel`](Stage-features.md#new_camera_tensionvel), this will forcibly keep the zoom out slow, so setting it too low can cause fast moving characters to be blocked by the screen edge before the camera fully zooms out.
 
 ### <a name="new_ztension">Ztension</a> (nightly build only)
 
@@ -264,7 +264,7 @@ move further in the positive Z direction.
 
 ## <a name="new_constants">[Constants]</a>
 
-Stages in Ikemen GO can have float type constant variables set under stage's DEF *[Constants]* section. In-game these constant variables are detectable by all characters via [StageConst](Triggers/#new_stageconst) trigger. Constant variable names should not have spaces and brackets.
+Stages in Ikemen GO can have float type constant variables set under stage's DEF *[Constants]* section. In-game these constant variables are detectable by all characters via [StageConst](Triggers-(new).md#new_stageconst) trigger. Constant variable names should not have spaces and brackets.
 
 **Nightly build only:**  
 In the nightly build, stage constants are auto-typed. They can carry ints, floats or strings.
@@ -285,7 +285,7 @@ The character with the specified path appears as the character on the stage side
 
 This extra character is not taken into account for anything match related (not rendering lifebar, doesn't have to be beaten to finish the round, is not killable, is not part of P1 or P2 team). `TeamSide` trigger returns 0 for this character. AttachedChar initially begins in standby mode ("Tagged Out"). They must be tagged in prior to being able to interfere with characters via RedirectID.
 
-Hint: Use `AssertSpecial` sctrl in order to turn the attached character invisible and/or make it not affecting the camera/pushboxes. [RedirectID](State-controllers/#changed_all_redirectid) may be useful for creating stage interactions.
+Hint: Use `AssertSpecial` sctrl in order to turn the attached character invisible and/or make it not affecting the camera/pushboxes. [RedirectID](State-controllers-(new).md#changed_all_redirectid) may be useful for creating stage interactions.
 
 *Example:*
 
@@ -329,7 +329,7 @@ round3def = stages/kfm_night.def
 
 ### <a name="new_info_roundloop">RoundLoop</a>
 
-If set to 1, main stage, as well as stages loaded via [RoundXDef](Stage-features/#info_roundxdef) parameters, will show up in ascending order (regardless of round numbers assigned in `RoundXDef` parameters), looped over if needed.
+If set to 1, main stage, as well as stages loaded via [RoundXDef](Stage-features.md#new_info_roundxdef) parameters, will show up in ascending order (regardless of round numbers assigned in `RoundXDef` parameters), looped over if needed.
 
 
 ## <a name="model">[Model]</a>
@@ -524,7 +524,7 @@ depthtoscreen = 0.5; For every 2 pixels in Z space, player is offset 1 pixel in 
 
 ## <a name="new_stageshaders">[Shaders]</a> (nightly build only)
 
-Custom shaders can be loaded through the stage and set to a bg with BGCtrl [ShaderSet](https://github.com/ikemen-engine/Ikemen-GO/wiki/Background-features#shaderset-nightly-build-only).  
+Custom shaders can be loaded through the stage and set to a bg with BGCtrl [ShaderSet](Background-features.md#shaderset-nightly-build-only).  
 Define the shader name and specify the file path of the shader to load.
 
 ```ini
@@ -535,7 +535,7 @@ temple_disintegrate = disintegrate.frag
 ```
 
 For Vulkan, an spv file with the same name and the extension .spv added is required.  
-Custom stage bg shaders can be modified using [ModifyStageBGCtrl](https://github.com/ikemen-engine/Ikemen-GO/wiki/State-controllers-(new)#modifybgctrl)  
+Custom stage bg shaders can be modified using [ModifyStageBGCtrl](State-controllers-(new).md#modifybgctrl)  
 
 ## <a name="new_stageinfo">[StageInfo]</a>
 

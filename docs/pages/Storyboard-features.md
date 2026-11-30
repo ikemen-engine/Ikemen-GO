@@ -34,7 +34,7 @@
 
 ## <a name="scene_palfx">layerX.palfx</a>
 
-Similarly to [PalFX state controller](http://www.elecbyte.com/mugendocs/sctrls.html#palfx) storyboard `anim` and `spr` elements can have temporary or permanent effects applied to their palettes via `palfx` element types. Refer to [this section](Lifebar-features/#existing_all_palfx) for a list of PalFX suffixes and description what each optional parameter does.
+Similarly to [PalFX state controller](https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx) storyboard `anim` and `spr` elements can have temporary or permanent effects applied to their palettes via `palfx` element types. Refer to [this section](Lifebar-features.md#existing_all_palfx) for a list of PalFX suffixes and description what each optional parameter does.
 
 ## <a name="scene_textspacing">layerX.textspacing</a>
 

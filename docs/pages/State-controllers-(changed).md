@@ -1887,7 +1887,7 @@ Using the parameter is a no-op, but removing it is encouraged for ZSS code.
 
 Change to the state of the character with the specified Player ID. If successful, it would take the character with the specified PlayerID to the selected state.  
 
-See also [ChangeState](State-controllers-(changed)/#changed_changestate).
+See also [ChangeState](State-controllers-(changed).md#changed_changestate).
 
 
 ## <a name="changed_sprpriority">SprPriority Parameters</a>

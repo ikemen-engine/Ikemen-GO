@@ -182,7 +182,7 @@ The character's Constants file (referenced to as `cns` in the character's DEF fi
 
 ## <a name="cns_constants">[Constants]</a>
 
-Defining a `[Constants]` group in the character's `cns` file allows you to set an unlimited amount of your own custom float type constants. These can be returned by the [Const](Triggers/#changed_const) trigger like any other constant.  
+Defining a `[Constants]` group in the character's `cns` file allows you to set an unlimited amount of your own custom float type constants. These can be returned by the [Const](Triggers-(changed).md#changed_const) trigger like any other constant.  
 A character's constants will overwrite the default constants assigned via the `data/common.const` file.  
 Constant names should not contain spaces or brackets.  
   
@@ -206,11 +206,11 @@ The [Data] constants group accepts the following new constants.
 
 ### <a name="cns_data_dizzypoints">dizzypoints</a>
 
-Amount of [Dizzy](Miscellaneous-Info/#dizzy) Points to start with (defaults to same as `life`)
+Amount of [Dizzy](Miscellaneous-info.md#dizzy) Points to start with (defaults to same as `life`)
 
 ### <a name="cns_data_guardpoints">guardpoints</a>
 
-Amount of [Guard](Miscellaneous-Info/#guardbreak) Points to start with (defaults to same as `life`)
+Amount of [Guard](Miscellaneous-info.md#guardbreak) Points to start with (defaults to same as `life`)
 
 ### <a name="cns_data_guardsoundchannel">guardsound.channel</a>
 
@@ -342,7 +342,7 @@ All parameters in the [Files] section of the character definition file are now o
 
 ### <a name="def_files_font">Font</a>
 
-Up to 10 fonts can be specified in the same way as in motif definition files (*fight.def* and *system.def*). These fonts can be used with the [Text](State-controllers/#new_textrender) controller. Fonts are searched in the following order: the character's DEF file directory, the motif directory, the mugen program directory, *data/*, and *font/*. Currently, font loading for [AttachedChar](Stage-features#info_attachedchar) is not supported.
+Up to 10 fonts can be specified in the same way as in motif definition files (*fight.def* and *system.def*). These fonts can be used with the [Text](State-controllers-(new).md#new_textrender) controller. Fonts are searched in the following order: the character's DEF file directory, the motif directory, the mugen program directory, *data/*, and *font/*. Currently, font loading for [AttachedChar](Stage-features.md#new_info_attachedchar) is not supported.
 
 ```ini
 font0 = font/jg.fnt
@@ -352,7 +352,7 @@ font2.height = 36
 ```
 ### <a name="def_files_fx">FX</a>
 
-Can load [CommonFX](Miscellaneous-info#common-files-air-cmd-const-fx-states) files directly from a character's .def file. This is useful for character-specific FightFX that you don't want to load globally.
+Can load [CommonFX](Miscellaneous-info.md#common) files directly from a character's .def file. This is useful for character-specific FightFX that you don't want to load globally.
 In character's .def file, under the [Files] section, add the fx key. You can specify one or more .def files, separated by commas.
 
 ```ini
@@ -379,7 +379,7 @@ movelist1 = evil.dat
 movelist2 = poweredup.dat
 ```
 
-The active movelist can be changed during a match with [ChangeMovelist](State-controllers-(new)/#new_changemovelist). The selected movelist index persists between rounds and resets when the character is loaded or reused for a new match.
+The active movelist can be changed during a match with [ChangeMovelist](State-controllers-(new).md#new_changemovelist). The selected movelist index persists between rounds and resets when the character is loaded or reused for a new match.
 
 ## <a name="def_info">[Info]</a>
 
@@ -411,7 +411,7 @@ portraitscale = 4
 
 ### <a name="def_info_Fightfx.Prefix">Fightfx.Prefix</a>
 Can override the default fightfx (the one typically used with the F prefix in SCTRLs like Explod or PlaySnd) for a specific character.
-In character's .def file, under the [Info] section, add the fightfx.prefix key. The value should be the prefix of a [CommonFX](Miscellaneous-info#common-files-air-cmd-const-fx-states) that has been loaded either globally (in config.ini) or through the character's own fx definition.
+In character's .def file, under the [Info] section, add the fightfx.prefix key. The value should be the prefix of a [CommonFX](Miscellaneous-info.md#common) that has been loaded either globally (in config.ini) or through the character's own fx definition.
 
 ```ini
 [Info]
@@ -450,7 +450,7 @@ Japan = 1
 Ansatsuken = 1
 ```
 
-This map can be recognized by a [Map](Triggers-(new)/#new_map) trigger and its value can be modified or set by [MapSet](State-controllers-(new)/#new_mapset) and [MapAdd](State-controllers-(new)/#new_mapadd) state controllers. Note that spaces cannot be used in map names.
+This map can be recognized by a [Map](Triggers-(new).md#new_map) trigger and its value can be modified or set by [MapSet](State-controllers-(new).md#new_mapset) and [MapAdd](State-controllers-(new).md#new_mapadd) state controllers. Note that spaces cannot be used in map names.
 
 
 ## <a name="def_music">[Music]</a> (nightly build only)
@@ -480,12 +480,12 @@ kfm_zss_disintegrate = disintegrate.frag
 Currently, the loaded custom shaders are available for use by the entire character, so need to choose a name that won't conflict with another character's.  
 For Vulkan, an spv file with the same name and the extension .spv added is required.  
   
-Custom shaders can be set or modified using [ShaderSet](State-controllers-(new)/#new_shaderset), Explod, and Projectile state controllers.  
-Custom shaders on a character can be recognized by [Shader](Triggers-(new)/#new_shader) triggers.
+Custom shaders can be set or modified using [ShaderSet](State-controllers-(new).md#new_shaderset), Explod, and Projectile state controllers.  
+Custom shaders on a character can be recognized by [Shader](Triggers-(new).md#new_shader) triggers.
 
 ## <a name="cns_remappreset">[RemapPreset X]</a>
 
-Ikemen GO allows you to remap your character's sprites using the [RemapSprite](State-controllers/#new_remapsprite) state controller. You can use the *[RemapPreset X]* sections, declared in your character's CNS (referenced as `cns` in the character's DEF file), alongside other constant groups, to prepare multiple sprite remaps in advance and use them all at once. There can be multiple *[RemapPreset X]* sections in the cns file; `X` is the name of the preset.
+Ikemen GO allows you to remap your character's sprites using the [RemapSprite](State-controllers-(new).md#new_remapsprite) state controller. You can use the *[RemapPreset X]* sections, declared in your character's CNS (referenced as `cns` in the character's DEF file), alongside other constant groups, to prepare multiple sprite remaps in advance and use them all at once. There can be multiple *[RemapPreset X]* sections in the cns file; `X` is the name of the preset.
 
 ```ini
 [RemapPreset Claw]
@@ -508,7 +508,7 @@ The character's States files (referenced to as `st` in the character's DEF file)
 
 In MUGEN, declaring a negative StateDef in one file prevents doing so in other files. For characters with `ikemenversion`, this limitation is lifted, allowing one to define the same negative state in multiple files. State controllers defined in the current `StateDef` will be appended to the previously defined `StateDef`.  
 
-Note: ZSS files and files defined under [CommonStates](Miscellaneous-Info/#CommonStates) don't require an IkemenVersion declared to work like this.  
+Note: ZSS files and files defined under [CommonStates](Miscellaneous-info.md#common_states) don't require an IkemenVersion declared to work like this.  
 
 
 ## <a name="st_statedef_constant">Statedef Constant</a>

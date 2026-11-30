@@ -60,11 +60,11 @@ if command = ifElse(random < 500, "a", "b") || command = map(some_command) {...}
 
 ## <a name="changed_const">Const</a>
 
-The `Const` trigger can now also read Ikemen GO's [new constants](../Character-features/#cns_constants).
+The `Const` trigger can now also read Ikemen GO's [new constants](Character-features.md#cns_constants).
 
 ### <a name="changed_const_constants">Const(constants)</a>
 
-Returns the value of one of the player's custom constants from the [[Constants]](Character-features/#cns_constants) section.
+Returns the value of one of the player's custom constants from the [[Constants]](Character-features.md#cns_constants) section.
 
 ```ini
 [Constants]
@@ -76,7 +76,7 @@ triggerall = NumHelper(Const(FireballState)) = 0
 
 ### <a name="changed_const_datadizzypoints">data.dizzypoints</a>
 
-Returns the value of the player's [Data] [dizzypoints](Character-features/#cns_data_dizzypoints) constant.
+Returns the value of the player's [Data] [dizzypoints](Character-features.md#cns_data_dizzypoints) constant.
 
 ### <a name="changed_const_datafalldefenceup">data.fall.defence_up</a>
 
@@ -84,65 +84,65 @@ Returns the value of the player's [Data] fall.defence_up constant.
 
 ### <a name="changed_const_dataguardpoints">data.guardpoints</a>
 
-Returns the value of the player's [Data] [guardpoints](Character-features/#cns_data_guardpoints) constant.
+Returns the value of the player's [Data] [guardpoints](Character-features.md#cns_data_guardpoints) constant.
 
 ### <a name="changed_const_dataguardsoundchannel">data.guardsound.channel</a>
 
-Returns the value of the player's [Data] [guardsound.channel](Character-features/#cns_data_guardsoundchannel) constant.
+Returns the value of the player's [Data] [guardsound.channel](Character-features.md#cns_data_guardsoundchannel) constant.
 
 ### <a name="changed_const_datahitsoundchannel">data.hitsound.channel</a>
 
-Returns the value of the player's [Data] [hitsound.channel](Character-features/#cns_data_hitsoundchannel) constant.
+Returns the value of the player's [Data] [hitsound.channel](Character-features.md#cns_data_hitsoundchannel) constant.
 
 ### <a name="changed_const_size_height_crouch">size.height.crouch</a>
 
-Returns the value of the player's [Size] [height.crouch](Character-features/#cns_size_height_crouch) constant.
+Returns the value of the player's [Size] [height.crouch](Character-features.md#cns_size_height_crouch) constant.
 
 ### <a name="changed_const_size_height_air_top">size.height.air.top</a>
 
-Returns the first value of the player's [Size] [height.air](Character-features/#cns_size_height_air) constant.
+Returns the first value of the player's [Size] [height.air](Character-features.md#cns_size_height_air) constant.
 
 ### <a name="changed_const_size_height_air_bottom">size.height.air.bottom</a>
 
-Returns the second value of the player's [Size] [height.air](Character-features/#cns_size_height_air) constant.
+Returns the second value of the player's [Size] [height.air](Character-features.md#cns_size_height_air) constant.
 
 ### <a name="changed_const_size_height_down">size.height.down</a>
 
-Returns the value of the player's [Size] [height.down](Character-features/#cns_size_height_down) constant.
+Returns the value of the player's [Size] [height.down](Character-features.md#cns_size_height_down) constant.
 
 ### <a name="changed_const_velocityairgethitkoadd">velocity.air.gethit.ko.add</a>
 
-Returns the value of the player's [Velocity] [air.gethit.ko.add](Character-features/#cns_velocity_airgethitkoadd) constant.
+Returns the value of the player's [Velocity] [air.gethit.ko.add](Character-features.md#cns_velocity_airgethitkoadd) constant.
 * `velocity.air.gethit.ko.add.x`
 * `velocity.air.gethit.ko.add.y`
 * `velocity.air.gethit.ko.add.z`
 
 ### <a name="changed_const_velocityairgethitkoymin">velocity.air.gethit.ko.ymin</a>
 
-Returns the value of the player's [Velocity] [air.gethit.ko.ymin](Character-features/#cns_velocity_airgethitkoymin) constant.
+Returns the value of the player's [Velocity] [air.gethit.ko.ymin](Character-features.md#cns_velocity_airgethitkoymin) constant.
 
 ### <a name="changed_const_velocitygroundgethitkoxmul">velocity.ground.gethit.ko.xmul</a>
 
-Returns the value of the player's [Velocity] [ground.gethit.ko.xmul](Character-features/#cns_velocity_groundgethitkoxmul) constant.
+Returns the value of the player's [Velocity] [ground.gethit.ko.xmul](Character-features.md#cns_velocity_groundgethitkoxmul) constant.
 
 ### <a name="changed_const_velocitygroundgethitkoadd">velocity.ground.gethit.ko.add</a>
 
-Returns the value of the player's [Velocity] [ground.gethit.ko.add](Character-features/#cns_velocity_groundgethitkoadd) constant.
+Returns the value of the player's [Velocity] [ground.gethit.ko.add](Character-features.md#cns_velocity_groundgethitkoadd) constant.
 * `velocity.ground.gethit.ko.add.x`
 * `velocity.ground.gethit.ko.add.y`
 * `velocity.ground.gethit.ko.add.z`
 
 ### <a name="changed_const_velocitygroundgethitkoymin">velocity.ground.gethit.ko.ymin</a>
 
-Returns the value of the player's [Velocity] [ground.gethit.ko.ymin](Character-features/#cns_velocity_groundgethitkoymin) constant.
+Returns the value of the player's [Velocity] [ground.gethit.ko.ymin](Character-features.md#cns_velocity_groundgethitkoymin) constant.
 
 ## <a name="changed_gameheight">GameHeight</a>
 
-If mugenVersion is specified as 1.0 in character's [[Info]](Character-features/#def_info) section, GameHeight returns the same value as ScreenHeight.
+If mugenVersion is specified as 1.0 in character's [[Info]](Character-features.md#def_info) section, GameHeight returns the same value as ScreenHeight.
 
 ## <a name="changed_gamewidth">GameWidth</a>
 
-If mugenVersion is specified as 1.0 in character's [[Info]](Character-features/#def_info) section, GameWidth returns the same value as ScreenWidth.
+If mugenVersion is specified as 1.0 in character's [[Info]](Character-features.md#def_info) section, GameWidth returns the same value as ScreenWidth.
 
 ## <a name="changed_gethitvar">GetHitVar</a>
 
@@ -274,7 +274,7 @@ Note: Up until Ikemen GO version 0.99, this trigger used `ID` syntax instead of 
 
 ### <a name="changed_gethitvar_playerno">playerno</a>
 
-Returns the [PlayerNo](Triggers-(new)/#new_playerno) of the last character that hit the player. (int)
+Returns the [PlayerNo](Triggers-(new).md#new_playerno) of the last character that hit the player. (int)
 
 ### <a name="changed_gethitvar_power">power</a>
 
@@ -461,7 +461,7 @@ displayToClipboard{text: "The state type is %s"; params: StateType}
 
 ### <a name="changed_stagevar_params">Parameters</a>
 
-StageVar now accepts all stage parameters that [ModifyStageVar](State-controllers-(new)/#new_modifystagevar) state controller can change. In addition it accepts the following parameters:
+StageVar now accepts all stage parameters that [ModifyStageVar](State-controllers-(new).md#new_modifystagevar) state controller can change. In addition it accepts the following parameters:
 
 info.ikemenversion.major = *major version component* (int)  
 info.ikemenversion.minor = *minor version component* (int)  

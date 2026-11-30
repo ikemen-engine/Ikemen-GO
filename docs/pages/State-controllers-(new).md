@@ -443,7 +443,7 @@ Tokens prefixed with *pX* (where X is 1 or 2) refers to screenpack `[Dialogue In
 
 Following redirection are supported:
 - `self`: redirects to player that called the sctrl
-- `playerno(X)`: redirects to [playerno](Triggers-(new)/#new_playerno) X
+- `playerno(X)`: redirects to [playerno](Triggers-(new).md#new_playerno) X
 - `enemy(X)`: redirects to enemy X of the player that called the sctrl (defaults to 0, the first enemy, if bracket is ommiteed)
 - `partner(X)`: redirects to partner X of the player that called the sctrl (defaults to 0, the first partner, if bracket is ommiteed)
 - `enemyname(name)`: redirects to the enemy with matching name (the internal `name` parameter specified in .DEF file)
@@ -457,7 +457,7 @@ Following redirection are supported:
 - `<sound=redirection,group_no,sound_no,volumescale>`: plays back a sound. *volumescale* argument is optional (defaults to 100).
 - `<anim=redirection,anim_no>`: changes the action number of the player's animation
 - `<state=redirection,state_no>`: changes the state number of the player
-- `<map=redirection,map_name,value,map_type>`: modifies player's map. *map_type* controls what kind of operation on map should be performed (`set`: equivalent of [MapSet](State-controllers/#new_mapset), `add`: equivalent of [MapAdd](State-controllers/#new_mapadd)),
+- `<map=redirection,map_name,value,map_type>`: modifies player's map. *map_type* controls what kind of operation on map should be performed (`set`: equivalent of [MapSet](State-controllers-(new).md#new_mapset), `add`: equivalent of [MapAdd](State-controllers-(new).md#new_mapadd)),
 - `<displayname=redirection>`: part of the dialogue text replaced automatically with redirected player displayname (as specified in displayname parameter within the .DEF file)
 - `<wait=ticks>`: amount of ticks delay before sctrl resume further text parameter parsing
 
@@ -622,7 +622,7 @@ value = 0, -30
 
 ## <a name="new_lifebaraction">LifebarAction</a>
 
-Displays text/sprites/anims synchronized with each other, using [lifebar data](Lifebar-features/#new_action). The intended use case is implementation of messages, often found in commercial fighting games.
+Displays text/sprites/anims synchronized with each other, using [lifebar data](Lifebar-features.md#new_action). The intended use case is implementation of messages, often found in commercial fighting games.
 
 **Required parameters:**  
 
@@ -663,7 +663,7 @@ Displays text/sprites/anims synchronized with each other, using [lifebar data](L
  font.color = *r, g, b, a* (int, int, int, int)  
  Color adjustment values for the font. Defaults to values assigned by lifebar DEF file. Alpha is optional.  
 
- palfx.key = LifebarAction can accept all the same key values from [PalFX state controller](http://www.elecbyte.com/mugendocs/sctrls.html#palfx) for message text rendering.  
+ palfx.key = LifebarAction can accept all the same key values from [PalFX state controller](https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx) for message text rendering.  
 
  refreshtype = *type* (int)  
  Determines how to handle duplicate messages:  
@@ -848,12 +848,12 @@ reload = 1, 1
 
 ## <a name="new_modifybgctrl">ModifyBGCtrl</a>
 
-Modifies the parameters of an existing stage [background controller](http://www.elecbyte.com/mugendocs/bgs.html#background-controllers).
+Modifies the parameters of an existing stage [background controller](Background-features.md#changed_bgctrl).
 
 **Required parameters:**  
 
 **id = *sctrlid* (int)**  
-Specifies which controllers should be modified (all BGCtrl marked with [sctrlid](Stage-features/#bgctrl_sctrlid) will be affected)  
+Specifies which controllers should be modified (all BGCtrl marked with [sctrlid](Background-features.md#new_bgctrl_sctrlid) will be affected)  
 
 **Optional parameters:**  
 
@@ -882,7 +882,7 @@ shader.texX.anim = anim_no (int) (nightly build only)
 anim no that should modify background controller *shader.texN.anim* parameter (used by following BGCtrl type: *ShaderSet*)  
 
 **Notes:**  
-This state controller affects background controllers marked with [sctrlid](Stage-features/#bgctrl_sctrlid), which is normally not known by individual characters. For this reason the best way to use this sctrl is through [AttachedChar](Stage-features#info_attachedchar) associated with particular stage.
+This state controller affects background controllers marked with [sctrlid](Background-features.md#new_bgctrl_sctrlid), which is normally not known by individual characters. For this reason the best way to use this sctrl is through [AttachedChar](Stage-features.md#new_info_attachedchar) associated with particular stage.
 
 **Example:**
 ```ini
@@ -895,12 +895,12 @@ value = 0
 
 ## <a name="new_modifybgctrl3d">ModifyBGCtrl3D</a>
 
-Modifies the parameters of an existing [3D stage background controller](../Stage-features-(3d)/).
+Modifies the parameters of an existing [3D stage background controller](3D-Model-features.md).
 
 **Required parameters:**  
 
 **id = *sctrlid* (int)**  
-Specifies which controllers should be modified (all BGCtrl marked with [sctrlid](Stage-features/#bgctrl_sctrlid) will be affected)  
+Specifies which controllers should be modified (all BGCtrl marked with [sctrlid](Background-features.md#new_bgctrl_sctrlid) will be affected)  
 
 **Optional parameters:**  
 
@@ -911,7 +911,7 @@ time values that should modify background controller time parameter.
 values that should modify background controller value parameter (used by following BGCtrl types: *Visible*, *Enabled*, *Anim*).  
 
 **Notes:**  
-This state controller affects background controllers marked with [sctrlid](Stage-features/#bgctrl_sctrlid), which is normally not known by individual characters. For this reason the best way to use this sctrl is through [AttachedChar](Stage-features#info_attachedchar) associated with particular stage.
+This state controller affects background controllers marked with [sctrlid](Background-features.md#new_bgctrl_sctrlid), which is normally not known by individual characters. For this reason the best way to use this sctrl is through [AttachedChar](Stage-features.md#new_info_attachedchar) associated with particular stage.
 
 **Example:**
 ```ini
@@ -1802,7 +1802,7 @@ redLifeSet{value: 100}
 
 ## <a name="new_remapsprite">RemapSprite</a>
 
-Remaps one sprite with another (or does this for multiple sprites at once, based on character's CNS [RemapPreset](Character-features/#cns_remappreset) data)
+Remaps one sprite with another (or does this for multiple sprites at once, based on character's CNS [RemapPreset](Character-features.md#cns_remappreset) data)
 
 **Required parameters:**  
 
@@ -2258,7 +2258,7 @@ Specifies the number of game ticks to keep the storyboard bound. After the bindt
 * Starting a storyboard with an ID that is already in use does not replace the existing instance.
 * Placement applies to 2D backgrounds, videos, animation layers, and text. The current transform does not place 3D model backgrounds in stage space.
 * Video playback is not rewound by loading a saved state. Do not rely on video frames remaining synchronized with a rollback-restored scene timer.
-* The following [storyboard settings](https://github.com/ikemen-engine/Ikemen-GO/wiki/Storyboard-features#scenedef) preserve the match music and disable keyboard skipping and cancellation:
+* The following [storyboard settings](Storyboard-features.md#scenedef) preserve the match music and disable keyboard skipping and cancellation:
 ```ini
 [SceneDef]
 stopmusic = 0
@@ -2323,12 +2323,12 @@ none
 
 **Optional parameters:**  
 
-*All [TagOut](State-controllers/#new_tagout) parameters work with some extra ones specified bellow*  
+*All [TagOut](State-controllers-(new).md#new_tagout) parameters work with some extra ones specified bellow*  
 **ctrl = "*ctrl_flag*" (int)**  
 Sets the P1 control flag.  
 
 **leader = *leader_playerno* (int)**  
-Sets the player who is considered a [team leader](Triggers/#new_teamleader) to the specified [playerno](Triggers/#new_playerno).  
+Sets the player who is considered a [team leader](Triggers-(new).md#new_teamleader) to the specified [playerno](Triggers-(new).md#new_playerno).  
 
 **partnerctrl = *partnerctrl_flag* (int)**  
 Sets the *partner_no* control flag.  
@@ -2388,7 +2388,7 @@ memberNo = 3
 ## <a name="new_targetadd">TargetAdd</a>
 
 Adds the player with the specified ID to the original player's target list.  
-Do not confuse this player ID with a target ID. Target ID can be assigned with `chainID` parameter of [GetHitVarSet](State-controllers-(new)/#new_gethitvarset).  
+Do not confuse this player ID with a target ID. Target ID can be assigned with `chainID` parameter of [GetHitVarSet](State-controllers-(new).md#new_grthitvarset).  
 
 **Required parameters:**  
 
@@ -2544,7 +2544,7 @@ Text to be rendered. Defaults to "%v" (rendering first *params* argument of any 
 Unlimited amount of numeric arguments can be specified in the format string. These should be listed under the params item, in order. The type of each parameter must match its format specifier.
 
 **font = *[F]font_no* (int)**  
-*font_no* specifies the number of the font to use for text rendering. The 'F' prefix is optional: if included, then the text is rendred using lifebar (fight.def) fonts. Otherwise font [declared](Character-features#def_files_font) in character's DEF file is used. If specified font doesn't exist than the debug font is used. Defaults to debug font.  
+*font_no* specifies the number of the font to use for text rendering. The 'F' prefix is optional: if included, then the text is rendred using lifebar (fight.def) fonts. Otherwise font [declared](Character-features.md#def_files_font) in character's DEF file is used. If specified font doesn't exist than the debug font is used. Defaults to debug font.  
 
 **bank = *bank_no* (int)**  
 Color bank of the font to use. Refer to the font for what color banks it has. Defaults to 0.  
@@ -2589,7 +2589,7 @@ Specifies the amount of horizontal shearing to apply to the text. Defaults to 0.
 Specifies the maximum velocity beyond which additional velocity will no longer be applied. Defaults to 0 (unlimited).  
 
 **palfx.key**  
-The text sctrl can accept all the same key values from [PalFX state controller](http://www.elecbyte.com/mugendocs/sctrls.html#palfx)  
+The text sctrl can accept all the same key values from [PalFX state controller](https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx)  
 
 **hidewithbars = *bvalue* (bool)**  
 Enabling this parameter hides the text automatically when the fight screen is hidden.  

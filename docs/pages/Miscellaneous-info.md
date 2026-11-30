@@ -61,8 +61,8 @@ Quick VS Options:
 * `-p<n>.power <power>`: Sets player n's power to *\<power\>*
 * `-p<n>.life <life>`: Sets player n's life to *\<life\>*
 * `-p<n>.lifeMax <lifeMax>`: Sets player n's max life to *\<lifeMax\>*
-* `-p<n>.dizzyPoints <dizzyPoints>`: Sets player n's [dizzy points](Miscellaneous-Info/#dizzy) to *\<dizzyPoints\>*
-* `-p<n>.guardPoints <guardPoints>`: Sets player n's [guard points](Miscellaneous-Info/#guardbreak) to *\<guardPoints\>*
+* `-p<n>.dizzyPoints <dizzyPoints>`: Sets player n's [dizzy points](Miscellaneous-info.md#dizzy) to *\<dizzyPoints\>*
+* `-p<n>.guardPoints <guardPoints>`: Sets player n's [guard points](Miscellaneous-info.md#guardbreak) to *\<guardPoints\>*
 * `-p<n>.input <pn>`: Sets player n's controls to use *\<pn\>*'s input settings
 * `-tmode1 <tmode>`: Sets p1 team mode to *\<tmode\>*
 * `-tmode2 <tmode>`: Sets p2 team mode to *\<tmode\>*
@@ -163,17 +163,17 @@ Ikemen GO offers common solution for Dizzy mechanics, often found in commercial 
 
 When this feature is enabled in options, the character loses Dizzy Points by receiving damage. Once there are no Dizzy Points left, the character goes into Dizzy state (short stun period in which they are vulnerable).
 
-Dizzy functionality can be adjusted via `data/dizzy.zss` file. Individual states listed there can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.Dizzy` to 0 in character's CNS file under [[Constants]](Character-features/#cns_constants) section.
+Dizzy functionality can be adjusted via `data/dizzy.zss` file. Individual states listed there can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.Dizzy` to 0 in character's CNS file under [[Constants]](Character-features.md#cns_constants) section.
 
-Exact Dizzy Points damage value can be assigned directly in HitDef, via optional [dizzypoints](State-controllers/#changed_hitdef_dizzypoints) parameter. If omitted, it defaults to *hit_damage* (from HitDef `damage` parameter) multiplied by the value of `Default.LifeToDizzyPointsMul` / `Super.LifeToDizzyPointsMul` specified in `data/common.const`.
+Exact Dizzy Points damage value can be assigned directly in HitDef, via optional [dizzypoints](State-controllers-(changed).md#changed_hitdef_dizzypoints) parameter. If omitted, it defaults to *hit_damage* (from HitDef `damage` parameter) multiplied by the value of `Default.LifeToDizzyPointsMul` / `Super.LifeToDizzyPointsMul` specified in `data/common.const`.
 
 Dizzy Points will start to recover, if character menages to avoid pressure (blocking and receiving damage) for a while.
 
-Amount of Dizzy Points to start with can be set via [dizzypoints](Character-features#cns_data_dizzypoints) parameter under character's cns [Data] section. If omitted, it defaults to *Life* parameter.
+Amount of Dizzy Points to start with can be set via [dizzypoints](Character-features.md#cns_data_dizzypoints) parameter under character's cns [Data] section. If omitted, it defaults to *Life* parameter.
 
-Dizzy Points can be optionally visualized by meter, via lifebar [[StunBar]](Lifebar-features#new_stunbar) section. Being strucked increases the meter (full stun meter means that the character has no Dizzy Points left and is forced to Dizzy state)
+Dizzy Points can be optionally visualized by meter, via lifebar [[StunBar]](Lifebar-features.md#new_stunbar) section. Being strucked increases the meter (full stun meter means that the character has no Dizzy Points left and is forced to Dizzy state)
 
-State numbers reserved by Ikemen GO Dizzy implementation, as defined in [common.const](Miscellaneous-Info/#CommonConst):
+State numbers reserved by Ikemen GO Dizzy implementation, as defined in [common.const](Miscellaneous-info.md#common_const):
 ```ini
 ; dizzy.zss states
 StateDizzy = 6565300
@@ -210,7 +210,7 @@ By default Ikemen GO supports following game modes:
 * **Replay** (`replay`) Watch a saved match replay.
 * **Options** (`options`) Adjust game settings.
 
-Which modes are selectable in-game and how they are organized is [adjustable](Screenpack-features/#menus) via screenpack.
+Which modes are selectable in-game and how they are organized is [adjustable](Screenpack-features.md#menus) via screenpack.
 
 
 
@@ -228,7 +228,7 @@ If the character is a "helper", i.e. spawned by the `Helper` state controller, i
 
 Ikemen GO works similarly, but allows for more flexibility. Each negative state can have multiple `Statedef` declarations across multiple files, appending each on top of existing ones. This allows, for example, using the `common1.cns` file for global code that affects all characters that reference it.  
   
-Ikemen GO also allows helpers to access states -2 and -3 through the [keyctrl](State-controllers/#changed_helper_keyctrl) parameter.
+Ikemen GO also allows helpers to access states -2 and -3 through the [keyctrl](State-controllers-(changed).md#changed_helper_keyctrl) parameter.
 
 Most notably, Ikemen GO also offers 2 new global states:
 * StateDef -4: This state functions like State -2, except that is not halted by Pause/SuperPause and can be used by helpers without any limitations (even if keyctrl is set to 0).  
@@ -252,17 +252,17 @@ Ikemen GO offers common solution for Guard Break (Guard Crush) mechanics, often 
 
 When this feature is enabled in options, the character loses Guard Points by blocking attacks. Once there are no Guard Points left, the character goes into Guard Break state (short stun period in which they are vulnerable).
 
-Guard Break functionality can be adjusted via `data/guardbreak.zss` file. Individual states listed there can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.GuardBreak` to 0 in character's CNS file under [[Constants]](Character-features/#cns_constants) section.
+Guard Break functionality can be adjusted via `data/guardbreak.zss` file. Individual states listed there can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.GuardBreak` to 0 in character's CNS file under [[Constants]](Character-features.md#cns_constants) section.
 
-Exact Guard Points damage value can be assigned directly in HitDef, via optional [guardpoints](State-controllers/#changed_hitdef_guardpoints) parameter. If omitted, it defaults to *hit_damage* (from HitDef `damage` parameter) multiplied by the value of `Default.LifeToGuardPointsMul` / `Super.LifeToGuardPointsMul` specified in `data/common.const`.
+Exact Guard Points damage value can be assigned directly in HitDef, via optional [guardpoints](State-controllers-(changed).md#changed_hitdef_guardpoints) parameter. If omitted, it defaults to *hit_damage* (from HitDef `damage` parameter) multiplied by the value of `Default.LifeToGuardPointsMul` / `Super.LifeToGuardPointsMul` specified in `data/common.const`.
 
 Guard Points will start to recover, if character menages to avoid pressure (blocking and receiving damage) for a while.
 
-Amount of Guard Points to start with can be set via [guardpoints](Character-features#cns_data_guardpoints) parameter under character's cns [Data] section. If omitted, it defaults to *Life* parameter.
+Amount of Guard Points to start with can be set via [guardpoints](Character-features.md#cns_data_guardpoints) parameter under character's cns [Data] section. If omitted, it defaults to *Life* parameter.
 
-Guard Points can be optionally visualized by meter, via lifebar [[GuardBar]](Lifebar-features#new_guardbar) section. Blocking attacks decreases the meter (empty guard meter means that the character has no Guard Points left and is forced to Guard Break state)
+Guard Points can be optionally visualized by meter, via lifebar [[GuardBar]](Lifebar-features.md#new_guardbar) section. Blocking attacks decreases the meter (empty guard meter means that the character has no Guard Points left and is forced to Guard Break state)
 
-State numbers reserved by Ikemen GO Guard Break implementation, as defined in [common.const](Miscellaneous-Info/#CommonConst):
+State numbers reserved by Ikemen GO Guard Break implementation, as defined in [common.const](Miscellaneous-info.md#common_const):
 ```ini
 ; guardbreak.zss states
 StateGuardBreakHit = 6565400
@@ -471,7 +471,7 @@ In addition, when a `StateDef` is not `movetype = A`, its `juggle` parameter wil
 
 # <a name="movelists">Movelists</a>
 
-Ikemen GO's pause menu allows viewing character's input commands during the game. The command data has to be assigned via th character's DEF file, under the *[Files]* section, using the new [movelist](Character-features/#def_files_movelist) parameter.
+Ikemen GO's pause menu allows viewing character's input commands during the game. The command data has to be assigned via th character's DEF file, under the *[Files]* section, using the new [movelist](Character-features.md#def_files_movelist) parameter.
 
 The implementation is similar to the [command.dat](http://www.progettosnaps.net/command/) format from MAME (the same concept, just with additional align and colors syntax, and more intuitive glyph naming conventions).
 
@@ -661,17 +661,17 @@ You can press skip button (Start by default) at any time to stop changing the or
 
 Screenpack can be set to display visual feedback how many team members still needs to be selected, but the exact order position fighters occupy is revealed only when both sides confirm their order (which results in characters portraits and icons changing to optional *done* variant, with portraits and names positioning adjusted in order of selected team members).
 
-By default Order Select system is enabled in following [game modes](Miscellaneous-Info/#modes): *arcade*, *bossrush*, *freebattle*, *netplayversus*, *survival*, *timeattack*, *versus*. Order Select can be also disabled on per team side basis - if team consist of only a single character, or if it's disabled by appropriate [launchFight](Miscellaneous-Info/#arcs_functions_launchfight) function argument.
+By default Order Select system is enabled in following [game modes](Miscellaneous-info.md#modes): *arcade*, *bossrush*, *freebattle*, *netplayversus*, *survival*, *timeattack*, *versus*. Order Select can be also disabled on per team side basis - if team consist of only a single character, or if it's disabled by appropriate [launchFight](Lua.md#arcs_functions_launchfight) function argument.
 
 # <a name="rankings">Rankings</a>
 
-Game modes that have certain goal to achieve log data of your achievements forming high score tables (rankings). Depending on game mode goal, different data is displayed in ranking tables: total [score](Miscellaneous-Info/#score), time to clear the mode, amount of enemies beaten. By default there are 10 logged results rendered in ranking. Scoring better than the worst logged result allows player to enter his or her name during ranking screen and the result is being logged in the `save/stats.json` file. Playthrough assisted with debug keys is not logged for future use.
+Game modes that have certain goal to achieve log data of your achievements forming high score tables (rankings). Depending on game mode goal, different data is displayed in ranking tables: total [score](Miscellaneous-info.md#score), time to clear the mode, amount of enemies beaten. By default there are 10 logged results rendered in ranking. Scoring better than the worst logged result allows player to enter his or her name during ranking screen and the result is being logged in the `save/stats.json` file. Playthrough assisted with debug keys is not logged for future use.
 
 How rankings look like can be adjusted via `[Hiscore Info]` screenpack section (refer to default system.def distributed with engine for a working example).
 
 Rankings are displayed in following situations:
 - in modes that can be "cleared" when there are no more matches left (either due to losing and not having any credits left, or finishing whole mode), after results screen
-- as part of the [attract mode](Miscellaneous-Info/#attract) loop
+- as part of the [attract mode](Miscellaneous-info.md#attract) loop
 - by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, key can be changed or disabled via `menu.hiscore.key` parameter under screenpack *[Title Info]*)
 
 # <a name="redlife">Red Life mechanics</a>
@@ -682,11 +682,11 @@ When this feature is enabled in options, characters utilize a Red Life bar in ad
 
 Red Life measures how much life a character can recover under the right conditions. Its working principle is that characters start each round with their secondary Red Life bar set to the same value as their maximum Life. Whenever a character takes damage, a percentage of it is subtracted from their Red Life. When the character is resting, their Life recovers slowly until it is the same as their Red Life. Life regeneration implementation can be adjusted via `data/tag.zss` file.
 
-Exact Red Life value can be assigned directly in HitDef, via optional [redlife](State-controllers/#changed_hitdef_redlife) parameter. If omitted, it defaults to hit_damage (from HitDef damage parameter) multiplied by the value of `Default.LifeToRedLifeMul` (for normal and special attacks) or `Super.LifeToRedLifeMul` (for hyper attacks) specified in `data/common.const`. *TargetLifeAdd* by default also affects Red Life and is multiplied by this constant.
+Exact Red Life value can be assigned directly in HitDef, via optional [redlife](State-controllers-(changed).md#changed_hitdef_redlife) parameter. If omitted, it defaults to hit_damage (from HitDef damage parameter) multiplied by the value of `Default.LifeToRedLifeMul` (for normal and special attacks) or `Super.LifeToRedLifeMul` (for hyper attacks) specified in `data/common.const`. *TargetLifeAdd* by default also affects Red Life and is multiplied by this constant.
 
-Dedicated state controllers can be used to manually control red life value: [TargetRedLifeAdd](State-controllers/#new_targetredlifeadd), [RedLifeAdd](State-controllers/#new_redlifeadd), [RedLifeSet](State-controllers/#new_redlifeset).
+Dedicated state controllers can be used to manually control red life value: [TargetRedLifeAdd](State-controllers-(new).md#new_targetredlifeadd), [RedLifeAdd](State-controllers-(new).md#new_redlifeadd), [RedLifeSet](State-controllers-(new).md#new_redlifeset).
 
-Red Life can be optionally visualized under [LifeBar] section, via [pX.red](Lifebar-features/#existing_lifebar_redlife) element. Since life recovery happens (by default) only when character is tagged out, visualizing Red Life only makes sense for [[Tag LifeBar]](Lifebar-features#new_taglifebar) section and its variants.
+Red Life can be optionally visualized under [LifeBar] section, via [pX.red](Lifebar-features.md#existing_lifebar_redlife) element. Since life recovery happens (by default) only when character is tagged out, visualizing Red Life only makes sense for [[Tag LifeBar]](Lifebar-features.md#new_taglifebar) section and its variants.
 
 # <a name="save">Save files</a>
 
@@ -715,7 +715,7 @@ Select the shaders in the options menu (or add them in config.ini) in the order 
 ## <a name="shaders_custom">Custom Sprite Shaders</a>
 
 IKEMEN GO allows users to replace the default sprite rendering shader [src/shaders/sprite.frag.glsl](https://github.com/ikemen-engine/Ikemen-GO/blob/develop/src/shaders/sprite.frag.glsl) with custom fragment shaders. This enables advanced visual effects like spatial distortion, dynamic glows, and normal mapping on a per character or per effect basis.
-[Characters can load their own custom shaders via their .def files.](https://github.com/ikemen-engine/Ikemen-GO/wiki/Character-features#shaders)
+[Characters can load their own custom shaders via their .def files.](Character-features.md#shaders)
 
 In addition to the standard variables provided by the default shader, custom shaders have access to several unique variables:
 
@@ -929,9 +929,9 @@ void main() {
 
 # <a name="tag">Tag Team mode</a>
 
-New team mode option meant to be used with CNS/ZSS code that implements Tag system. The engine is distributed with `data/tag.zss` file, containing global tag code that works for all characters without patching. Individual states from this file can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.Tag` to 0 in character's CNS file under [[Constants]](Character-features/#cns_constants) section.
+New team mode option meant to be used with CNS/ZSS code that implements Tag system. The engine is distributed with `data/tag.zss` file, containing global tag code that works for all characters without patching. Individual states from this file can be overridden by adding them to character's own code, and the negative states can be disabled on a per-character basis, by setting `Default.Enable.Tag` to 0 in character's CNS file under [[Constants]](Character-features.md#cns_constants) section.
 
-[TeamMode](Triggers/#changed_teammode) trigger recognizes this team mode as `Tag`. Unlike Simul mode, AI of the characters controlled by the player side is disabled.
+[TeamMode](Triggers-(changed).md#changed_teammode) trigger recognizes this team mode as `Tag`. Unlike Simul mode, AI of the characters controlled by the player side is disabled.
 
 To enable Tag Mode option add following line to screenpack DEF file, under [Select Info]:
 ```ini
@@ -940,9 +940,9 @@ teammenu.itemname.tag = Tag ;or other name that you want to display in team sele
 
 Ikemen GO is distributed with barebones implementation of tag system that by default allows players to switch only when point character is having control, staying on the ground, and is not being hit. This code can be used as a base code for custom tag implementations.
 
-If you're using some other tag system, default zss file assignment in [CommonStates](Miscellaneous-Info/#CommonStates) should be removed from config.json (or replaced with another CNS/ZSS file that handles this task, if the external tag system is meant to be installed this way - refer to readme file distributed with tag system of your choice)
+If you're using some other tag system, default zss file assignment in [CommonStates](Miscellaneous-info.md#common_states) should be removed from config.json (or replaced with another CNS/ZSS file that handles this task, if the external tag system is meant to be installed this way - refer to readme file distributed with tag system of your choice)
 
-State numbers reserved by Ikemen GO tag implementation, as defined in [common.const](Miscellaneous-Info/#CommonConst):
+State numbers reserved by Ikemen GO tag implementation, as defined in [common.const](Miscellaneous-info.md#common_const):
 ```ini
 ; tag.zss states
 StateTagEnteringScreen = 6565600

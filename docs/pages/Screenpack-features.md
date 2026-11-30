@@ -6,7 +6,7 @@ In the meantime, you can reference parameter names (with comments describing new
 
 The default screenpack in `data/mugen1/system.def` can also be used as a showcase of many new features, and it is ready to be copied/adapted into other screenpacks.
 
-Refer to [this article](Miscellaneous-Info#installing_mugen) for information on how to update MUGEN screenpacks to use Ikemen GO features.
+Refer to [this article](Building,-Installing-and-Distributing.md#installing_mugen) for information on how to update MUGEN screenpacks to use Ikemen GO features.
 
 # <a name="menus">Menus</a>
 
