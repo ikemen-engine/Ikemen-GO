@@ -1,5 +1,8 @@
 name: Wiki documentation
 
+# Blocks merging PRs labelled docs-needed until they change docs/.
+# Uses pull_request_target to comment on fork PRs; no PR code is checked out.
+
 on:
   pull_request_target:
     branches: [ develop, 'release/**' ]
@@ -27,14 +30,14 @@ jobs:
         env:
           COMMENT_BODY: |
             <!-- wiki-docs-required -->
-            @AUTHOR@ this PR is approved but requires a wiki update before it can be merged.
+            @AUTHOR@ this PR needs a documentation update before it can be merged.
 
             Please:
-            - update the relevant wiki page(s);
+            - update the relevant page(s) under [`docs/pages/`](@REPO_URL@/tree/develop/docs/pages) in this PR;
             - mark newly added features with **`(nightly build only)` directly in the relevant heading**;
-            - reply here with the wiki page link(s) when finished.
+            - follow the entry format described in [`docs/EDITING.md`](@REPO_URL@/blob/develop/docs/EDITING.md).
 
-            A maintainer will review the documentation and remove the blocking label when it is ready.
+            This check passes once the PR changes files under `docs/`. The wiki is updated automatically after merge.
         with:
           script: |
             const label = 'docs-needed';
@@ -49,10 +52,9 @@ jobs:
               context.payload.action === 'labeled' &&
               context.payload.label?.name === label
             ) {
-              const body = process.env.COMMENT_BODY.replace(
-                '@AUTHOR@',
-                '@' + pr.user.login
-              );
+              const body = process.env.COMMENT_BODY
+                .replace('@AUTHOR@', '@' + pr.user.login)
+                .replaceAll('@REPO_URL@', pr.base.repo.html_url);
 
               await github.rest.issues.createComment({
                 ...context.repo,
@@ -61,11 +63,24 @@ jobs:
               });
             }
 
+            if (!docsRequired) {
+              core.info('No outstanding documentation requirement.');
+              return;
+            }
+
+            const files = await github.paginate(
+              github.rest.pulls.listFiles,
+              { ...context.repo, pull_number: pr.number, per_page: 100 }
+            );
+            const docsFiles = files
+              .map(file => file.filename)
+              .filter(name => name.startsWith('docs/'));
+
             // This job is the merge gate.
-            if (docsRequired) {
-              core.setFailed(
-                'Wiki documentation is required before this PR can be merged.'
-              );
+            if (docsFiles.length > 0) {
+              core.info('Documentation updated: ' + docsFiles.join(', '));
             } else {
-              core.info('No outstanding wiki documentation requirement.');
+              core.setFailed(
+                'This PR is labelled docs-needed but does not change any file under docs/.'
+              );
             }
