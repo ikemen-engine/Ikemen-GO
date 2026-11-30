@@ -1044,8 +1044,7 @@ launchStoryboard('chars/kfm/intro.def')
 
 ## <a name="functions_embedded">Embedded functions</a>
 
-<!-- AUTOGEN:START embedded-functions -->
-Below are the documented embedded Lua functions exposed by the engine.
+Below are the embedded Lua functions exposed by the engine.
 
 `*` marks an optional parameter.
 
@@ -5799,11 +5798,10 @@ Play a sound from a `Sound` object on the shared sound channel pool.
 | 1 | `s` | `Sound` | Sound userdata. |
 | 2 | `group`* | `int32` | Optional. Default: `0`. Optional group number. |
 | 3 | `number`* | `int32` | Optional. Default: `0`. Optional sound number within the group. |
-<!-- AUTOGEN:END embedded-functions -->
 
 ## <a name="functions_triggers">Lua "triggers"</a>
 
-Trigger functions externalized by the engine into Lua are not documented in detail at this point. Below is a generated list of them in alphabetical order.
+Trigger functions externalized by the engine into Lua are not documented in detail at this point. Below is a list of them in alphabetical order.
 
 They either work similarly to CNS/ZSS trigger equivalents or are mostly self-explanatory. Triggers that return a boolean int in CNS return `true` or `false` in Lua instead of `1` or `0`. All functions are case-sensitive. They work from Lua both in-match and after match.
 
@@ -5811,7 +5809,6 @@ They either work similarly to CNS/ZSS trigger equivalents or are mostly self-exp
 
 Redirection returns `true` if it successfully finds the requested player/helper, or `false` otherwise. Lua trigger function code used after redirection is executed through the matched player/helper until another redirection is used.
 
-<!-- AUTOGEN:START trigger-redirection -->
 - `enemy`
 - `enemyNear`
 - `helper`
@@ -5825,11 +5822,9 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `root`
 - `stateOwner`
 - `target`
-<!-- AUTOGEN:END trigger-redirection -->
 
 ### Trigger functions
 
-<!-- AUTOGEN:START trigger-functions -->
 - `aiLevel`
 - `airJumpCount`
 - `alive`
@@ -6082,7 +6077,6 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `xShear`
 - `yAngle`
 - `zoomVar`
-<!-- AUTOGEN:END trigger-functions -->
 
 # <a name="lua_troubleshooting">Troubleshooting scripts</a>
 
