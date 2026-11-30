@@ -8441,6 +8441,8 @@ func (sc hitDef) runSub(c *Char, hd *HitDef, paramID byte, exp []BytecodeExp) {
 			hd.snap[1] = exp[1].evalF(c)
 			if len(exp) > 2 {
 				hd.snap[2] = exp[2].evalF(c)
+				// Ikemen reads snap as "x, y, z, time". Mugen 1.1 reads it as "x, y, time"
+				// Snap is rarely used with time, so no issues have appeared yet
 				if len(exp) > 3 {
 					hd.snaptime = exp[3].evalI(c)
 				}
@@ -9904,7 +9906,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 				if len(exp) > 2 {
 					v3 = exp[2].evalF(c)
 					if len(exp) > 3 {
-						v4 = exp[2].evalI(c)
+						v4 = exp[3].evalI(c)
 					}
 				}
 			}
@@ -12186,9 +12188,7 @@ type hitFallSet StateControllerBase
 
 const (
 	hitFallSet_value byte = iota
-	hitFallSet_xvel
-	hitFallSet_yvel
-	hitFallSet_zvel
+	hitFallSet_velocity
 	hitFallSet_redirectid
 )
 
@@ -12198,20 +12198,22 @@ func (sc hitFallSet) Run(c *Char, _ []int32) bool {
 		return false
 	}
 
+	redirscale := c.localscl / crun.localscl
 	f, xv, yv, zv := int32(-1), float32(math.NaN()), float32(math.NaN()), float32(math.NaN())
+
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case hitFallSet_value:
 			f = exp[0].evalI(c)
-			if len(crun.ghv.targetedBy) == 0 {
-				return false
+		case hitFallSet_velocity:
+			xv = exp[0].evalF(c) * redirscale
+			if len(exp) > 1 {
+				// Mugen has a bug where y is always the same value as x. We don't have any reason to do the same
+				yv = exp[1].evalF(c) * redirscale
 			}
-		case hitFallSet_xvel:
-			xv = exp[0].evalF(c)
-		case hitFallSet_yvel:
-			yv = exp[0].evalF(c)
-		case hitFallSet_zvel:
-			zv = exp[0].evalF(c)
+			if len(exp) > 2 {
+				zv = exp[2].evalF(c) * redirscale
+			}
 		}
 		return true
 	})
@@ -14787,7 +14789,7 @@ func (sc playBgm) Run(c *Char, _ []int32) bool {
 			case MS_StageDef:
 				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.stage.music.Read(src, sys.stage.def)
 			case MS_CharParams:
-				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = crun.si().music.Read(src, crun.gi().def)
+				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = crun.si().selectMusic.Read(src, crun.gi().def)
 			case MS_StageParams:
 				bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.stage.si().music.Read(src, sys.stage.def)
 			case MS_LaunchParams:

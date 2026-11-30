@@ -1031,7 +1031,7 @@ func systemScriptInit(l *lua.LState) {
 				}
 				sc.scp.AppendParams(entries)
 				// Feed normalized music params to Music
-				sc.music.AppendParams(sc.scp.MusicEntries())
+				sc.selectMusic.AppendParams(sc.scp.MusicEntries())
 			}
 			l.Push(lua.LBool(true))
 		} else {
@@ -5337,8 +5337,8 @@ func systemScriptInit(l *lua.LState) {
 						hasNewBGM = bgm != ""
 					}
 				case "charparams":
-					if sys.debugWC != nil && sys.debugWC.si().music != nil {
-						bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.debugWC.si().music.Read(key, sys.debugWC.gi().def)
+					if sys.debugWC != nil && sys.debugWC.si().selectMusic != nil {
+						bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount = sys.debugWC.si().selectMusic.Read(key, sys.debugWC.gi().def)
 						hasNewBGM = bgm != ""
 					}
 				default:

@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"gopkg.in/ini.v1"
 )
 
 type StageProps struct {
@@ -1479,11 +1477,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 
 	// Music group
 	if sec, secName := getSection("music"); sec != nil {
-		iniFile, err := LoadINIText(str, ini.LoadOptions{
-			Insensitive:             true,
-			SkipUnrecognizableLines: true,
-		})
-
+		music, err := parseMusicGroup(str)
 		if err != nil {
 			fmt.Printf("Failed to load INI file: %v\n", err)
 			return nil, err
@@ -1491,7 +1485,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 
 		sec.ReadF32("bgmratio", &s.bgmratio)
 		sec.ReadI32("bgmtrigger", &s.bgmtrigger)
-		s.music = parseMusicSection(iniFile.Section(secName))
+		s.music = music
 		s.music.DebugDump(fmt.Sprintf("Stage %s [%s]", def, secName))
 	}
 
@@ -1688,6 +1682,16 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 			return nil, err
 		}
 		s.bg = append(s.bg, bg)
+	}
+
+	// Mugen treats any nonzero parallax tile as infinite tiling
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/4219
+	if s.ikemenver[0] == 0 && s.ikemenver[1] == 0 {
+		for i := range s.bg {
+			if s.bg[i]._type == BG_Parallax && s.bg[i].anim.tile.xflag != 0 {
+				s.bg[i].anim.tile.xflag = 1
+			}
+		}
 	}
 
 	if s.stageCamera.autoZoom {

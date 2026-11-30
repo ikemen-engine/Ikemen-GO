@@ -24,7 +24,7 @@
 //   Stored in sys.motif.Music.
 //
 // • Stage (stage.def [Music])
-//   Parsed by parseMusicSection() into the stage definition.
+//   Parsed by parseMusicGroup() into the stage definition.
 //   Stored in sys.stage.music.
 //
 // • Storyboard (per-scene bgm, declared under [Scene X])
@@ -34,8 +34,11 @@
 //
 // • select.def – character parameters (Lua addChar)
 //   script.go passes raw "k=v" params via AppendParams(...).
-//   Stored in the sys.sel.charlist[X].music
+//   Stored in the sys.sel.charlist[X].selectMusic
 //
+// • Character def file [Music]
+//   Parsed by parseMusicGroup() in Select.AddChar(). Only victory is used, by the victory screen.
+//   Stored in the sys.sel.charlist[X].defMusic
 //
 // • select.def – stage parameters (Lua addStage):
 //   script.go passes raw "k=v" params via AppendParams(...).
@@ -89,9 +92,8 @@
 // • 3. select.def stage params (addStage)
 //   sys.cgi[i].music.Append(sys.stage.si().music)
 // • 4. select.def character params (addChar)
-//   Override all prefixes when CharParamMusic is enabled;
-//   otherwise apply only the character's "victory" prefix.
-//   sys.cgi[i].music.Override(p[0].si().music)
+//   Override all prefixes when CharParamMusic is enabled (not in Versus modes)
+//   sys.cgi[i].music.Override(p[0].si().selectMusic)
 // • 5. launchFight params (loadStart) – last word
 //   sys.cgi[i].music.Override(sys.sel.music)
 //
@@ -106,6 +108,14 @@
 // tryPlay() checks if a prefix has a defined track, reuses or chooses its
 // rollbacked match candidate, resolves the path, and opens it when needed.
 // Generic Play() callers choose a candidate through Read().
+//
+// Victory screen
+// --------------
+// MotifVictory.init() picks the victory screen music, highest priority first:
+// • 1. Match "victory" track, if it already started during the match
+//   (launchFight, select.def char outside Versus, select.def stage, stage.def)
+// • 2. The winning char's own victory.bgm from its def file (defMusic)
+// • 3. The motif's victory.bgm
 //
 // ----------------------------------------------------------------------------
 

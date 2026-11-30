@@ -6358,9 +6358,7 @@ func (vi *MotifVictory) init(m *Motif) {
 		sys.noCharSoundFlg = true
 	}
 
-	// If match/stage/select.def defines victory.music, it should keep playing
-	// into the victory screen. Only fall back to motif victory BGM when the
-	// match has no victory entry at all.
+	// Match victory music (stage or select.def) keeps playing; otherwise use the char's victory.bgm, then the motif's
 	pn := -1
 	if leader != nil {
 		pn = leader.playerNo
@@ -6383,9 +6381,15 @@ func (vi *MotifVictory) init(m *Motif) {
 			}
 		}
 	}
-	matchHasVictory := pn >= 0 && pn < len(sys.cgi) && sys.cgi[pn].music.HasPrefix("victory")
-	if !matchHasVictory {
-		m.Music.Play("victory", sys.motif.Def)
+
+	// Play character or motif victory BGM only if the stage has none
+	// Attached chars aren't in the select list, so only selectable slots are checked
+	if sys.stage == nil || sys.stage.bgmState < BGMStateVictory {
+		if pn >= 0 && pn < MaxSimul*2 && len(sys.chars[pn]) > 0 && sys.chars[pn][0].si().defMusic.HasPrefix("victory") {
+			sys.chars[pn][0].si().defMusic.Play("victory", sys.cgi[pn].def)
+		} else {
+			m.Music.Play("victory", sys.motif.Def)
+		}
 	}
 
 	m.VictoryScreen.FadeIn.FadeData.init(m.fadeIn, true)

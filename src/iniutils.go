@@ -2970,6 +2970,18 @@ func splitMusicKey(rawKey string) (prefix string, property string) {
 	return "", strings.ToLower(k)
 }
 
+// Reads the [Music] group from INI text, with language overrides
+func parseMusicGroup(text string) (Music, error) {
+	f, err := LoadINIText(text, ini.LoadOptions{
+		Insensitive:             true,
+		SkipUnrecognizableLines: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseMusicSection(pickLangSectionMerged(f, "music")), nil
+}
+
 func parseMusicSection(section *ini.Section) Music {
 	// If section is nil, just return empty Music
 	if section == nil {

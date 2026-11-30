@@ -170,7 +170,7 @@ var sys = System{
 	soundMixer:       &beep.Mixer{},
 	videoMixer:       &beep.Mixer{},
 	bgm:              *newBgm(),
-	pauseSoundVolume: 100,
+	pauseMusicVolume: 100,
 	focusSoundVolume: 100,
 	//soundChannels: newSoundChannels(16), // Lazy allocation in Request()
 	allPalFX: newPalFX(),
@@ -250,10 +250,11 @@ type System struct {
 	videoMixer          *beep.Mixer
 	bgm                 Bgm
 	matchMusicSel       []*bgMusic
-	pauseSoundVolume    int
+	pauseMusicVolume    int
 	focusSoundVolume    int
 	focusMuted          bool
 	duckingFlag         bool          // Whether charSoundChannels currently carry a non-1 duckMul
+	charSoundsPaused    bool          // Whether charSoundChannels are paused by a silent pause
 	motifDuckingFlag    bool          // Whether soundChannels currently carry a non-1 duckMul
 	soundChannels       SoundChannels // System sounds. Lifebars etc
 	charSoundChannels   [MaxPlayerNo]SoundChannels
@@ -1126,30 +1127,56 @@ func (s *System) applyPauseFocusVolume() {
 	// The window losing focus applies its own volume percentage, independent of the pause menu
 	s.focusMuted = s.cfg.Sound.FocusLossVolume < 100 && s.window != nil && !s.window.Focused()
 
+	// Use the pause flag directly, since matchPaused() briefly reads as unpaused during and right after frame steps
+	paused := s.paused || s.motifPauseGame()
+	pauseSilence := paused && s.cfg.Sound.PauseMasterVolume == 0
+
 	// Check pause and focus loss volume levels
 	// If both are active at once, the quieter one wins
-	s.pauseSoundVolume = 100
-	if s.matchPaused() {
-		s.pauseSoundVolume = Min(s.pauseSoundVolume, s.cfg.Sound.PauseMasterVolume)
+	// Music volume is kept in a field because the music reads it whenever its volume is refreshed, while char sounds only get theirs here
+	s.pauseMusicVolume = 100
+	if paused {
+		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.PauseMasterVolume)
 	}
 	if s.focusMuted {
-		s.pauseSoundVolume = Min(s.pauseSoundVolume, s.cfg.Sound.FocusLossVolume)
+		s.pauseMusicVolume = Min(s.pauseMusicVolume, s.cfg.Sound.FocusLossVolume)
 	}
-
-	pauseSilence := s.matchPaused() && s.cfg.Sound.PauseMasterVolume == 0
 
 	bgmPause := s.nomusic || pauseSilence || s.bgm.freqmul == 0 || s.motifPauseMusic()
 	s.bgm.SetPaused(bgmPause)
 	s.bgm.UpdateVolume()
 
 	// Update char sounds
-	ducking := s.pauseSoundVolume < 100
+	// In a silent pause they're paused instead of muted, so sounds started by a frame step can still be heard
+	pauseSoundVolume := s.pauseMusicVolume
+	if pauseSilence {
+		pauseSoundVolume = 100
+		if s.focusMuted {
+			pauseSoundVolume = s.cfg.Sound.FocusLossVolume
+		}
+	}
+	ducking := pauseSoundVolume < 100
 	if ducking || s.duckingFlag {
-		duckMul := float32(s.pauseSoundVolume) / 100
+		duckMul := float32(pauseSoundVolume) / 100
 		for i := range s.charSoundChannels {
-			s.charSoundChannels[i].Duck(duckMul, pauseSilence)
+			s.charSoundChannels[i].Duck(duckMul)
 		}
 		s.duckingFlag = ducking
+	}
+
+	// Pause only when the silent pause starts and resume when it ends, so sounds started in between keep playing
+	if pauseSilence != s.charSoundsPaused {
+		for i := range s.charSoundChannels {
+			s.charSoundChannels[i].SetGamePaused(pauseSilence)
+		}
+		s.charSoundsPaused = pauseSilence
+	}
+
+	// Frame steps resume the paused sounds too, so they play along with the new ones
+	if pauseSilence && s.frameStepFlag {
+		for i := range s.charSoundChannels {
+			s.charSoundChannels[i].SetGamePaused(false)
+		}
 	}
 
 	// Update system sounds
@@ -1160,7 +1187,7 @@ func (s *System) applyPauseFocusVolume() {
 	}
 	motifDucking := s.focusSoundVolume < 100
 	if motifDucking || s.motifDuckingFlag {
-		s.soundChannels.Duck(float32(s.focusSoundVolume)/100, false)
+		s.soundChannels.Duck(float32(s.focusSoundVolume) / 100)
 		s.motifDuckingFlag = motifDucking
 	}
 }
@@ -2517,17 +2544,11 @@ func (s *System) updateMusicMaps() {
 		s.cgi[i].music.Append(sys.stage.music)
 		// Append select.def stage music parameters
 		s.cgi[i].music.Append(sys.stage.si().music)
-		// Override with select.def char music parameters
-		useCharMusic := false
-		if sys.sel.gameParams != nil {
-			useCharMusic = sys.sel.gameParams.CharParamMusic
-		}
+		// Override stage music with select.def char music parameters
+		// Normally only outside Versus modes
 		if isSelectableChar {
-			// In Versus modes, round/final/life music shouldn't override stage music; victory.music still can.
-			if useCharMusic {
-				s.cgi[i].music.Override(p[0].si().music)
-			} else if v, ok := p[0].si().music[normalizeMusicPrefix("victory")]; ok {
-				s.cgi[i].music.Override(Music{normalizeMusicPrefix("victory"): v})
+			if sys.sel.gameParams != nil && sys.sel.gameParams.CharParamMusic {
+				s.cgi[i].music.Override(p[0].si().selectMusic)
 			}
 		}
 		// Override with music with launchFight parameters
@@ -4924,7 +4945,8 @@ type SelectChar struct {
 	cns_scale     [2]float32
 	anims         PreloadedAnims
 	sff           *Sff
-	music         Music
+	selectMusic   Music // From select.def char params, can override stage music
+	defMusic      Music // From the char's own def file, only used by the victory screen
 	scp           *SelectCharParams
 	preloadAnim   string
 	preloadSprite string
@@ -4937,7 +4959,8 @@ func newSelectChar() *SelectChar {
 		portraitscale: 1,
 		cns_scale:     [2]float32{1, 1},
 		anims:         NewPreloadedAnims(),
-		music:         make(Music),
+		selectMusic:   make(Music),
+		defMusic:      make(Music),
 		scp:           newSelectCharParams(),
 	}
 }
@@ -5736,6 +5759,7 @@ func (s *Select) AddChar(def string) *SelectChar {
 
 	lines, lnidx := SplitAndTrim(charDefContent, "\n"), 0
 	info, files, keymap, arcade := true, true, true, true
+	hasMusic := false
 	lanInfo, lanFiles, lanKeymap, lanArcade := true, true, true, true
 	langPrefix := sys.cfg.Config.Language + "."
 
@@ -5828,6 +5852,20 @@ func (s *Select) AddChar(def string) *SelectChar {
 				sc.ending, _, _ = isec.getText("ending.storyboard")
 				sc.arcadepath, _, _ = isec.getText("arcadepath")
 			}
+
+		case "music":
+			hasMusic = true
+		}
+	}
+
+	// Char's own music, kept apart from select.def overrides. Only victory is used for now
+	// Parsed like stage and motif [Music] groups, only when present to keep select screen loading fast
+	// TODO: This could work like victory quotes, being selectable and defaulting to random
+	if hasMusic {
+		if m, err := parseMusicGroup(charDefContent); err == nil {
+			sc.defMusic = m
+		} else {
+			LogMessage("Failed to read [Music] in %v: %v", sc.def, err)
 		}
 	}
 
