@@ -1,10 +1,8 @@
 Character files have the following new features.
 
-
 # <a name="air">Animations</a>
 
-The character's animations file (referenced to as `anim` in the character's DEF file) has the following new features.  
-
+The character's animations file (referenced to as `anim` in the character's DEF file) has the following new features.
 
 ## <a name="air_copyaction">Copy Action</a>
 
@@ -21,7 +19,7 @@ Copy Action 20
 
 ### <a name="air_transparency_sub">Sub</a>
 
-The `S` (subtractive) transparency is now also compatible with the alpha parameters, including interpolation.  
+The `S` (subtractive) transparency is now also compatible with the alpha parameters, including interpolation.
 
 Example
 ```ini
@@ -31,10 +29,9 @@ Interpolate Blend
 140,0, 0,0, 1, , SS256D0
 ```
 
+### <a name="air_transparency_subadd">SubAdd</a>
 
-### <a name="air_transparency_sub">SubAdd</a>
-
-The `subAdd` transparency mode can also be used in animations.  
+The `subAdd` transparency mode can also be used in animations.
 
 Example
 ```ini
@@ -45,12 +42,11 @@ Interpolate Blend
 150,0, 0,0, 1, , SAS0D0
 ```
 
-
 # <a name="cmd">Commands</a>
 
-Ikemen's input parser fixes several longstanding issues Mugen's had, such as proper direction charging and steady input delay.  
-The command syntax also supports things that looked like they should've worked in Mugen but didn't, such as `~x+~y` triggering when both buttons are released at the same time.  
-In addition, the Command file (referenced to as `cmd` in the character's DEF file) has the following new features.  
+Ikemen's input parser fixes several longstanding issues Mugen's had, such as proper direction charging and steady input delay.
+The command syntax also supports things that looked like they should've worked in Mugen but didn't, such as `~x+~y` triggering when both buttons are released at the same time.
+In addition, the Command file (referenced to as `cmd` in the character's DEF file) has the following new features.
 
 ## <a name="cmd_defaultparameters">Default Parameters</a>
 
@@ -62,43 +58,37 @@ New command parameters also have their own default values that can be set in the
 * `command.buffer.pauseend`: Default value for `buffer.pauseend`. Defaults to 1 if omitted.
 * `command.buffer.shared`: Default value for `buffer.shared`. Defaults to 1 if omitted.
 
-
 ## <a name="cmd_parameters">Parameters</a>
-
 
 ### <a name="cmd_parameters_autogreater">autogreater (bool)</a>
 
-Like Mugen, Ikemen expands consecutive identical directions into `>` inputs. For instance, `F, F` is automatically expanded into `F, >~F, >F`.  
+Like Mugen, Ikemen expands consecutive identical directions into `>` inputs. For instance, `F, F` is automatically expanded into `F, >~F, >F`.
 Setting `autogreater` to 0 disables this behavior. Defaults to `command.autogreater`.
-
 
 ### <a name="cmd_parameters_buffer_hitpause">buffer.hitpause (bool)</a>
 
-A command with `buffer.hitpause` set to 0 will not stay buffered during a hitpause.  
-Defaults to `command.buffer.hitpause`.  
-  
-Note: This parameter deprecates the `Input.PauseOnHitPause` character constant.  
+A command with `buffer.hitpause` set to 0 will not stay buffered during a hitpause.
+Defaults to `command.buffer.hitpause`.
 
+Note: This parameter deprecates the `Input.PauseOnHitPause` character constant.
 
 ### <a name="cmd_parameters_buffer_pauseend">buffer.pauseend (bool)</a>
 
-A command with `buffer.pauseend` set to 0 will not stay buffered during the `endcmdbuftime` window of `Pause` and `SuperPause`.  
-Defaults to `command.buffer.pauseend`.  
-
+A command with `buffer.pauseend` set to 0 will not stay buffered during the `endcmdbuftime` window of `Pause` and `SuperPause`.
+Defaults to `command.buffer.pauseend`.
 
 ### <a name="cmd_parameters_buffer_shared">buffer.shared (bool)</a>
 
-A command with `buffer.shared` set to 0 will not be reset upon completion of another command with the same name.  
-Defaults to `command.buffer.shared`.  
-
+A command with `buffer.shared` set to 0 will not be reset upon completion of another command with the same name.
+Defaults to `command.buffer.shared`.
 
 ### <a name="cmd_parameters_steptime">steptime (int)</a>
 
-Defines how many frames a command step stays active after being completed. In other words, how many frames are allowed for the player to enter the next input in a command.  
-A value of -1 makes `steptime` use the same value as the command's `time`.  
-Defaults to `command.steptime`.  
-  
-Example:  
+Defines how many frames a command step stays active after being completed. In other words, how many frames are allowed for the player to enter the next input in a command.
+A value of -1 makes `steptime` use the same value as the command's `time`.
+Defaults to `command.steptime`.
+
+Example:
 ```ini
 [Command]
 name = "Super Attack"
@@ -107,30 +97,26 @@ time = 60     ; 60 frames to complete entire motion no matter what
 steptime = 10 ; 10 frames to enter next input in the sequence
 ```
 
-
 ## <a name="cmd_symbols">Symbols</a>
 
+Command definition syntax is more flexible in Ikemen GO. Each command step can now accept multiple symbols correctly, as well as individual symbols for each key in the same step.
 
-Command definition syntax is more flexible in Ikemen GO. Each command step can now accept multiple symbols correctly, as well as individual symbols for each key in the same step.  
-  
-Some examples:  
-`/a + /b`: Hold `a` and hold `b`  
-`~/c`: Not hold `c`  
-`/60x + ~30y`: Charge `x` for 60 frames without releasing and release `y` after charging for 30 frames  
-
+Some examples:
+`/a + /b`: Hold `a` and hold `b`
+`~/c`: Not hold `c`
+`/60x + ~30y`: Charge `x` for 60 frames without releasing and release `y` after charging for 30 frames
 
 ### <a name="cmd_symbols_or">|</a>
 
-The `|` symbol makes a command step use OR logic. Similar to how `+` uses AND logic.  
-  
-Example: `x | y | z` means "press x or y or z".  
-  
-Note: `|` and `+` cannot be used in the same command step.  
+The `|` symbol makes a command step use OR logic. Similar to how `+` uses AND logic.
 
+Example: `x | y | z` means "press x or y or z".
+
+Note: `|` and `+` cannot be used in the same command step.
 
 ### <a name="cmd_symbols_star">*</a> (nightly build only)
 
-The `*` symbol accepts any directional inputs that include the cardinal direction specified. For instance, `*F` allows `F`, `DF` or `UF`.  
+The `*` symbol accepts any directional inputs that include the cardinal direction specified. For instance, `*F` allows `F`, `DF` or `UF`.
 It is similar to the `$` symbol, except it uses the cardinal direction's input buffer directly. For instance, inputting `DB, D, DF` only registers as `*D` once, but registers as `$D` three times.
 
 Example
@@ -141,32 +127,29 @@ command = *D, U
 time = 15
 ```
 
-
 ### <a name="cmd_symbols_slash">/</a>
 
-The `/` symbol now also allows defining a charge time.  
-  
-Example:  
-If you charge `B` for 30 frames, `~30B` is true when you release it, while `/30B` is true for as long as you keep holding it.
+The `/` symbol now also allows defining a charge time.
 
+Example:
+If you charge `B` for 30 frames, `~30B` is true when you release it, while `/30B` is true for as long as you keep holding it.
 
 ### <a name="cmd_symbols_lr">L and R directions</a>
 
-In addition to B and F, characters can now use L (left) and R (right) absolute directions when defining commands. These inputs are the same no matter which way the player is facing.  
-  
-Example:  
+In addition to B and F, characters can now use L (left) and R (right) absolute directions when defining commands. These inputs are the same no matter which way the player is facing.
+
+Example:
 ```ini
 [Command]
 name = "QCR_x"
 command = ~D, DR, R, x
 ```
 
-
 ### <a name="cmd_symbols_n">N direction</a>
 
-Characters can now also use N (neutral) direction when defining commands.  
-  
-Example:  
+Characters can now also use N (neutral) direction when defining commands.
+
+Example:
 ```ini
 [Command]
 name = "Test"
@@ -175,21 +158,20 @@ command = ~60N, F+a; press forward plus A after not pressing any direction for 6
 
 Note: For backward compatibility purposes and because it would otherwise lack any meaning, `$N` stands for "any press or release of any key".
 
-
 # <a name="cns">Constants</a>
 
-The character's Constants file (referenced to as `cns` in the character's DEF file) has the following new features.  
+The character's Constants file (referenced to as `cns` in the character's DEF file) has the following new features.
 
 ## <a name="cns_constants">[Constants]</a>
 
-Defining a `[Constants]` group in the character's `cns` file allows you to set an unlimited amount of your own custom float type constants. These can be returned by the [Const](Triggers-(changed).md#changed_const) trigger like any other constant.  
-A character's constants will overwrite the default constants assigned via the `data/common.const` file.  
-Constant names should not contain spaces or brackets.  
-  
-**Note:**  
-The `data/common.const` file uses these constants to change specific engine hardcoded behaviors.  
+Defining a `[Constants]` group in the character's `cns` file allows you to set an unlimited amount of your own custom float type constants. These can be returned by the [Const](Triggers-(changed).md#changed_const) trigger like any other constant.
+A character's constants will overwrite the default constants assigned via the `data/common.const` file.
+Constant names should not contain spaces or brackets.
 
-**Nightly build only:**  
+**Note:**
+The `data/common.const` file uses these constants to change specific engine hardcoded behaviors.
+
+**Nightly build only:**
 In the nightly build, custom constants are auto-typed. They can carry ints, floats or strings.
 
 ```ini
@@ -199,10 +181,9 @@ height = 1.75
 nationality = "japan"; nightly build only
 ```
 
-
 ## <a name="cns_data">[Data]</a>
 
-The [Data] constants group accepts the following new constants.  
+The [Data] constants group accepts the following new constants.
 
 ### <a name="cns_data_dizzypoints">dizzypoints</a>
 
@@ -220,66 +201,57 @@ The default channel for guardsounds. Defaults to `-1`, meaning the sound will pl
 
 The default channel for hitsounds. Defaults to `-1`, meaning the sound will play on any free channel.
 
-
 ## <a name="cns_size">[Size]</a>
 
-The [Size] constants group accepts the following new constants.  
-
+The [Size] constants group accepts the following new constants.
 
 ### <a name="cns_size_air_sizebox">air.sizebox</a>
 
 Defines the character's width and height while jumping. See `stand.sizebox`.
 
-
 ### <a name="cns_size_attack_dist_width">attack.dist.width</a>
 
-Sets the default attack distance that can trigger an enemy's proximity guard in the x-axis. Takes two parameters: `front` and `back`.  
-The back distance allow a player to attack from behind the enemy and still trigger proximity guard.  
+Sets the default attack distance that can trigger an enemy's proximity guard in the x-axis. Takes two parameters: `front` and `back`.
+The back distance allow a player to attack from behind the enemy and still trigger proximity guard.
 
 ### <a name="cns_size_attack_dist_height">attack.dist.height</a>
 
-Sets the default attack distance that can trigger an enemy's proximity guard in the y-axis. Takes two parameters: `top` and `bottom`.  
+Sets the default attack distance that can trigger an enemy's proximity guard in the y-axis. Takes two parameters: `top` and `bottom`.
 
 ### <a name="cns_size_attack_dist_depth">attack.dist.depth</a>
 
-Sets the default attack distance that can trigger an enemy's proximity guard in the z-axis. Takes two parameters: `top` and `bottom`.  
-
+Sets the default attack distance that can trigger an enemy's proximity guard in the z-axis. Takes two parameters: `top` and `bottom`.
 
 ### <a name="cns_size_crouch_sizebox">crouch.sizebox</a>
 
 Defines the character's width and height while crouching. See `stand.sizebox`.
 
-
 ### <a name="cns_size_down_sizebox">down.sizebox</a>
 
 Defines the character's width and height while lying down. See `stand.sizebox`.
 
-
 ### <a name="cns_size_proj_attack_dist_width">proj.attack.dist.width</a>
 
-Sets the default projectile distance that can trigger an enemy's proximity guard in the x-axis. Takes two parameters: `front` and `back`.  
+Sets the default projectile distance that can trigger an enemy's proximity guard in the x-axis. Takes two parameters: `front` and `back`.
 The back distance allow a player's projectile to be behind the enemy and still allow them to enter proximity guard.
-
 
 ### <a name="cns_size_proj_attack_dist_height">proj.attack.dist.height</a>
 
-Sets the default projectile distance that can trigger an enemy's proximity guard in the y-axis. Takes two parameters: `top`and `bottom`.  
+Sets the default projectile distance that can trigger an enemy's proximity guard in the y-axis. Takes two parameters: `top`and `bottom`.
 
 ### <a name="cns_size_proj_attack_dist_depth">proj.attack.dist.depth</a>
 
-Sets the default projectile distance that can trigger an enemy's proximity guard in the z-axis. Takes two parameters: `top`and `bottom`.  
-
+Sets the default projectile distance that can trigger an enemy's proximity guard in the z-axis. Takes two parameters: `top`and `bottom`.
 
 ### <a name="cns_size_pushfactor">pushfactor</a>
 
 The push factor constant determines how smoothly a player size box overlap is resolved. Lower values will make players push "out of" each other more gradually. Defaults to `1.0`.
 
-
 ### <a name="cns_size_stand_sizebox">stand.sizebox</a>
 
 Defines the character's width and height while standing. Uses the same rectangle format as Clsn boxes. Overrides legacy size constants like `ground.front` or `height`.
 
-Format:  
+Format:
 > stand.sizebox = *back_width*, *top_height*, *front_width*, *bottom_height*
 
 Example
@@ -287,28 +259,24 @@ Example
 stand.sizebox = -15, -60, 16, 0
 ```
 
-
 ### <a name="cns_size_weight">weight</a>
 
 The weight constant is factored into how much characters can push each other. If two players push each other with the same velocity, the player with the higher weight constant will win the struggle proportionally. Defaults to `100`.
 
-
 ### <a name="cns_size_depth">depth</a>
 
-Defines the player width in the Z axis. Accepts two values, for `top`and `bottom` size respectively.  
-This constant was named `z.width` in early Mugen beta versions. Ikemen GO reintroduces Z axis functionality, so this constant is brought back.  
-Similar to `ground.front` and `ground.back` in the X axis.  
-
+Defines the player width in the Z axis. Accepts two values, for `top`and `bottom` size respectively.
+This constant was named `z.width` in early Mugen beta versions. Ikemen GO reintroduces Z axis functionality, so this constant is brought back.
+Similar to `ground.front` and `ground.back` in the X axis.
 
 ### <a name="cns_size_attackdepth">attack.depth</a>
 
-The default Z width for every attack. In other words, the default `attack.depth` when a character uses a `Hitdef`. Accepts two values: `top`and `bottom`.  
-This constant was named `attack.width` in early Mugen beta versions. Ikemen GO reintroduces Z axis functionality, so this constant is brought back.  
-
+The default Z width for every attack. In other words, the default `attack.depth` when a character uses a `Hitdef`. Accepts two values: `top`and `bottom`.
+This constant was named `attack.width` in early Mugen beta versions. Ikemen GO reintroduces Z axis functionality, so this constant is brought back.
 
 ## <a name="cns_velocity">[Velocity]</a>
 
-The [Velocity] constants group accepts the following new constants.  
+The [Velocity] constants group accepts the following new constants.
 
 ### <a name="cns_velocity_airgethitkoadd">air.gethit.ko.add</a>
 
@@ -330,11 +298,9 @@ Extra velocity for a KO'd character on the ground (x, y, z). Defaults to `-2.5, 
 
 Minimum y-velocity for a non-falling KO'd character on the ground. Defaults to `-6` for 240p chars (auto scaled based on localcoord, if omitted).
 
-
 # <a name="def">Character Definition</a>
 
-The character's Definition file (the `DEF` file itself) supports the following new features.  
-
+The character's Definition file (the `DEF` file itself) supports the following new features.
 
 ## <a name="def_files">[Files]</a>
 
@@ -387,15 +353,13 @@ The information section accepts the following new parameters.
 
 ### <a name="def_info_ikemenversion">IkemenVersion</a>
 
-Similarly to `mugenversion`, `ikemenversion` identifies the version of Ikemen GO that the content was developed for. One of its purposes is to maintain backward compatibility with legacy content, so, in general, content without this parameter will work as it did in Mugen. To take full advantage of Ikemen GO's features one should use it, however. Defaults to `0.0`.  
+Similarly to `mugenversion`, `ikemenversion` identifies the version of Ikemen GO that the content was developed for. One of its purposes is to maintain backward compatibility with legacy content, so, in general, content without this parameter will work as it did in Mugen. To take full advantage of Ikemen GO's features one should use it, however. Defaults to `0.0`.
 
-The behavior of some triggers and state controllers will change when this parameter is defined. Refer to this wiki's respective sections to see what changes when `ikemenversion` is used.  
-
+The behavior of some triggers and state controllers will change when this parameter is defined. Refer to this wiki's respective sections to see what changes when `ikemenversion` is used.
 
 ### <a name="def_info_lifebarname">LifebarName</a>
 
 The name of the character to be displayed on the lifebar can be specified. If no name is specified, the default name "DisplayName" will be used.
-
 
 ### <a name="def_info_portraitscale">PortraitScale</a>
 
@@ -407,7 +371,6 @@ Example: a 720p character (`localcoord = 1280,720`) using a 120×240 portrait ne
 ```ini
 portraitscale = 4
 ```
-
 
 ### <a name="def_info_Fightfx.Prefix">Fightfx.Prefix</a>
 Can override the default fightfx (the one typically used with the F prefix in SCTRLs like Explod or PlaySnd) for a specific character.
@@ -424,12 +387,12 @@ fx = data/fx/kfm_gofx.def
 Sample CommonFx .def file:
 ```ini
 [Info]
-prefix = KFMGO 
+prefix = KFMGO
 fx.scale = 1
 localcoord = 320, 240
 
 [Files]
-sff = kfm_gofx.sff 
+sff = kfm_gofx.sff
 air = kfm_gofx.air
 snd = kfm_gofx.snd
 ```
@@ -452,7 +415,6 @@ Ansatsuken = 1
 
 This map can be recognized by a [Map](Triggers-(new).md#new_map) trigger and its value can be modified or set by [MapSet](State-controllers-(new).md#new_mapset) and [MapAdd](State-controllers-(new).md#new_mapadd) state controllers. Note that spaces cannot be used in map names.
 
-
 ## <a name="def_music">[Music]</a> (nightly build only)
 
 Characters can set their own victory screen music in a `[Music]` group in their def file. It uses the same parameters and defaults as stage and motif `[Music]` groups, including random track lists. Only `victory` tracks are used for now.
@@ -464,10 +426,9 @@ victory.bgm = kfmvictory.ogg
 
 The winning character's victory music replaces the motif's `victory.bgm`. It doesn't play if victory music from the stage or select.def is already playing.
 
-
 ## <a name="def_shaders">[Shaders]</a>
 
-Custom shaders can be loaded through the character.  
+Custom shaders can be loaded through the character.
 Define the shader name and specify the file path of the shader to load.
 
 ```ini
@@ -477,10 +438,10 @@ kfm_zss_wobble = wobble.frag
 kfm_zss_disintegrate = disintegrate.frag
 ```
 
-Currently, the loaded custom shaders are available for use by the entire character, so need to choose a name that won't conflict with another character's.  
-For Vulkan, an spv file with the same name and the extension .spv added is required.  
-  
-Custom shaders can be set or modified using [ShaderSet](State-controllers-(new).md#new_shaderset), Explod, and Projectile state controllers.  
+Currently, the loaded custom shaders are available for use by the entire character, so need to choose a name that won't conflict with another character's.
+For Vulkan, an spv file with the same name and the extension .spv added is required.
+
+Custom shaders can be set or modified using [ShaderSet](State-controllers-(new).md#new_shaderset), Explod, and Projectile state controllers.
 Custom shaders on a character can be recognized by [Shader](Triggers-(new).md#new_shader) triggers.
 
 ## <a name="cns_remappreset">[RemapPreset X]</a>
@@ -499,22 +460,20 @@ Ikemen GO allows you to remap your character's sprites using the [RemapSprite](S
 5071,20 = 5071,220
 ```
 
-
 # <a name="st">Character States</a>
 
-The character's States files (referenced to as `st` in the character's DEF file) have the following new features.  
+The character's States files (referenced to as `st` in the character's DEF file) have the following new features.
 
 ## <a name="st_negative">Negative States</a>
 
-In MUGEN, declaring a negative StateDef in one file prevents doing so in other files. For characters with `ikemenversion`, this limitation is lifted, allowing one to define the same negative state in multiple files. State controllers defined in the current `StateDef` will be appended to the previously defined `StateDef`.  
+In MUGEN, declaring a negative StateDef in one file prevents doing so in other files. For characters with `ikemenversion`, this limitation is lifted, allowing one to define the same negative state in multiple files. State controllers defined in the current `StateDef` will be appended to the previously defined `StateDef`.
 
-Note: ZSS files and files defined under [CommonStates](Miscellaneous-info.md#common_states) don't require an IkemenVersion declared to work like this.  
-
+Note: ZSS files and files defined under [CommonStates](Miscellaneous-info.md#common_states) don't require an IkemenVersion declared to work like this.
 
 ## <a name="st_statedef_constant">Statedef Constant</a>
 
-`Statedef` headers can now also parse constants using the `Const` trigger. This allows to easily change character state numbers to avoid conflicts between characters and gameplay systems.  
-New constant variables can be used to make your code easier to read by replacing confusing numbers (like helper ID, states etc.) with Const trigger.  
+`Statedef` headers can now also parse constants using the `Const` trigger. This allows to easily change character state numbers to avoid conflicts between characters and gameplay systems.
+New constant variables can be used to make your code easier to read by replacing confusing numbers (like helper ID, states etc.) with Const trigger.
 
 ```ini
 [Constants]
@@ -524,11 +483,10 @@ TagInState = 5600
 type = S
 ```
 
-
 ## <a name="st_variables">Variables</a>
 
-The Mugen limit of 60 `var`, 40 `fvar`, 5 `sysvar` and 5 `sysfvar` has been lifted. The index will now accept any positive `int32` number.  
-For performance reasons, `VarRangeSet` has been capped at setting 2500 variables per use.  
+The Mugen limit of 60 `var`, 40 `fvar`, 5 `sysvar` and 5 `sysfvar` has been lifted. The index will now accept any positive `int32` number.
+For performance reasons, `VarRangeSet` has been capped at setting 2500 variables per use.
 
 ```ini
 trigger1 = var(12345) > 0

@@ -211,7 +211,7 @@ New game modes can be added via external modules. In [this repository](https://g
 * `debugkeys`: Debug Keys
 * `debugmode`: Debug Mode
 * `portchange`: Host Port (TCP)
-* `rollbackport`: Rollback Port (UDP) [***nightly build only***]
+* `rollbackport`: Rollback Port (UDP) (nightly build only)
 * `netcode`: Netcode
 * `framedelay`: Rollback Frame Delay
 * `default`: Default Values
@@ -287,7 +287,6 @@ menu.itemname.spacer2 =
 menu.itemname.savereturn = Save and Return
 menu.itemname.return = Return Without Saving
 ```
-
 
 # <a name="select">select.def parameters and options</a>
 

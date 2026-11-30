@@ -125,7 +125,7 @@ turn{}
 
 In the examples so far, nothing is written in the surrounding area, so that the Statedef is executed every frame (like writing "1" as the trigger of any SCTRL in CNS).
 
-ZSS uses `if` statements instead of CNS triggers.  
+ZSS uses `if` statements instead of CNS triggers.
 Usage is roughly the same to the "if" sentences in a typical programming language.
 
 **Format:**
@@ -171,7 +171,7 @@ if time = 0 {
 ```
 
 You can write ifs inside another ifs to write more complex conditions.
-An `if` statement tests it's condition and executes it's `{`-part or it's `else`-part accordingly. The else-part is optional.  
+An `if` statement tests it's condition and executes it's `{`-part or it's `else`-part accordingly. The else-part is optional.
 When you write nested ifs, you can also combine both `if` and `else` in the same line (the so called `else if` statement in programming languages).
 
 **Example: CNS**
@@ -238,9 +238,9 @@ switch stateNo {
 
 ## IgnoreHitPause and Persistent
 
-Use `ignoreHitPause` for ignoring hit pauses.  
-Use `persistent` for specifying the interval between execution frames.  
-Code that should be affected by IgnoreHitPause and Persistent needs to be enclosed in {} (also affects nested blocks).  
+Use `ignoreHitPause` for ignoring hit pauses.
+Use `persistent` for specifying the interval between execution frames.
+Code that should be affected by IgnoreHitPause and Persistent needs to be enclosed in {} (also affects nested blocks).
 They can be used individually, or as part of `if` statement (typed before `if`).
 Unlike IgnoreHitPause from CNS, it's not a separate SCTRL parameter (except Explod, which allows setting this parameter arbitrarily).
 
@@ -293,7 +293,7 @@ ignoreHitPause persistent(5) if time = 0 {
 
 ## About Variables
 
-In ZSS, simple variable operations such as VarSet/MapSet are obsolete.  
+In ZSS, simple variable operations such as VarSet/MapSet are obsolete.
 Instead, manipulate variables using `:=`.
 It looks like an assignment expression that can be written with CNS trigger.
 
@@ -345,29 +345,29 @@ Up to 256 can be set. Used primarily for passing disposable variables in the sta
 
 ### Local Variable declaration
 
-**Format:**  
-`let name = value;`  
-Notice the `;` at the end.  
-  
-Multiple variables can be declared in the same line:  
-`let a, b, c = 1, 2, 3;`  
-  
-**Type:**  
-Local variables are auto-typed. They become an integer, float or string (nightly build only) according to their last assignment.  
-  
+**Format:**
+`let name = value;`
+Notice the `;` at the end.
+
+Multiple variables can be declared in the same line:
+`let a, b, c = 1, 2, 3;`
+
+**Type:**
+Local variables are auto-typed. They become an integer, float or string (nightly build only) according to their last assignment.
+
 **Example:**
 
 ```js
 let randomValue100 = Random%100;
 ```
 
-If you want to change this value later, write it in exactly the same way.  
+If you want to change this value later, write it in exactly the same way.
 Remember that all the descriptions for putting values into local variables are in this format.
 
 ### Referencing local variables
 
-Use: `$name`  
-To refer to the variable declared in the above example.  
+Use: `$name`
+To refer to the variable declared in the above example.
 
 ```go
 $randomValue100
@@ -427,7 +427,6 @@ while $i < 10 {
 
 For safety and performance reasons, loops will be automatically broken after 2500 iterations.
 
-
 ## Functions
 
 A function is a group of processes that allows you to call and execute the work you have written previously in a separate location.
@@ -453,18 +452,18 @@ You can also write arguments and return values if you need them.
 
 ### Calling a function
 
-Write in the format of: 
-`call FunctionName();`  
+Write in the format of:
+`call FunctionName();`
 Only the functions written above the calling state can be called, so pay attention to the order of calls.
 
-Example: Calling the PlayKOSound() function written above:  
-`call PlayKOSound ();`  
+Example: Calling the PlayKOSound() function written above:
+`call PlayKOSound ();`
 You can also include arguments by using:
-`call FunctionName(argumentName);`  
+`call FunctionName(argumentName);`
 See below for details.
 
-### Function arguments 
-A function can receive arguments and process it. This could be used to write processes that differ in input.  
+### Function arguments
+A function can receive arguments and process it. This could be used to write processes that differ in input.
 Arguments are listed within the parentheses, and are separated by commas.
 To call the argument inside the function, use `$`.
 
@@ -476,7 +475,7 @@ playSnd{
     volumescale: $VoiceVolume;
 }
 ```
-* The received argument is treated as a local variable by the function.  
+* The received argument is treated as a local variable by the function.
 To call it we use:
 `call PlayKOSound(200);` or `call PlayKOSound(50);`
 
@@ -493,7 +492,7 @@ PlaySnd{
 And to call it we use:
 `call PlayKOSound(200, 0.5);`
 
-### Function return value 
+### Function return value
 Functions can return values to the caller. The value can be specified by writing it after the function definition. The returned value can be assigned to a variable.
 
 A example of a Function with return argument:
@@ -514,7 +513,7 @@ if isHelper(1) {
     let ret = 5;
 }
 ```
-In this case the return value was specified as `ret` in `[Function IsHelperID () ret]`  
+In this case the return value was specified as `ret` in `[Function IsHelperID () ret]`
 As an example, you can retrieve the value like this:
 ```js
 let helperIdValue = call IsHelperID();

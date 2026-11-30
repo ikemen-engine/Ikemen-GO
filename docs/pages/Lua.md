@@ -302,12 +302,12 @@ More hook entry points may be added in the future. If a module needs access to a
 
 ### `hook.add`
 
-> Format: `hook.add(list, name, func)`  
-> Required arguments:  
-> `list` = string hook list name.  
-> `name` = string unique entry name within this list.  
-> `func` = function to register.  
-> Return: none  
+> Format: `hook.add(list, name, func)`
+> Required arguments:
+> `list` = string hook list name.
+> `name` = string unique entry name within this list.
+> `func` = function to register.
+> Return: none
 
 Adds a function to a hook list.
 
@@ -321,11 +321,11 @@ end)
 
 ### `hook.run`
 
-> Format: `hook.run(list, ...)`  
-> Required arguments:  
-> `list` = string hook list name.  
-> `...` = extra arguments forwarded to every function in the list.  
-> Return: none  
+> Format: `hook.run(list, ...)`
+> Required arguments:
+> `list` = string hook list name.
+> `...` = extra arguments forwarded to every function in the list.
+> Return: none
 
 Runs all functions registered in a hook list.
 
@@ -345,11 +345,11 @@ When the `main.f_default` hook is executed, both functions are called.
 
 ### `hook.runFirst`
 
-> Format: `hook.runFirst(list, ...)`  
-> Required arguments:  
-> `list` = string hook list name.  
-> `...` = extra arguments forwarded to functions in the list.  
-> Return: first non-`nil` value, or `nil` if nothing handled the call.  
+> Format: `hook.runFirst(list, ...)`
+> Required arguments:
+> `list` = string hook list name.
+> `...` = extra arguments forwarded to functions in the list.
+> Return: first non-`nil` value, or `nil` if nothing handled the call.
 
 Runs functions from a hook list until one returns a non-`nil` value.
 
@@ -367,11 +367,11 @@ If this function returns a path, later hooks in the same list are not called.
 
 ### `hook.stop`
 
-> Format: `hook.stop(list, name)`  
-> Required arguments:  
-> `list` = string hook list name.  
-> `name` = registered hook name.  
-> Return: none  
+> Format: `hook.stop(list, name)`
+> Required arguments:
+> `list` = string hook list name.
+> `name` = registered hook name.
+> Return: none
 
 Removes a hook from a list.
 
@@ -385,11 +385,11 @@ Below is the list of hook entry points currently exposed by default scripts.
 
 ### `launchFight`
 
-> Format: `hook.add("launchFight", name, func)`  
-> Callback arguments:  
-> `common` = table temporary Common lists for this match.  
-> `t` = table resolved `launchFight()` data.  
-> `data` = table original argument table passed to `launchFight()`.  
+> Format: `hook.add("launchFight", name, func)`
+> Callback arguments:
+> `common` = table temporary Common lists for this match.
+> `t` = table resolved `launchFight()` data.
+> `data` = table original argument table passed to `launchFight()`.
 
 Called right before `start.f_selectLoading()` / `loadStart()`.
 
@@ -422,15 +422,15 @@ end)
 
 ### `loop`
 
-> Format: `hook.add("loop", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("loop", name, func)`
+> Callback arguments: none
 
 Called at the start of `global.lua` `loop()`.
 
 ### `loop#[gamemode]`
 
-> Format: `hook.add("loop#[gamemode]", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("loop#[gamemode]", name, func)`
+> Callback arguments: none
 
 Called at the start of `global.lua` `loop()`, but limited to the current game mode.
 
@@ -446,25 +446,25 @@ end)
 
 ### `main.f_commandLine`
 
-> Format: `hook.add("main.f_commandLine", name, func)`  
-> Callback arguments:  
-> `t` = table parsed quick-vs player entries.  
-> `flags` = table raw command line flags.  
-> `t_teamMode` = table team mode values for both sides.  
-> `t_numChars` = table team sizes for both sides.  
-> `t_matchWins` = table match win settings.  
-> `t_params` = table extra `loadStart()` params that will be appended later.  
+> Format: `hook.add("main.f_commandLine", name, func)`
+> Callback arguments:
+> `t` = table parsed quick-vs player entries.
+> `flags` = table raw command line flags.
+> `t_teamMode` = table team mode values for both sides.
+> `t_numChars` = table team sizes for both sides.
+> `t_matchWins` = table match win settings.
+> `t_params` = table extra `loadStart()` params that will be appended later.
 
 Called during command line quick-vs setup, before loading starts.
 
 ### `main.f_commandLine.player`
 
-> Format: `hook.add("main.f_commandLine.player", name, func)`  
-> Callback arguments:  
-> `entry` = table current parsed player entry.  
-> `flags` = table raw command line flags.  
-> `num` = int player number from `-pN`.  
-> `player` = int team side, `1` or `2`.  
+> Format: `hook.add("main.f_commandLine.player", name, func)`
+> Callback arguments:
+> `entry` = table current parsed player entry.
+> `flags` = table raw command line flags.
+> `num` = int player number from `-pN`.
+> `player` = int team side, `1` or `2`.
 
 Called once for every parsed `-pN` quick-vs entry.
 
@@ -472,17 +472,17 @@ Useful for custom command line parameters.
 
 ### `main.f_default`
 
-> Format: `hook.add("main.f_default", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("main.f_default", name, func)`
+> Callback arguments: none
 
 Called after base mode defaults are initialized.
 
 ### `main.t_itemname`
 
-> Format: `hook.add("main.t_itemname", name, func)`  
-> Callback arguments:  
-> `t` = table current menu table.  
-> `item` = int selected item index.  
+> Format: `hook.add("main.t_itemname", name, func)`
+> Callback arguments:
+> `t` = table current menu table.
+> `item` = int selected item index.
 
 Called from mode handlers after default mode setup.
 
@@ -490,29 +490,29 @@ Useful for enabling or disabling extra mode-specific behavior from an external m
 
 ### `main.menu.loop`
 
-> Format: `hook.add("main.menu.loop", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("main.menu.loop", name, func)`
+> Callback arguments: none
 
 Called at the start of the shared main menu loop.
 
 ### `menu.menu.loop`
 
-> Format: `hook.add("menu.menu.loop", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("menu.menu.loop", name, func)`
+> Callback arguments: none
 
 Called at the start of submenu loops in `menu.lua`.
 
 ### `options.menu.loop`
 
-> Format: `hook.add("options.menu.loop", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("options.menu.loop", name, func)`
+> Callback arguments: none
 
 Called at the start of submenu loops in `options.lua`.
 
 ### `options.default`
 
-> Format: `hook.add("options.default", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("options.default", name, func)`
+> Callback arguments: none
 
 Called after restoring default option values.
 
@@ -520,9 +520,9 @@ Useful for resetting module-owned config values.
 
 ### `options.save`
 
-> Format: `hook.add("options.save", name, func)`  
-> Callback arguments:  
-> `reload` = bool whether saving this options change will reload the engine.  
+> Format: `hook.add("options.save", name, func)`
+> Callback arguments:
+> `reload` = bool whether saving this options change will reload the engine.
 
 Called from `options.f_saveCfg()` after the main config file is saved and before any reload is triggered.
 
@@ -532,9 +532,9 @@ Useful for modules that keep their own config files and should save them only wh
 
 ### `main.f_addChar.files`
 
-> Format: `hook.add("main.f_addChar.files", name, func)`  
-> Callback arguments:  
-> `char` = table character data table being appended to `main.t_selChars`.  
+> Format: `hook.add("main.f_addChar.files", name, func)`
+> Callback arguments:
+> `char` = table character data table being appended to `main.t_selChars`.
 
 Called after default file path resolution for a newly added playable character.
 
@@ -542,10 +542,10 @@ Useful for resolving custom file fields.
 
 ### `main.selectDef.options`
 
-> Format: `hook.add("main.selectDef.options", name, func)`  
-> Callback arguments:  
-> `t_selOptions` = table parsed select.def options table.  
-> `lineCase` = string lowercased version of the parsed line.  
+> Format: `hook.add("main.selectDef.options", name, func)`
+> Callback arguments:
+> `t_selOptions` = table parsed select.def options table.
+> `lineCase` = string lowercased version of the parsed line.
 
 Called for each `[Options]` line in `select.def`.
 
@@ -553,9 +553,9 @@ Useful for parsing custom module parameters.
 
 ### `main.selectDef.defaults`
 
-> Format: `hook.add("main.selectDef.defaults", name, func)`  
-> Callback arguments:  
-> `t_selOptions` = table parsed select.def options table.  
+> Format: `hook.add("main.selectDef.defaults", name, func)`
+> Callback arguments:
+> `t_selOptions` = table parsed select.def options table.
 
 Called after default select.def option values are assigned.
 
@@ -565,33 +565,33 @@ Useful for injecting fallback values when custom options are missing.
 
 ### `start.f_selectScreen`
 
-> Format: `hook.add("start.f_selectScreen", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("start.f_selectScreen", name, func)`
+> Callback arguments: none
 
 Called during the select screen loop.
 
 ### `start.f_selectVersus`
 
-> Format: `hook.add("start.f_selectVersus", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("start.f_selectVersus", name, func)`
+> Callback arguments: none
 
 Called during the versus screen loop.
 
 ### `start.f_selectReset`
 
-> Format: `hook.add("start.f_selectReset", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("start.f_selectReset", name, func)`
+> Callback arguments: none
 
 Called near the end of `start.f_selectReset()`.
 
 ### `start.f_selectReset.side`
 
-> Format: `hook.add("start.f_selectReset.side", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `hardReset` = bool whether this is a full reset.  
-> `preserveProgress` = bool whether mode progress is preserved.  
-> `state` = table `start.p[side]` table for this side.  
+> Format: `hook.add("start.f_selectReset.side", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `hardReset` = bool whether this is a full reset.
+> `preserveProgress` = bool whether mode progress is preserved.
+> `state` = table `start.p[side]` table for this side.
 
 Called once for each side during `start.f_selectReset()`.
 
@@ -599,20 +599,20 @@ Use this to reset module-owned side state.
 
 ### `start.f_selectChallenger.resume`
 
-> Format: `hook.add("start.f_selectChallenger.resume", name, func)`  
-> Callback arguments:  
-> `resume` = table resume snapshot that will be restored.  
-> `winnerSide` = int winning side from challenger match.  
-> `challengerState` = table challenger select state snapshot.  
+> Format: `hook.add("start.f_selectChallenger.resume", name, func)`
+> Callback arguments:
+> `resume` = table resume snapshot that will be restored.
+> `winnerSide` = int winning side from challenger match.
+> `challengerState` = table challenger select state snapshot.
 
 Lets modules preserve additional winner-side state when a challenger interrupts arcade flow and control returns to the resumed run.
 
 ### `start.f_selectMode.luaPath`
 
-> Format: `hook.add("start.f_selectMode.luaPath", name, func)`  
-> Callback arguments:  
-> `path` = string current Lua path.  
-> Return: string or `nil`  
+> Format: `hook.add("start.f_selectMode.luaPath", name, func)`
+> Callback arguments:
+> `path` = string current Lua path.
+> Return: string or `nil`
 
 Called through `hook.runFirst()`.
 
@@ -620,12 +620,12 @@ Return a non-`nil` string to override the mode Lua path.
 
 ### `start.selectScreen.teamMenu`
 
-> Format: `hook.add("start.selectScreen.teamMenu", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `list` = table team menu items for this side.  
-> `params` = table resolved team menu item names.  
-> `itemname_order` = table resolved item render order.  
+> Format: `hook.add("start.selectScreen.teamMenu", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `list` = table team menu items for this side.
+> `params` = table resolved team menu item names.
+> `itemname_order` = table resolved item render order.
 
 Called while building the team menu.
 
@@ -633,12 +633,12 @@ Use this to append custom team mode entries.
 
 ### `start.f_teamMenu.input`
 
-> Format: `hook.add("start.f_teamMenu.input", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `t` = table team menu items.  
-> `t_cmd` = table command owners for this menu.  
-> Return: any non-`nil` value if input was handled.  
+> Format: `hook.add("start.f_teamMenu.input", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `t` = table team menu items.
+> `t_cmd` = table command owners for this menu.
+> Return: any non-`nil` value if input was handled.
 
 Called through `hook.runFirst()`.
 
@@ -646,15 +646,15 @@ Use it for custom left/right value handling on new team menu items.
 
 ### `start.f_teamMenu.drawItemValue`
 
-> Format: `hook.add("start.f_teamMenu.drawItemValue", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `t` = table team menu items.  
-> `i` = int current item index.  
-> `x` = number item draw X offset.  
-> `y` = number item draw Y offset.  
-> `valueCfg` = table team menu value config.  
-> Return: any non-`nil` value if drawing was handled.  
+> Format: `hook.add("start.f_teamMenu.drawItemValue", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `t` = table team menu items.
+> `i` = int current item index.
+> `x` = number item draw X offset.
+> `y` = number item draw Y offset.
+> `valueCfg` = table team menu value config.
+> Return: any non-`nil` value if drawing was handled.
 
 Called through `hook.runFirst()`.
 
@@ -662,12 +662,12 @@ Use it to draw icons or custom values for module-defined team menu entries.
 
 ### `start.f_teamMenu.confirm`
 
-> Format: `hook.add("start.f_teamMenu.confirm", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `t` = table team menu items.  
-> `t_cmd` = table command owners for this menu.  
-> Return: table or `nil`.  
+> Format: `hook.add("start.f_teamMenu.confirm", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `t` = table team menu items.
+> `t_cmd` = table command owners for this menu.
+> Return: table or `nil`.
 
 Called through `hook.runFirst()`.
 
@@ -693,33 +693,33 @@ end)
 
 ### `start.f_selectMenu.selected`
 
-> Format: `hook.add("start.f_selectMenu.selected", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `member` = int team member slot.  
-> `entry` = table newly selected member entry.  
-> `state` = table `start.p[side]`.  
-> `player` = int controlling player number.  
+> Format: `hook.add("start.f_selectMenu.selected", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `member` = int team member slot.
+> `entry` = table newly selected member entry.
+> `state` = table `start.p[side]`.
+> `player` = int controlling player number.
 
 Called after a character is confirmed on the select screen.
 
 ### `start.launchFight.selected`
 
-> Format: `hook.add("start.launchFight.selected", name, func)`  
-> Callback arguments:  
-> `side` = int team side, `1` or `2`.  
-> `member` = int team member slot.  
-> `entry` = table newly inserted member entry.  
-> `state` = table `start.p[side]`.  
-> `t` = table resolved `launchFight()` data.  
+> Format: `hook.add("start.launchFight.selected", name, func)`
+> Callback arguments:
+> `side` = int team side, `1` or `2`.
+> `member` = int team member slot.
+> `entry` = table newly inserted member entry.
+> `state` = table `start.p[side]`.
+> `t` = table resolved `launchFight()` data.
 
 Called after a character is inserted directly through `launchFight()`.
 
 ### `start.f_selectLoading.member`
 
-> Format: `hook.add("start.f_selectLoading.member", name, func)`  
-> Callback arguments:  
-> `v` = table per-member loading table.  
+> Format: `hook.add("start.f_selectLoading.member", name, func)`
+> Callback arguments:
+> `v` = table per-member loading table.
 
 Called for every selected fighter before `loadStart()` params are built.
 
@@ -737,11 +737,11 @@ This produces `loadStart()` params like `p1.1.map.myflag=1`.
 
 ### `start.f_lifeRecovery`
 
-> Format: `hook.add("start.f_lifeRecovery", name, func)`  
-> Callback arguments:  
-> `lifeMax` = number fighter max life.  
-> `fighter` = table fighter stats/state table from match results.  
-> Return: number or `nil`.  
+> Format: `hook.add("start.f_lifeRecovery", name, func)`
+> Callback arguments:
+> `lifeMax` = number fighter max life.
+> `fighter` = table fighter stats/state table from match results.
+> Return: number or `nil`.
 
 Called through `hook.runFirst()`.
 
@@ -751,71 +751,71 @@ Return a value to override the default between-match life recovery formula. Retu
 
 ### `game.result_init`
 
-> Format: `hook.add("game.result_init", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.result_init", name, func)`
+> Callback arguments: none
 
 Called on the first frame of the win / results screen.
 
 ### `game.result`
 
-> Format: `hook.add("game.result", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.result", name, func)`
+> Callback arguments: none
 
 Called from the second frame onward on the win / results screen.
 
 ### `game.victory_init`
 
-> Format: `hook.add("game.victory_init", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.victory_init", name, func)`
+> Callback arguments: none
 
 Called on the first frame of the victory screen.
 
 ### `game.victory`
 
-> Format: `hook.add("game.victory", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.victory", name, func)`
+> Callback arguments: none
 
 Called from the second frame onward on the victory screen.
 
 ### `game.continue_init`
 
-> Format: `hook.add("game.continue_init", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.continue_init", name, func)`
+> Callback arguments: none
 
 Called on the first frame of the continue screen.
 
 ### `game.continue`
 
-> Format: `hook.add("game.continue", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.continue", name, func)`
+> Callback arguments: none
 
 Called from the second frame onward on the continue screen.
 
 ### `game.hiscore_init`
 
-> Format: `hook.add("game.hiscore_init", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.hiscore_init", name, func)`
+> Callback arguments: none
 
 Called on the first frame of the hiscore screen.
 
 ### `game.hiscore`
 
-> Format: `hook.add("game.hiscore", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.hiscore", name, func)`
+> Callback arguments: none
 
 Called from the second frame onward on the hiscore screen.
 
 ### `game.challenger_init`
 
-> Format: `hook.add("game.challenger_init", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.challenger_init", name, func)`
+> Callback arguments: none
 
 Called on the first frame of the challenger screen.
 
 ### `game.challenger`
 
-> Format: `hook.add("game.challenger", name, func)`  
-> Callback arguments: none  
+> Format: `hook.add("game.challenger", name, func)`
+> Callback arguments: none
 
 Called from the second frame onward on the challenger screen.
 
@@ -829,9 +829,9 @@ These pre-made helpers are intended for Arcade Paths and Story Mode arcs.
 
 ### <a name="functions_launchfight"></a><a name="arcs_functions_launchfight">`launchFight`</a>
 
-> Format: `launchFight{args}`  
-> Required arguments: none  
-> Return: bool. Returns `false` if further Lua script execution should stop, based on the function parameters and match result. Otherwise returns `true`.  
+> Format: `launchFight{args}`
+> Required arguments: none
+> Return: bool. Returns `false` if further Lua script execution should stop, based on the function parameters and match result. Otherwise returns `true`.
 
 Optional arguments:
 
@@ -859,8 +859,8 @@ List of characters to assign to p1 team side. Character names or paths should be
 * default arcade path: characters chosen on the select screen
 * default story mode: previously assigned characters
 
-**p1pal** = int or table  
-* If it's an int, it forces a particular palette for the whole teamside 1. 
+**p1pal** = int or table
+* If it's an int, it forces a particular palette for the whole teamside 1.
 * If it's a table, it forces a palette for each member in order, i.e. {1, 4, 5, 2}.
 
 **p1numchars** = int
@@ -905,8 +905,8 @@ List of characters to assign to p2 team side. Character names or paths should be
 * default arcade path: random characters with the selected `order`, up to the team size chosen on the select screen
 * default story mode: one random character with the selected `order`
 
-**p2pal** = int or table  
-* If it's an int, it forces a particular palette for the whole teamside 2. 
+**p2pal** = int or table
+* If it's an int, it forces a particular palette for the whole teamside 2.
 * If it's a table, it forces a palette for each member in order, i.e. {1, 4, 5, 2}.
 
 **p2numchars** = int
@@ -1032,9 +1032,9 @@ launchFight{
 
 ### <a name="arcs_functions_launchstoryboard">`launchStoryboard`</a>
 
-> Format: `launchStoryboard(path)`  
-> Required arguments: path of the storyboard to execute.  
-> Return: bool. Returns `false` if the storyboard does not exist, otherwise `true`.  
+> Format: `launchStoryboard(path)`
+> Required arguments: path of the storyboard to execute.
+> Return: bool. Returns `false` if the storyboard does not exist, otherwise `true`.
 
 Example:
 

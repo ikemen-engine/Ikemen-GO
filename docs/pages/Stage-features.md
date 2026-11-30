@@ -1,6 +1,6 @@
 # <a name="changed">Changes to Stage Parameters</a>
 
-Some stage parameters are carried over from MUGEN, but with their functionality altered.  
+Some stage parameters are carried over from MUGEN, but with their functionality altered.
 
 ## <a name="changed_camera">[Camera]</a>
 
@@ -12,92 +12,83 @@ In addition to new parameters, reflections now support all of the same parameter
 
 ### <a name="changed_reflection_layerno">layerno</a>
 
->layerno = *layer_number* (int)  
->Specifies the stage layer on which the reflection will be drawn  
+>layerno = *layer_number* (int)
+>Specifies the stage layer on which the reflection will be drawn
 
-Stage reflections can now use `layerno = -1` in order to draw the reflections behind layer 0. This allows reflection effects such as water puddles.  
-
+Stage reflections can now use `layerno = -1` in order to draw the reflections behind layer 0. This allows reflection effects such as water puddles.
 
 ### <a name="changed_reflection_offset">Offset</a>
 
->offset = *offset_x*, *offset_y* (float, float)  
->Specifies the offset at which reflections will be drawn.  
+>offset = *offset_x*, *offset_y* (float, float)
+>Specifies the offset at which reflections will be drawn.
 
-The `offset` parameter will offset the player's reflection by `offset_x`,`offset_y` amount.  
-
+The `offset` parameter will offset the player's reflection by `offset_x`,`offset_y` amount.
 
 ### <a name="changed_reflection_window">Window</a>
 
->window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)  
+>window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)
 >Specifies the size of a rectangle relative to the stage
 
 The `window` parameter forms a rectangle relative to the stage, outside of which reflections will not be drawn.
 
-
 ### <a name="changed_reflection_xscale">XScale</a>
 
->xscale= *scale* (float)  
+>xscale= *scale* (float)
 
-Determines the horizontal scale of the reflection.  
-Defaults to 1.  
-
+Determines the horizontal scale of the reflection.
+Defaults to 1.
 
 ### <a name="changed_reflection_ydelta">YDelta</a>
 
->ydelta = *delta* (float)  
+>ydelta = *delta* (float)
 
-Determines how closely the reflection will follow the player's movement in the y-axis. A `ydelta` value of 1 will make no change, a value of 0 will make the reflection not move in the y-axis, and other values scale linearly.  
-Defaults to 1.  
-
+Determines how closely the reflection will follow the player's movement in the y-axis. A `ydelta` value of 1 will make no change, a value of 0 will make the reflection not move in the y-axis, and other values scale linearly.
+Defaults to 1.
 
 ## <a name="changed_shadow">[Shadow]</a>
 
 ### <a name="changed_shadow_color">Color</a>
 
-The `color` parameter will be disabled if the stage's `mugenversion` is 1.1 and its `ikemenversion` is 0.  
-
+The `color` parameter will be disabled if the stage's `mugenversion` is 1.1 and its `ikemenversion` is 0.
 
 ### <a name="changed_shadow_offset">Offset</a>
 
->offset = *offset_x*, *offset_y* (float, float)  
->Specifies the offset at which shadows will be drawn.  
+>offset = *offset_x*, *offset_y* (float, float)
+>Specifies the offset at which shadows will be drawn.
 
-The `offset` parameter will offset the player's shadow by `offset_x`,`offset_y` amount.  
-
+The `offset` parameter will offset the player's shadow by `offset_x`,`offset_y` amount.
 
 ### <a name="changed_shadow_window">Window</a>
 
->window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)  
+>window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)
 >Specifies the size of a rectangle relative to the stage
 
 The `window` parameter forms a rectangle relative to the stage, outside of which shadows will not be drawn.
 
-
 ### <a name="changed_shadow_xscale">XScale</a>
 
->xscale= *scale* (float)  
+>xscale= *scale* (float)
 
-Determines the horizontal scale of the shadow.  
-Defaults to 1.  
-
+Determines the horizontal scale of the shadow.
+Defaults to 1.
 
 ### <a name="changed_shadow_ydelta">YDelta</a>
 
->ydelta = *delta* (float)  
+>ydelta = *delta* (float)
 
-Determines how closely the shadow will follow the player's movement in the y-axis. A `ydelta` value of 1 will make no change, a value of 0 will make the shadow not move in the y-axis, and other values scale linearly.  
-Defaults to 1.  
+Determines how closely the shadow will follow the player's movement in the y-axis. A `ydelta` value of 1 will make no change, a value of 0 will make the shadow not move in the y-axis, and other values scale linearly.
+Defaults to 1.
 
 ### Changed Y Tilespacing from WinMugen</a>
 
->tilespacing = *tilespacing_x*, *tilespacing_y* (float, float)  
->Specifies the spacing between tiles in every axis.  
+>tilespacing = *tilespacing_x*, *tilespacing_y* (float, float)
+>Specifies the spacing between tiles in every axis.
 
 Tilespacing in WinMugen can be declared as a single parameter instead of two. If your WinMugen stage looks bad, it's probably this. Just repeat the tilespacing for both axis to fix it.
 
 # <a name="new">New Stage Parameters</a>
 
-Below are new parameters exclusive to Ikemen GO.  
+Below are new parameters exclusive to Ikemen GO.
 
 ## <a name="new_camera">[Camera]</a>
 
@@ -117,7 +108,7 @@ This function is a replicate the zoom behavior of the legacy IKEMEN engine.
 
 ### <a name="new_camera_autocenter">AutoCenter</a>
 
-Always try to keep the camera centered between the characters. When this parameter is enabled, the `Tension` value is only used to calculate the camera zoom.  
+Always try to keep the camera centered between the characters. When this parameter is enabled, the `Tension` value is only used to calculate the camera zoom.
 
 ### <a name="new_camera_boundhighzoomdelta">BoundHighZoomDelta</a>
 
@@ -151,7 +142,6 @@ For backgrounds using either only `ZoomDelta` or both `ZoomDelta` and vertical (
   - `ZoomDelta = 0.4` => `BoundHighZoomDelta = 4.7`,
   - `ZoomDelta = 0.7`, `Delta=?, 0.7` => `BoundHighZoomDelta = 1.375`.
 
-
 ### <a name="new_camera_verticalfollowzoomdelta">VerticalFollowZoomDelta</a>
 
 >VerticalFollowZoomDelta = _vf_zoom_delta_ (float)<br/>
@@ -159,41 +149,34 @@ For backgrounds using either only `ZoomDelta` or both `ZoomDelta` and vertical (
 
 Automatically increases `VerticalFollow` when the current camera zoom is not at minimum (`ZoomOut`). Default value is 0 (constant `VerticalFollow`). For values above 0, the value of `VerticalFollow` is increased by the amount of _`current_zoom_in`_ multiplied by _`vf_zoom_delta`_, where _`current_zoom_in`_ is the difference between the _current_ camera zoom value and the _minimum_ camera zoom (as set by `ZoomOut`).
 
-
 ### <a name="new_camera_far">Far</a>
 
 Define the far plane of the view frustum when the 3D model is rendered
 
-
 ### <a name="new_camera_fov">fov</a>
 
->fov= *fov* (float)  
+>fov= *fov* (float)
 
 Field of view of the camera when the 3d model is rendered.
 
-
 ### <a name="new_camera_lowestcap">LowestCap</a>
 
-Enabling this parameter allows the camera to also zoom out when players are close to each other but reach the vertical end of the stage.  
-Defaults to 0. Before Ikemen GO 1.0, the camera was hardcoded to act as if `lowestcap = 1`.  
-
+Enabling this parameter allows the camera to also zoom out when players are close to each other but reach the vertical end of the stage.
+Defaults to 0. Before Ikemen GO 1.0, the camera was hardcoded to act as if `lowestcap = 1`.
 
 ### <a name="new_camera_near">Near</a>
 
 Define the near plane of the view frustum when the 3D model is rendered
 
-
 ### <a name="new_camera_tensionvel">TensionVel</a>
 
-Sets default `tension` correction speed, or how fast the camera will track the players horizontally. Differences can be noticed when a character teleports from one side of the screen to another in the x-axis. Defaults to 1.  
-  
-This parameter also affects how fast the stage camera will zoom.
+Sets default `tension` correction speed, or how fast the camera will track the players horizontally. Differences can be noticed when a character teleports from one side of the screen to another in the x-axis. Defaults to 1.
 
+This parameter also affects how fast the stage camera will zoom.
 
 ### <a name="new_camera_yshift">YShift</a>
 
 Define the y shift value of the camera when 3D model is rendered
-
 
 ### <a name="new_camera_yscrollspeed">YScrollSpeed</a>
 
@@ -204,16 +187,13 @@ This parameter can be used to unconditionally slow down the speed at which the c
 
 This can be applied e.g. to slow down vertical scrolling when the camera is in the _<q>Y Tension</q>_ mode (when `TensionLow` and `TensionHigh` are set), as the value of `VerticalFollow` is not applied in this case, especially if a zoom slowdown was also applied using parameters such as [`TensionVel`](Stage-features.md#new_camera_tensionvel) or [`ZoomOutSpeed`](Stage-features.md#new_camera_zoomoutspeed).
 
-
 ### <a name="new_camera_zoomanchor">ZoomAnchor</a>
 
 This parameter brings back previous zoom out behavior from Ikemen GO 0.98.2. When the `ZoomAnchor` paramater is set to `bottom`, an "anchor" is placed in the bottom side of the screen, preventing the zoom to go beyond that. Any other parameter will default to `center` (Mugen 1.1 behavior).
 
-
 ### <a name="new_camera_zoomindelay">ZoomInDelay</a>
 
-Makes the camera wait the specified number of frames before zooming in.  
-
+Makes the camera wait the specified number of frames before zooming in.
 
 ### <a name="new_camera_zoominspeed">ZoomInSpeed</a>
 
@@ -221,7 +201,6 @@ Makes the camera wait the specified number of frames before zooming in.
 >Set to a value between 0 and 1 to slow down the speed at which the camera zooms in. Defaults to 1.
 
 This parameter can be used to unconditionally slow down the speed at which the camera zooms in. The rate of change of zoom is simply multiplied by the set _`speed_factor`_ at each frame. The default value is 1, which is the fastest zoom speed, matching MUGEN 1.1.
-
 
 ### <a name="new_camera_zoomoutspeed">ZoomOutSpeed</a>
 
@@ -234,39 +213,36 @@ As opposed to [`TensionVel`](Stage-features.md#new_camera_tensionvel), this will
 
 ### <a name="new_ztension">Ztension</a> (nightly build only)
 
->Ztension = *ztension* (int)  
->Specifies the Z distance player is from the screen edge before camera starts to move
-up or down. 
+>Ztension = *ztension* (int)
+>Specifies the Z distance player is from the screen edge before camera starts to move up or down.
 
 ### <a name="new_ztensionvel">ZtensionVel</a> (nightly build only)
 
->ZtensionVel = *ztensionvel* (float)  
+>ZtensionVel = *ztensionvel* (float)
 >Sets default ztension correction speed, or how fast the camera will track the players the z-axis. Differences can be noticed when a character teleports from one side of the screen to another in the z-axis. Defaults to 1.
 
-This parameter also affects how fast the stage camera will zoom when moving in the z-axis. 
+This parameter also affects how fast the stage camera will zoom when moving in the z-axis.
 
 ### <a name="new_zboundtop">ZBoundTop</a> (nightly build only)
 
->Zboundtop = *zboundtop* (int)  
->Top bound of Z camera, Top is a negative number. Make it more negative if you want the
-camera to be able to move further in the negative Z direction.  
+>Zboundtop = *zboundtop* (int)
+>Top bound of Z camera, Top is a negative number. Make it more negative if you want the camera to be able to move further in the negative Z direction.
 
 ### <a name="new_zboundbot">ZBoundBot</a> (nightly build only)
 
->Zboundbot = *zboundbot* (int)  
->Bot is usually a positive number. Increase it to let the camera
-move further in the positive Z direction.  
+>Zboundbot = *zboundbot* (int)
+>Bot is usually a positive number. Increase it to let the camera move further in the positive Z direction.
 
 ### <a name="new_zautocenter">ZAutocenter</a> (nightly build only)
 
->ZAutocenter = *ZAutocenter* (bool)  
->Always try to keep the camera centered between the characters. When this parameter is enabled, the ztension value is only used to calculate the camera zoom.  
+>ZAutocenter = *ZAutocenter* (bool)
+>Always try to keep the camera centered between the characters. When this parameter is enabled, the ztension value is only used to calculate the camera zoom.
 
 ## <a name="new_constants">[Constants]</a>
 
 Stages in Ikemen GO can have float type constant variables set under stage's DEF *[Constants]* section. In-game these constant variables are detectable by all characters via [StageConst](Triggers-(new).md#new_stageconst) trigger. Constant variable names should not have spaces and brackets.
 
-**Nightly build only:**  
+**Nightly build only:**
 In the nightly build, stage constants are auto-typed. They can carry ints, floats or strings.
 
 ```ini
@@ -275,9 +251,7 @@ WaterGround = 1
 FloorType = "wood"; nightly build only
 ```
 
-
 ## <a name="new_info">[Info]</a>
-
 
 ### <a name="new_info_attachedchar">AttachedChar</a>
 
@@ -308,15 +282,14 @@ AttachedChar4 = stages/myStage/stageInteraction4.def
 
 ### <a name="new_info_ikemenversion">IkemenVersion</a>
 
-Identifies which engine version the stage was made for. May alter behavior of certain features.  
-
+Identifies which engine version the stage was made for. May alter behavior of certain features.
 
 ### <a name="new_info_roundxdef">RoundXDef</a>
 
 `RoundXDef` parameters can be used to preload more than 1 stage before match and swap to it at particular round. *X* in parameter name refers to round number and the parameter points to stage DEF file. The last loaded stage remains if the next round doesn't have `RoundXDef` parameter assigned. The specified path can be relative to the main stage DEF file, *data* directory, or top ikemen directory.
-  
+
 Note: Values read from the `RoundXDef`, `AttachedChar` and `Music` sections will be read from the main stage instead of each individual preloaded stage. This means that, for instance, you should define the music that plays in each round in the main stage DEF file rather than in each individual stage.
-  
+
 Hint: The main stage itself can be either a normal stage (in such case assigning `round1def` parameter doesn't make much sense) or a "shell" for example with only *[Info]* and *[Music]* sections, if it's meant to be used just to load particular `RoundXDef` parameters combination.
 
 *Example:*
@@ -331,30 +304,29 @@ round3def = stages/kfm_night.def
 
 If set to 1, main stage, as well as stages loaded via [RoundXDef](Stage-features.md#new_info_roundxdef) parameters, will show up in ascending order (regardless of round numbers assigned in `RoundXDef` parameters), looped over if needed.
 
-
 ## <a name="model">[Model]</a>
 
 ### <a name="model_environment">Environment</a>
 
->Environment= *hdr_file* (string)  
+>Environment= *hdr_file* (string)
 
 Filename of a hdr file. Controls the image based lighting of the 3d model.
 
 ### <a name="model_environmentintensity">EnvironmentIntensity</a>
 
->EnvironmentIntensity= *environmentintensity* (float)  
+>EnvironmentIntensity= *environmentintensity* (float)
 
 Controls the contribution of image based lighting to the render result of the 3d model
 
 ### <a name="model_offset">Offset</a>
 
->Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)  
+>Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)
 
 X, Y, and Z coordinates of the 3d model
 
 ### <a name="model_scale">Scale</a>
 
->Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)  
+>Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)
 
 X, Y, and Z scale of the 3d model
 
@@ -380,8 +352,8 @@ round2.bgmvolume    = 100,   90,   100
 
 ### <a name="music_bgmusicfinal">final.bgmusic</a>
 
-Behaves like bgmusic, but refers to a track that should play on the final round.  
-Note: A round is considered "final" when even a draw game will end the match. So it may vary with the maximum draw games setting.  
+Behaves like bgmusic, but refers to a track that should play on the final round.
+Note: A round is considered "final" when even a draw game will end the match. So it may vary with the maximum draw games setting.
 
 Optional adjustments:
 * `final.bgmloopstart`
@@ -416,7 +388,6 @@ Optional adjustments:
 * `victory.bgmloopstart`
 * `victory.bgmloopend`
 * `victory.bgmvolume`
-
 
 ## <a name="new_playerinfo">[PlayerInfo]</a>
 
@@ -468,7 +439,6 @@ Movement limits using stage local coordinates. `TopBound` is the back limit. Set
 
 Movement limits using stage local coordinates. `BotBound` is the front limit. Set `TopBound` below `BotBound` to enable Z-axis movement.
 
-
 ## <a name="new_scaling">[Scaling]</a>
 
 Stages can enable Z-axis movement and scale characters based on their depth. Originally available in beta versions of DOS MUGEN, these stage parameters are supported again in Ikemen GO.
@@ -515,8 +485,8 @@ Scale multiplier at `BotZ`. Defaults to 1 (normal size); 0.5 means half size.
 
 ### <a name="new_scaling_depthtoscreen">DepthToScreen</a>
 
-Determines how a player's Z position affects their Y offset on screen, enabling finer control of perspective. Defaults to 1, which means 1 pixel in Z space equates to 1 pixel in vertical screen space.  
-  
+Determines how a player's Z position affects their Y offset on screen, enabling finer control of perspective. Defaults to 1, which means 1 pixel in Z space equates to 1 pixel in vertical screen space.
+
 Example:
 ```ini
 depthtoscreen = 0.5; For every 2 pixels in Z space, player is offset 1 pixel in vertical screen space
@@ -524,7 +494,7 @@ depthtoscreen = 0.5; For every 2 pixels in Z space, player is offset 1 pixel in 
 
 ## <a name="new_stageshaders">[Shaders]</a> (nightly build only)
 
-Custom shaders can be loaded through the stage and set to a bg with BGCtrl [ShaderSet](Background-features.md#shaderset-nightly-build-only).  
+Custom shaders can be loaded through the stage and set to a bg with BGCtrl [ShaderSet](Background-features.md#shaderset-nightly-build-only).
 Define the shader name and specify the file path of the shader to load.
 
 ```ini
@@ -534,8 +504,8 @@ temple_wobble = wobble.frag
 temple_disintegrate = disintegrate.frag
 ```
 
-For Vulkan, an spv file with the same name and the extension .spv added is required.  
-Custom stage bg shaders can be modified using [ModifyStageBGCtrl](State-controllers-(new).md#modifybgctrl)  
+For Vulkan, an spv file with the same name and the extension .spv added is required.
+Custom stage bg shaders can be modified using [ModifyStageBGCtrl](State-controllers-(new).md#modifybgctrl)
 
 ## <a name="new_stageinfo">[StageInfo]</a>
 
@@ -552,8 +522,7 @@ portraitscale = 4
 
 ## <a name="new_stageportrait">Stage Portraits</a>
 
-Similarly to how characters can have a portrait, stages can have a portrait displayed on the select screen. Stage portraits are stored in the SFF file of the stage in question, using the index `9000, 1` and a default resolution of 240x100. The index used can be changed in `system.def` if desired.  
-
+Similarly to how characters can have a portrait, stages can have a portrait displayed on the select screen. Stage portraits are stored in the SFF file of the stage in question, using the index `9000, 1` and a default resolution of 240x100. The index used can be changed in `system.def` if desired.
 
 # <a name="zip">Loading Stages from ZIP Archives</a>
 Similar to how Ikemen GO can load characters from ZIP archives, this functionality has been extended to stages.

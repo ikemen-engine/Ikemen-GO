@@ -41,7 +41,6 @@ For example, to start quick versus between players named *kfm* and *suave*, you 
 
 To play the same two characters in a stage named *temple*, type:
 
-
 ```ini
   ./Ikemen_GO kfm suave -s temple
 ```
@@ -91,9 +90,8 @@ General/Debug Options:
 * `-stresstest <frameskip>`: Stability test (AI matches at speed increased by *\<frameskip\>*)
 * `-speedtest`: Speed test (match speed x100)
 * `-windowed`: Disables fullscreen
-* `-tcpport`: Overrides host TCP port number [***nightly build only***]
-* `-udpport`: Overrides rollback UDP port number [***nightly build only***]
-
+* `-tcpport`: Overrides host TCP port number (nightly build only)
+* `-udpport`: Overrides rollback UDP port number (nightly build only)
 
 # <a name="common">Common files (air, cmd, const, fx, states, shaders)</a>
 
@@ -128,12 +126,12 @@ snd = mk.snd
 ```
 
 > [!NOTE]
-> The letters "F" and "S" are currently reserved and should not be used for your own prefixes.  
+> The letters "F" and "S" are currently reserved and should not be used for your own prefixes.
 
 ## <a name="common_states">States</a>
 
-Common states. These are similar to `common1.cns`, except they will be loaded regardless of the character's `DEF` file.  
-  
+Common states. These are similar to `common1.cns`, except they will be loaded regardless of the character's `DEF` file.
+
 ```ini
 States = data/functions.zss, data/action.zss, data/system.zss
 States1 = data/mystates.zss
@@ -141,7 +139,7 @@ States1 = data/mystates.zss
 
 ## <a name="common_shaders">Shaders</a> (nightly build only)
 
-Common shaders can be loaded from files containing shader definitions. The shaders are loaded by every character and can be overridden by each one's own shaders.  
+Common shaders can be loaded from files containing shader definitions. The shaders are loaded by every character and can be overridden by each one's own shaders.
 Sample file:
 
 ```ini
@@ -150,10 +148,9 @@ burn = data\burn.frag
 freeze = data\freeze.frag
 ```
 
+# <a name="cornerpush">Corner Push</a>
 
-# <a name="dizzy">Corner Push</a>
-
-Ikemen's corner push slightly differs from Mugen's. Instead of only being checked at the moment a hit connects, the velocity offset is now saved and will only be applied when the target reaches the corner. This means hitting an opponent that's a bit away from the corner can still inflict corner push on the player, unlike Mugen. This change should in theory not break any Mugen characters, so it skips backward compatibility checks.  
+Ikemen's corner push slightly differs from Mugen's. Instead of only being checked at the moment a hit connects, the velocity offset is now saved and will only be applied when the target reaches the corner. This means hitting an opponent that's a bit away from the corner can still inflict corner push on the player, unlike Mugen. This change should in theory not break any Mugen characters, so it skips backward compatibility checks.
 
 In addition, if the character has IkemenVersion, the corner push friction will depend on what the target is doing (standing, crouching, etc) like a regular hit would, instead of using a fixed, arbitrary value.
 
@@ -183,8 +180,6 @@ StateDizzyLyingDown = 6565303
 StateDizzyBirdsHelper = 6565310
 ```
 
-
-
 # <a name="modes">Game Modes</a>
 
 By default Ikemen GO supports following game modes:
@@ -212,26 +207,24 @@ By default Ikemen GO supports following game modes:
 
 Which modes are selectable in-game and how they are organized is [adjustable](Screenpack-features.md#menus) via screenpack.
 
-
-
 # <a name="states">Global states</a>
 
 In MUGEN, each character has access to three special, global states, numbered -1, -2, and -3. These states are constantly executed without the character having to be in them.
 
-State -1 generally contains state controllers that determine state transition rules based on user input (commands) or CPU instructions (AI).  
-State -2 contains other state controllers that need to be checked every tick.  
-State -3 contains state controllers which should be checked every tick unless the player is temporarily using another player's state data (for instance, when the player is being thrown).  
-  
-Once declared in one file, these states can't be assigned again in different file.  
-  
+State -1 generally contains state controllers that determine state transition rules based on user input (commands) or CPU instructions (AI).
+State -2 contains other state controllers that need to be checked every tick.
+State -3 contains state controllers which should be checked every tick unless the player is temporarily using another player's state data (for instance, when the player is being thrown).
+
+Once declared in one file, these states can't be assigned again in different file.
+
 If the character is a "helper", i.e. spawned by the `Helper` state controller, it will not have access to states -2 and -3. The helper will not access state -1 either, unless it has `keyctrl` parameter enabled.
 
-Ikemen GO works similarly, but allows for more flexibility. Each negative state can have multiple `Statedef` declarations across multiple files, appending each on top of existing ones. This allows, for example, using the `common1.cns` file for global code that affects all characters that reference it.  
-  
+Ikemen GO works similarly, but allows for more flexibility. Each negative state can have multiple `Statedef` declarations across multiple files, appending each on top of existing ones. This allows, for example, using the `common1.cns` file for global code that affects all characters that reference it.
+
 Ikemen GO also allows helpers to access states -2 and -3 through the [keyctrl](State-controllers-(changed).md#changed_helper_keyctrl) parameter.
 
 Most notably, Ikemen GO also offers 2 new global states:
-* StateDef -4: This state functions like State -2, except that is not halted by Pause/SuperPause and can be used by helpers without any limitations (even if keyctrl is set to 0).  
+* StateDef -4: This state functions like State -2, except that is not halted by Pause/SuperPause and can be used by helpers without any limitations (even if keyctrl is set to 0).
 * StateDef +1: This state functions like State -4, except that it is processed after the character's current state. This allows some checks that are not possible in negative states.
 
 States in Ikemen GO are processed in this order: `-4`, `-3`, `-2`, `-1`, `normal states`, `+1`
@@ -239,12 +232,11 @@ States in Ikemen GO are processed in this order: `-4`, `-3`, `-2`, `-1`, `normal
 **Global state execution quick reference**
 State | Pause | Custom State | Helper States
 --- | :---: | :---:| :---:
--4 | ✔️ | ✔️ | ✔️ 
+-4 | ✔️ | ✔️ | ✔️
 -3 | ❌ | ❌ | ❌
 -2 | ❌ | ✔️ | ❌
 -1 | ❌ | ❌ | ❌
 +1 | ✔️ | ✔️ | ✔️
-
 
 # <a name="guardbreak">Guard Break mechanics</a>
 
@@ -269,11 +261,9 @@ StateGuardBreakHit = 6565400
 StateGuardBreakRecover = 6565401
 ```
 
-
 # <a name="inputoptions">Input Options</a>
 
 The `config.ini` file allows setting some extra input options.
-
 
 ## <a name="inputoptions_buttonassist">Button Assist</a>
 
@@ -284,32 +274,30 @@ Because many players are used to this extra leniency, Ikemen GO offers the optio
 ButtonAssist = 1
 ```
 
-
 ## <a name="inputoptions_socdresolution">SOCD Resolution</a>
 
 This setting allows defining how you want SOCD (simultaneous opposing cardinal directions) to be resolved by the engine. In other words, you can define what should happen if a player presses forward and back or up and down simultaenously.
 
->0 = No resolution  
->Allows pressing both directions at the same time. Mugen behavior.  
->  
->1 = Last input priority  
->Only the last direction is registered.  
->  
->2 = Absolute priority  
+>0 = No resolution
+>Allows pressing both directions at the same time. Mugen behavior.
+>
+>1 = Last input priority
+>Only the last direction is registered.
+>
+>2 = Absolute priority
 >F has priority over B. U has priority over D.
->  
->3 = First direction priority  
->Only the first direction is registered.  
->  
->4 = Deny either direction  
->Nothing happens. Ikemen behavior up until version 0.99. Default behavior.  
+>
+>3 = First direction priority
+>Only the first direction is registered.
+>
+>4 = Deny either direction
+>Nothing happens. Ikemen behavior up until version 0.99. Default behavior.
 
-Currently this feature only works in offline play. During netplay type 4 is enforced.  
+Currently this feature only works in offline play. During netplay type 4 is enforced.
 
 ```ini
 SOCDResolution = 4
 ```
-
 
 # <a name="guarding_frameadvantage">Guarding and frame advantage</a>
 
@@ -322,14 +310,13 @@ Because of this change and to maintain backward compatibility, Mugen characters 
 > [!NOTE]
 > For these reasons, frame data scripts developed for Mugen may be off by 1 frame when used in Ikemen GO.
 
-
 # <a name="gamepads">Gamepads (GameControllerDb.txt)</a>
 
 IKEMEN GO uses **SDL's GameController system** for gamepads. SDL turns your device's **raw hardware inputs** into a **standardized controller layout** (A/B/X/Y, Back/Start, L1/R1, etc.) using a mapping database.
 
 That means there are **two separate layers** you can change:
 
-1) **IKEMEN GO bindings** (what action Light Kick / Menu / etc. is bound to)  
+1) **IKEMEN GO bindings** (what action Light Kick / Menu / etc. is bound to)
 2) **SDL controller mapping** (what your physical button is considered: A vs B vs X vs Y, which axis is "left stick", etc.)
 
 ---
@@ -362,7 +349,7 @@ SDL mappings are stored/overridden here:
    * Plug it in and make sure the OS sees it (see troubleshooting if needed).
 
 2) **Generate an SDL mapping line**
-   * Use the SDL Gamepad Tool:  
+   * Use the SDL Gamepad Tool:
      https://generalarcade.com/gamepadtool/
    * Follow the prompts and copy the resulting **single-line mapping string**.
 
@@ -377,7 +364,6 @@ SDL mappings are stored/overridden here:
 
 5) **Rebind actions (optional)**
    * Back to **Options → Input Settings → Joystick Config** to bind game actions.
-
 
 ### <a name="gamepads_submit">Submit your mapping upstream</a>
 
@@ -408,7 +394,6 @@ Steam can apply **Desktop / Non-Game Controller Layouts** to your controller eve
 3. Open **Desktop Layout** (and any other non-game layouts you use)
 4. Set to **Disabled / empty bindings** (or disable Steam Input for that layout)
 5. Restart IKEMEN GO
-
 
 ---
 
@@ -671,7 +656,7 @@ How rankings look like can be adjusted via `[Hiscore Info]` screenpack section (
 
 Rankings are displayed in following situations:
 - in modes that can be "cleared" when there are no more matches left (either due to losing and not having any credits left, or finishing whole mode), after results screen
-- as part of the [attract mode](Miscellaneous-info.md#attract) loop
+- as part of the attract mode loop
 - by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, key can be changed or disabled via `menu.hiscore.key` parameter under screenpack *[Title Info]*)
 
 # <a name="redlife">Red Life mechanics</a>
@@ -704,7 +689,7 @@ The default score reward system is easy to edit (score.zss has self-explanatory 
 
 I.K.E.M.E.N-Go supports OpenGL shaders written as paired .frag and .vert files. The .frag and .vert must be identically named and are case-sensitive on UNIX platforms. OpenGL 2.1 (`#version 120`), OpenGL 3.2 (`#version 150`) and Vulkan 1.3 (SPIR-V) are supported; keep in mind shaders written for one platform may not support the other unless the differences are properly accounted for. The default [shaders included with the engine](https://github.com/ikemen-engine/Ikemen-GO/tree/develop/external/shaders) include support for both OpenGL 2.1, OpenGL 3.2 and Vulkan 1.3(SPIR-V compiled from glsl version 450) so it is recommended that you study these default shaders for reference when converting or writing your own shaders for the engine.
 
-Ikemen GO does not support on the fly compilation of SPIR-V shader from glsl file. You will have to compile your own shaders into SPIR-V in order to use them in Vulkan. Install Vulkan SDK and use the following commands to compile glsl shaders to SPIR-V. 
+Ikemen GO does not support on the fly compilation of SPIR-V shader from glsl file. You will have to compile your own shaders into SPIR-V in order to use them in Vulkan. Install Vulkan SDK and use the following commands to compile glsl shaders to SPIR-V.
 ```glslc -fshader-stage=vert shader.vert.glsl -o shader.vert.spv -std=450```
 ```glslc -fshader-stage=frag shader.frag.glsl -o shader.frag.spv -std=450```
 
@@ -719,33 +704,33 @@ IKEMEN GO allows users to replace the default sprite rendering shader [src/shade
 
 In addition to the standard variables provided by the default shader, custom shaders have access to several unique variables:
 
-**float iTime:** 
+**float iTime:**
 
 Indicates the tick of seconds since the game started. The value is equivalent to GameTime / 60.0.
 
-**float sTime:** 
+**float sTime:**
 
 Represents the tick of frames since the shader was applied. The count automatically stops when the game enters a pause or pause state.
 
-**vec2 iResolution:** 
+**vec2 iResolution:**
 
 The current rendering resolution of the game.
 
-**float aspectRatio:** 
+**float aspectRatio:**
 
 Normally 1.0. If the aspect ratio is changed (e.g., via the pause menu), this value changes accordingly.
 
-**sampler2D bgl_RenderedTexture:** 
+**sampler2D bgl_RenderedTexture:**
 
-Stores the texture obtained from the back buffer (the screen behind the sprite) at the exact moment the shader is called.  
+Stores the texture obtained from the back buffer (the screen behind the sprite) at the exact moment the shader is called.
 
 Note: The engine parses the shader file for the exact string "bgl_RenderedTexture". If it is found, the GrabPass process is executed. Because this operation is performance heavy, be aware that the capture will occur even if the string is commented out in your shader code.
 
-**sampler2D tex1, tex2:** 
+**sampler2D tex1, tex2:**
 
 Custom textures or animations passed from state controllers. Useful for normal maps, masks, or displacement maps.
 
-**float p0 to p15:** 
+**float p0 to p15:**
 
 Dynamic parameters passed from CNS/ZSS state controllers using shaderparam.pX = value.
 
@@ -797,21 +782,21 @@ Here is a basic template for creating a custom sprite shader that supports both 
 		precision highp int;
 	#endif
 	out vec4 FragColor;
-	
+
 	uniform sampler2D tex;
 	uniform sampler2D pal;
 	// Specifying the name of the bgl_texture to be used for GrabPass processing will execute the process of creating a BackBuffer
 	// Do not specify the name of the bgl_texture if you do not use a BackBuffer
 	uniform sampler2D tex1;
 	uniform sampler2D tex2;
-	
+
 	uniform vec4 x1x2x4x3;
 	uniform vec4 tint;
 	uniform vec3 add, mult;
 	uniform float alpha, gray, hue;
 	uniform int mask;
 	uniform bool isFlat, isRgba, isTrapez, neg;
-	
+
 	uniform float p0, p1, p2, p3, p4, p5, p6, p7;
 	uniform float p8, p9, p10, p11, p12, p13, p14, p15;
 
@@ -819,7 +804,7 @@ Here is a basic template for creating a custom sprite shader that supports both 
 	uniform vec2 iResolution;
 	uniform float aspectRatio;
 	uniform float sTime;
-	
+
 	COMPAT_VARYING vec2 texcoord;
 #endif
 
@@ -855,7 +840,7 @@ vec4 GetIkemenPixel(vec2 uv) {
 
 	// Select flat color or textures
 	if (isFlat) {
-		c = tint; 
+		c = tint;
 
 		// Treat flat colors like RGBA for math consistency
 		neg_base *= c.a;
@@ -915,12 +900,11 @@ vec4 GetIkemenPixel(vec2 uv) {
 }
 // ----------------------
 
-
 void main() {
     vec2 uv = texcoord;
 
     vec4 baseColor = GetIkemenPixel(uv);
-    
+
     FragColor = baseColor;
 }
 ```
@@ -954,7 +938,7 @@ StateTagLanding = 6565621
 
 # <a name="verbose_debug">Verbose Debug</a>
 
-Most non-fatal errors that aren't printed to the in-game console will be printed to the command line. Errors such as unknown parameters in CNS, missing sprites or missing BGM files. For this reason it's advised to check it while debugging content.  
+Most non-fatal errors that aren't printed to the in-game console will be printed to the command line. Errors such as unknown parameters in CNS, missing sprites or missing BGM files. For this reason it's advised to check it while debugging content.
 
 
 # <a name="zss">ZSS file format</a>
