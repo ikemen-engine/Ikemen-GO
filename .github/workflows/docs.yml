@@ -6,23 +6,13 @@ on:
   pull_request:
     paths:
       - docs/**
-      - src/script.go
-      - src/compiler.go
-      - src/compiler_functions.go
-      - .github/docs/**
       - .github/scripts/docs_wiki.py
-      - .github/scripts/docs_coverage.py
       - .github/workflows/docs.yml
   push:
     branches: [ develop ]
     paths:
       - docs/**
-      - src/script.go
-      - src/compiler.go
-      - src/compiler_functions.go
-      - .github/docs/**
       - .github/scripts/docs_wiki.py
-      - .github/scripts/docs_coverage.py
       - .github/workflows/docs.yml
   workflow_dispatch:
     inputs:
@@ -56,10 +46,6 @@ jobs:
 
       - name: Validate docs
         run: python .github/scripts/docs_wiki.py check --docs docs
-
-      - name: Report state controller and trigger coverage
-        # Report only, for now.
-        run: python .github/scripts/docs_coverage.py report
 
       - name: Preview wiki changes
         run: |

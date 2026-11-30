@@ -143,7 +143,7 @@ PRs that add or change user-facing behavior (state controllers, triggers, defini
 - mark newly added features with **`(nightly build only)` directly in the relevant heading**;
 - document new Lua functions from `systemScriptInit()` in `docs/pages/Lua.md`, in alphabetical order.
 
-The `Docs` workflow checks links and lists state controllers, parameters and triggers that the engine accepts but `docs/` does not document. A maintainer may apply the `docs-needed` label to a PR that is missing documentation; the PR cannot be merged until it changes files under `docs/`.
+PRs that touch the compiler, `src/script.go` or the docs are checked for state controllers, parameters and triggers that the engine accepts but `docs/pages/` does not document, and for `systemScriptInit` Lua functions missing from `docs/pages/Lua.md`. Only when something is missing, the `docs-needed` label is added automatically together with a comment listing it, and the PR cannot be merged until it is documented. Maintainers may also add the label by hand for other user-facing changes; the PR then needs changes under `docs/`.
 
 #### Addressing Review Feedback
 

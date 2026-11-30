@@ -12,10 +12,20 @@ Every trigger needs a Lua function in `triggerFunctions()` or `triggerRedirectio
 
 ## Checks on pull requests
 
-The `Docs` workflow runs on PRs that touch `docs/` or the relevant sources:
+When a PR touches the compiler (`src/compiler*.go`), `src/script.go`, `docs/pages/` or `.github/docs/`, the `Wiki documentation` workflow runs `docs_coverage.py`. It checks that:
+
+- every state controller, parameter and trigger the engine accepts is documented in the pages;
+- every Lua function registered in `systemScriptInit()` in `src/script.go` has an entry in `pages/Lua.md`;
+- `triggerMap` in `src/compiler.go` lists every trigger the compiler handles, and nothing else;
+- every trigger has a Lua function or a skip comment in `src/script.go`, listed in `pages/Lua.md`.
+
+Only when something is missing does it add the `docs-needed` label, comment with the list, and fail. The label and comment clear themselves once the gaps are fixed. Features inherited unchanged from M.U.G.E.N 1.1 are excluded. Deliberate exceptions go in `.github/docs/coverage-ignore.txt`, with the reason.
+
+Maintainers can also add `docs-needed` by hand for changes the coverage check cannot see (screenpack, lifebar, Lua and so on). The PR then passes once it changes files under `docs/`.
+
+The `Docs` workflow runs on PRs that touch `docs/`:
 
 - `docs_wiki.py check` validates page links, anchors, nightly markers and parameter lines.
-- `docs_coverage.py report` lists state controllers, parameters and triggers that the engine accepts but the pages do not document. Features inherited unchanged from M.U.G.E.N 1.1 are excluded.
 - The job summary lists the wiki pages the PR would change.
 
 Run them locally from the repository root:

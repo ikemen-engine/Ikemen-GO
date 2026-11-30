@@ -1,7 +1,10 @@
 name: Wiki documentation
 
-# Blocks merging PRs labelled docs-needed until they change docs/.
-# Uses pull_request_target to comment on fork PRs; no PR code is checked out.
+# Blocks merging PRs that need documentation.
+# - PRs touching the compiler, script.go or docs get the coverage check; if something is
+#   undocumented, the docs-needed label and a comment are added.
+# - docs-needed added by hand: passes once the PR changes docs/.
+# Only scripts from the base branch run here, never code from the PR.
 
 on:
   pull_request_target:
@@ -19,16 +22,82 @@ permissions:
   issues: write
   pull-requests: write
 
+concurrency:
+  group: wiki-docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   wiki-docs:
     name: Wiki documentation
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check wiki documentation
+      - name: Decide whether to run the coverage check
+        id: files
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const files = await github.paginate(
+              github.rest.pulls.listFiles,
+              { ...context.repo, pull_number: context.payload.pull_request.number, per_page: 100 }
+            );
+            const names = files.map(file => file.filename);
+            const watched = name =>
+              /^src\/compiler[^/]*\.go$/.test(name) ||
+              name === 'src/script.go' ||
+              name.startsWith('docs/pages/') ||
+              name.startsWith('.github/docs/');
+            core.setOutput('coverage', names.some(watched) ? 'true' : 'false');
+            core.setOutput('docs', names.some(name => name.startsWith('docs/')) ? 'true' : 'false');
+
+      - name: Check out base branch (trusted scripts)
+        if: steps.files.outputs.coverage == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Check out pull request (read as data only)
+        if: steps.files.outputs.coverage == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.files.outputs.coverage == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check documentation coverage
+        id: coverage
+        if: steps.files.outputs.coverage == 'true'
+        run: |
+          set -uo pipefail
+          script=base/.github/scripts/docs_coverage.py
+          if [ ! -f "$script" ] || [ ! -d pr/docs/pages ]; then
+            echo "::notice::Coverage check not available on this branch yet; skipped."
+            echo "result=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python "$script" report --strict --root pr --output coverage.md
+          status=$?
+          case "$status" in
+            0) echo "result=ok" >> "$GITHUB_OUTPUT" ;;
+            2) echo "result=missing" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::docs_coverage.py failed (exit $status)"; exit "$status" ;;
+          esac
+
+      - name: Update label, comment and gate
         uses: actions/github-script@v9
         env:
-          COMMENT_BODY: |
+          COVERAGE: ${{ steps.coverage.outputs.result || 'skipped' }}
+          DOCS_CHANGED: ${{ steps.files.outputs.docs }}
+          MANUAL_BODY: |
             <!-- wiki-docs-required -->
             @AUTHOR@ this PR needs a documentation update before it can be merged.
 
@@ -38,47 +107,82 @@ jobs:
             - follow the entry format described in [`docs/EDITING.md`](@REPO_URL@/blob/develop/docs/EDITING.md).
 
             This check passes once the PR changes files under `docs/`. The wiki is updated automatically after merge.
+          COVERAGE_BODY: |
+            @AUTHOR@ this PR adds engine features that are not documented yet: state controllers, parameters or triggers missing from [`docs/pages/`](@REPO_URL@/tree/develop/docs/pages), Lua functions from `src/script.go` missing from `docs/pages/Lua.md`, or trigger list mismatches between `src/compiler.go`, `src/script.go` and `Lua.md`. Please document them in this PR, following [`docs/EDITING.md`](@REPO_URL@/blob/develop/docs/EDITING.md), and mark new features with **`(nightly build only)`**.
+
+            If something is intentionally undocumented, add it to `.github/docs/coverage-ignore.txt` with the reason.
+
+            This comment and the `docs-needed` label are updated automatically on every push.
         with:
           script: |
+            const fs = require('fs');
             const label = 'docs-needed';
+            const marker = '<!-- docs-coverage -->';
+            const open = '<!-- docs-coverage:open -->';
             const pr = context.payload.pull_request;
+            const issue = { ...context.repo, issue_number: pr.number };
+            const fill = text => text
+              .replaceAll('@AUTHOR@', '@' + pr.user.login)
+              .replaceAll('@REPO_URL@', pr.base.repo.html_url);
 
-            const docsRequired = pr.labels.some(
-              item => item.name === label
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { ...issue, per_page: 100 }
             );
+            const ours = comments.find(
+              c => c.user.type === 'Bot' && c.body.includes(marker)
+            );
+            const labels = (await github.rest.issues.listLabelsOnIssue(issue))
+              .data.map(item => item.name);
+            let hasLabel = labels.includes(label);
 
-            // Notify the contributor only when the label is added.
-            if (
-              context.payload.action === 'labeled' &&
-              context.payload.label?.name === label
-            ) {
-              const body = process.env.COMMENT_BODY
-                .replace('@AUTHOR@', '@' + pr.user.login)
-                .replaceAll('@REPO_URL@', pr.base.repo.html_url);
-
-              await github.rest.issues.createComment({
-                ...context.repo,
-                issue_number: pr.number,
-                body
-              });
+            // 1. Coverage gaps: label, comment, fail.
+            if (process.env.COVERAGE === 'missing') {
+              let gaps = fs.readFileSync('coverage.md', 'utf8');
+              if (gaps.length > 60000) {
+                gaps = gaps.slice(0, 60000) + '\n\n(truncated; see the job summary for the full list)';
+              }
+              const body = [marker, open, fill(process.env.COVERAGE_BODY), gaps].join('\n');
+              if (ours) {
+                await github.rest.issues.updateComment({ ...context.repo, comment_id: ours.id, body });
+              } else {
+                await github.rest.issues.createComment({ ...issue, body });
+              }
+              if (!hasLabel) {
+                await github.rest.issues.addLabels({ ...issue, labels: [label] });
+              }
+              core.setFailed('Undocumented engine features; see the PR comment.');
+              return;
             }
 
-            if (!docsRequired) {
+            // Gaps were reported earlier and are now documented: clear what we added.
+            if (process.env.COVERAGE === 'ok' && ours && ours.body.includes(open)) {
+              await github.rest.issues.updateComment({
+                ...context.repo,
+                comment_id: ours.id,
+                body: marker + '\nEverything this PR adds is documented now. Thanks!'
+              });
+              if (hasLabel) {
+                await github.rest.issues.removeLabel({ ...issue, name: label }).catch(() => {});
+                hasLabel = false;
+              }
+            }
+
+            // 2. Label added by a maintainer: notify once, pass when docs/ changes.
+            if (
+              context.payload.action === 'labeled' &&
+              context.payload.label?.name === label &&
+              context.payload.sender?.type !== 'Bot'
+            ) {
+              await github.rest.issues.createComment({ ...issue, body: fill(process.env.MANUAL_BODY) });
+            }
+
+            if (!hasLabel) {
               core.info('No outstanding documentation requirement.');
               return;
             }
 
-            const files = await github.paginate(
-              github.rest.pulls.listFiles,
-              { ...context.repo, pull_number: pr.number, per_page: 100 }
-            );
-            const docsFiles = files
-              .map(file => file.filename)
-              .filter(name => name.startsWith('docs/'));
-
-            // This job is the merge gate.
-            if (docsFiles.length > 0) {
-              core.info('Documentation updated: ' + docsFiles.join(', '));
+            if (process.env.DOCS_CHANGED === 'true') {
+              core.info('Documentation updated under docs/.');
             } else {
               core.setFailed(
                 'This PR is labelled docs-needed but does not change any file under docs/.'
