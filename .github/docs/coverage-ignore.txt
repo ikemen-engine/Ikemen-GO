@@ -1,0 +1,4 @@
+# Things docs_coverage.py should not report. One per line, lowercase, with the reason:
+#   <sctrl>              state controller or trigger
+#   <sctrl>.<parameter>  parameter
+#   lua.<function>       systemScriptInit Lua function

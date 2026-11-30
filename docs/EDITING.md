@@ -15,12 +15,14 @@ Every trigger needs a Lua function in `triggerFunctions()` or `triggerRedirectio
 The `Docs` workflow runs on PRs that touch `docs/` or the relevant sources:
 
 - `docs_wiki.py check` validates page links, anchors, nightly markers and parameter lines.
+- `docs_coverage.py report` lists state controllers, parameters and triggers that the engine accepts but the pages do not document. Features inherited unchanged from M.U.G.E.N 1.1 are excluded.
 - The job summary lists the wiki pages the PR would change.
 
 Run them locally from the repository root:
 
 ```bash
 python3 .github/scripts/docs_wiki.py check --docs docs
+python3 .github/scripts/docs_coverage.py report
 ```
 
 Keep page file names unchanged. They are the wiki page URLs, and external tools such as [ikemen-merged-docs](https://github.com/potsmugen/ikemen-merged-docs) read the pages from there.

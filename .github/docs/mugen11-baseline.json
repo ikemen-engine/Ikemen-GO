@@ -1,0 +1,655 @@
+{
+ "source": "Names only, extracted from M.U.G.E.N 1.1 docs as published in https://github.com/potsmugen/ikemen-merged-docs static/*_mugen11.md. Regenerate with: docs_coverage.py baseline --mugen-docs <static dir>",
+ "state_controllers": {
+  "afterimage": [
+   "framegap",
+   "length",
+   "paladd",
+   "palbright",
+   "palcolor",
+   "palcontrast",
+   "palinvertall",
+   "palmul",
+   "palpostbright",
+   "time",
+   "timegap",
+   "trans"
+  ],
+  "afterimagetime": [
+   "time",
+   "value"
+  ],
+  "allpalfx": [],
+  "angleadd": [
+   "value"
+  ],
+  "angledraw": [
+   "scale",
+   "value"
+  ],
+  "anglemul": [
+   "value"
+  ],
+  "angleset": [
+   "value"
+  ],
+  "appendtoclipboard": [],
+  "assertspecial": [
+   "flag",
+   "flag2",
+   "flag3"
+  ],
+  "attackdist": [
+   "value"
+  ],
+  "attackmulset": [
+   "value"
+  ],
+  "bgpalfx": [],
+  "bindtoparent": [
+   "facing",
+   "pos",
+   "time"
+  ],
+  "bindtoroot": [
+   "facing",
+   "pos",
+   "time"
+  ],
+  "bindtotarget": [
+   "id",
+   "pos",
+   "time"
+  ],
+  "changeanim": [
+   "elem",
+   "value"
+  ],
+  "changeanim2": [],
+  "changestate": [
+   "anim",
+   "ctrl",
+   "value"
+  ],
+  "clearclipboard": [],
+  "ctrlset": [
+   "value"
+  ],
+  "defencemulset": [
+   "value"
+  ],
+  "destroyself": [
+   "recursive",
+   "removeexplods"
+  ],
+  "displaytoclipboard": [
+   "params",
+   "text"
+  ],
+  "envcolor": [
+   "time",
+   "under",
+   "value"
+  ],
+  "envshake": [
+   "ampl",
+   "freq",
+   "phase",
+   "time"
+  ],
+  "explod": [
+   "accel",
+   "angle",
+   "anim",
+   "bindid",
+   "bindtime",
+   "facing",
+   "id",
+   "ignorehitpause",
+   "ontop",
+   "ownpal",
+   "pausemovetime",
+   "pos",
+   "postype",
+   "random",
+   "remappal",
+   "removeongethit",
+   "removetime",
+   "scale",
+   "shadow",
+   "space",
+   "sprpriority",
+   "supermove",
+   "supermovetime",
+   "trans",
+   "vel",
+   "vfacing",
+   "xangle",
+   "yangle"
+  ],
+  "explodbindtime": [
+   "id",
+   "time",
+   "value"
+  ],
+  "fallenvshake": [],
+  "forcefeedback": [
+   "ampl",
+   "freq",
+   "self",
+   "time",
+   "waveform"
+  ],
+  "gamemakeanim": [
+   "pos",
+   "random",
+   "under",
+   "value"
+  ],
+  "gravity": [],
+  "helper": [
+   "facing",
+   "helpertype",
+   "id",
+   "keyctrl",
+   "name",
+   "ownpal",
+   "pausemovetime",
+   "pos",
+   "postype",
+   "remappal",
+   "size.air.back",
+   "size.air.front",
+   "size.ground.back",
+   "size.ground.front",
+   "size.head.pos",
+   "size.height",
+   "size.mid.pos",
+   "size.proj.doscale",
+   "size.shadowoffset",
+   "size.xscale",
+   "size.yscale",
+   "stateno",
+   "supermovetime"
+  ],
+  "hitadd": [
+   "value"
+  ],
+  "hitby": [
+   "time",
+   "value",
+   "value2"
+  ],
+  "hitdef": [
+   "affectteam",
+   "air.animtype",
+   "air.cornerpush.veloff",
+   "air.fall",
+   "air.hittime",
+   "air.juggle",
+   "air.type",
+   "air.velocity",
+   "airguard.cornerpush.veloff",
+   "airguard.ctrltime",
+   "airguard.velocity",
+   "animtype",
+   "attr",
+   "chainid",
+   "damage",
+   "down.bounce",
+   "down.cornerpush.veloff",
+   "down.hittime",
+   "down.velocity",
+   "envshake.ampl",
+   "envshake.freq",
+   "envshake.phase",
+   "envshake.time",
+   "fall",
+   "fall.animtype",
+   "fall.damage",
+   "fall.envshake.ampl",
+   "fall.envshake.freq",
+   "fall.envshake.phase",
+   "fall.envshake.time",
+   "fall.kill",
+   "fall.recover",
+   "fall.recovertime",
+   "fall.xvelocity",
+   "fall.yvelocity",
+   "forcenofall",
+   "forcestand",
+   "getpower",
+   "givepower",
+   "ground.cornerpush.veloff",
+   "ground.hittime",
+   "ground.slidetime",
+   "ground.type",
+   "ground.velocity",
+   "guard.cornerpush.veloff",
+   "guard.ctrltime",
+   "guard.dist",
+   "guard.hittime",
+   "guard.kill",
+   "guard.pausetime",
+   "guard.slidetime",
+   "guard.sparkno",
+   "guard.velocity",
+   "guardflag",
+   "guardsound",
+   "hitflag",
+   "hitonce",
+   "hitsound",
+   "id",
+   "kill",
+   "maxdist",
+   "mindist",
+   "nochainid",
+   "numhits",
+   "p1facing",
+   "p1getp2facing",
+   "p1sprpriority",
+   "p1stateno",
+   "p2facing",
+   "p2getp1state",
+   "p2sprpriority",
+   "p2stateno",
+   "palfx.add",
+   "palfx.mul",
+   "palfx.time",
+   "pausetime",
+   "priority",
+   "snap",
+   "sparkno",
+   "sparkxy",
+   "yaccel"
+  ],
+  "hitfalldamage": [],
+  "hitfallset": [
+   "value",
+   "velocity"
+  ],
+  "hitfallvel": [],
+  "hitoverride": [
+   "attr",
+   "forceair",
+   "slot",
+   "stateno",
+   "time"
+  ],
+  "hitvelset": [
+   "x",
+   "y"
+  ],
+  "lifeadd": [
+   "absolute",
+   "kill",
+   "value"
+  ],
+  "lifeset": [
+   "value"
+  ],
+  "makedust": [
+   "pos",
+   "pos2",
+   "spacing"
+  ],
+  "modifyexplod": [],
+  "movehitreset": [],
+  "nothitby": [
+   "time",
+   "value",
+   "value2"
+  ],
+  "null": [],
+  "offset": [
+   "x",
+   "y"
+  ],
+  "palfx": [
+   "add",
+   "color",
+   "invertall",
+   "mul",
+   "sinadd",
+   "time"
+  ],
+  "parentvaradd": [
+   "fv",
+   "v",
+   "value"
+  ],
+  "parentvarset": [
+   "fv",
+   "v",
+   "value"
+  ],
+  "pause": [
+   "endcmdbuftime",
+   "movetime",
+   "pausebg",
+   "time"
+  ],
+  "playerpush": [
+   "value"
+  ],
+  "playsnd": [
+   "abspan",
+   "channel",
+   "freqmul",
+   "loop",
+   "lowpriority",
+   "pan",
+   "value",
+   "volumescale"
+  ],
+  "posadd": [
+   "x",
+   "y"
+  ],
+  "posfreeze": [
+   "value"
+  ],
+  "posset": [
+   "x",
+   "y"
+  ],
+  "poweradd": [
+   "value"
+  ],
+  "powerset": [
+   "value"
+  ],
+  "projectile": [
+   "accel",
+   "afterimage.time",
+   "offset",
+   "ownpal",
+   "pausemovetime",
+   "postype",
+   "projanim",
+   "projcancelanim",
+   "projedgebound",
+   "projheightbound",
+   "projhitanim",
+   "projhits",
+   "projid",
+   "projmisstime",
+   "projpriority",
+   "projremanim",
+   "projremove",
+   "projremovetime",
+   "projscale",
+   "projshadow",
+   "projsprpriority",
+   "projstagebound",
+   "remappal",
+   "remvelocity",
+   "supermovetime",
+   "velmul",
+   "velocity"
+  ],
+  "remappal": [
+   "dest",
+   "source"
+  ],
+  "removeexplod": [
+   "id"
+  ],
+  "reversaldef": [
+   "reversal.attr"
+  ],
+  "screenbound": [
+   "movecamera",
+   "value"
+  ],
+  "selfstate": [],
+  "sndpan": [
+   "abspan",
+   "channel",
+   "pan"
+  ],
+  "sprpriority": [
+   "value"
+  ],
+  "statetypeset": [
+   "movetype",
+   "physics",
+   "statetype"
+  ],
+  "stopsnd": [
+   "channel"
+  ],
+  "superpause": [
+   "anim",
+   "darken",
+   "p2defmul",
+   "pos",
+   "poweradd",
+   "sound",
+   "time",
+   "unhittable"
+  ],
+  "targetbind": [
+   "id",
+   "pos",
+   "time"
+  ],
+  "targetdrop": [
+   "excludeid",
+   "keepone"
+  ],
+  "targetfacing": [
+   "id",
+   "value"
+  ],
+  "targetlifeadd": [
+   "absolute",
+   "id",
+   "kill",
+   "value"
+  ],
+  "targetpoweradd": [
+   "id",
+   "value"
+  ],
+  "targetstate": [
+   "id",
+   "value"
+  ],
+  "targetveladd": [
+   "id",
+   "x",
+   "y"
+  ],
+  "targetvelset": [
+   "id",
+   "x",
+   "y"
+  ],
+  "trans": [
+   "alpha",
+   "trans"
+  ],
+  "turn": [],
+  "varadd": [
+   "fv",
+   "v",
+   "value"
+  ],
+  "varrandom": [
+   "range",
+   "v"
+  ],
+  "varrangeset": [
+   "first",
+   "fvalue",
+   "last",
+   "value"
+  ],
+  "varset": [
+   "fv",
+   "v",
+   "value"
+  ],
+  "veladd": [
+   "x",
+   "y"
+  ],
+  "velmul": [
+   "x",
+   "y"
+  ],
+  "velset": [
+   "x",
+   "y"
+  ],
+  "victoryquote": [
+   "value"
+  ],
+  "width": [
+   "edge",
+   "player",
+   "value"
+  ]
+ },
+ "triggers": [
+  "abs",
+  "acos",
+  "ailevel",
+  "alive",
+  "anim",
+  "animelem",
+  "animelemno",
+  "animelemtime",
+  "animexist",
+  "animtime",
+  "asin",
+  "atan",
+  "authorname",
+  "backedge",
+  "backedgebodydist",
+  "backedgedist",
+  "bottomedge",
+  "camerapos",
+  "camerazoom",
+  "canrecover",
+  "ceil",
+  "command",
+  "cond",
+  "const",
+  "const240p",
+  "const480p",
+  "const720p",
+  "cos",
+  "ctrl",
+  "drawgame",
+  "e",
+  "exp",
+  "facing",
+  "floor",
+  "frontedge",
+  "frontedgebodydist",
+  "frontedgedist",
+  "fvar",
+  "gameheight",
+  "gametime",
+  "gamewidth",
+  "gethitvar",
+  "hitcount",
+  "hitdefattr",
+  "hitfall",
+  "hitover",
+  "hitpausetime",
+  "hitshakeover",
+  "hitvel",
+  "id",
+  "ifelse",
+  "inguarddist",
+  "ishelper",
+  "ishometeam",
+  "leftedge",
+  "life",
+  "lifemax",
+  "ln",
+  "log",
+  "lose",
+  "matchno",
+  "matchover",
+  "movecontact",
+  "moveguarded",
+  "movehit",
+  "movereversed",
+  "movetype",
+  "name",
+  "numenemy",
+  "numexplod",
+  "numhelper",
+  "numpartner",
+  "numproj",
+  "numprojid",
+  "numtarget",
+  "p1name",
+  "p2bodydist",
+  "p2dist",
+  "p2life",
+  "p2movetype",
+  "p2name",
+  "p2stateno",
+  "p2statetype",
+  "p3name",
+  "p4name",
+  "palno",
+  "parentdist",
+  "pi",
+  "playeridexist",
+  "pos",
+  "power",
+  "powermax",
+  "prevstateno",
+  "projcanceltime",
+  "projcontact",
+  "projcontacttime",
+  "projguarded",
+  "projguardedtime",
+  "projhit",
+  "projhittime",
+  "random",
+  "rightedge",
+  "rootdist",
+  "roundno",
+  "roundsexisted",
+  "roundstate",
+  "screenheight",
+  "screenpos",
+  "screenwidth",
+  "selfanimexist",
+  "sin",
+  "stagevar",
+  "stateno",
+  "statetime",
+  "statetype",
+  "sysfvar",
+  "sysvar",
+  "tan",
+  "teammode",
+  "teamside",
+  "tickspersecond",
+  "time",
+  "timemod",
+  "topedge",
+  "uniqhitcount",
+  "var",
+  "vel",
+  "win"
+ ],
+ "redirections": [
+  "enemy",
+  "enemynear",
+  "helper",
+  "parent",
+  "partner",
+  "playerid",
+  "root",
+  "target"
+ ]
+}
