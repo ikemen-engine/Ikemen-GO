@@ -10540,7 +10540,9 @@ func (c *Char) zDepthBound() {
 			c.setPosZ(posz, true)
 		}
 	}
-	c.zScreenBound()
+	if sys.zScreen.ready && sys.zScreenEnabled() {
+		c.zScreenBound(sys.groundView().zScreenLimits())
+	}
 }
 
 func (c *Char) clampDepth(localZ float32) float32 {
@@ -10574,12 +10576,12 @@ func (c *Char) zScreenPreviousZ() float32 {
 	return z
 }
 
-func (c *Char) zScreenBound() bool {
-	if !sys.zScreenEnabled() || !sys.zScreen.ready || !c.usesZScreenBound() || !c.zScreenOldValid {
+func (c *Char) zScreenBound(minY, maxY float32) bool {
+	if !c.zScreenOldValid || !c.usesZScreenBound() {
 		return false
 	}
 	oldZ := c.zScreenPreviousZ()
-	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, &sys.zScreen.ground) / c.localscl
+	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, minY, maxY) / c.localscl
 	if c.csf(CSF_depthbound) {
 		z = c.clampDepth(z)
 	}
@@ -10591,55 +10593,41 @@ func (c *Char) zScreenBound() bool {
 	return false
 }
 
-// Keep the part of the Z interval that stays inside the given screen edge
-func zScreenEdgeRange(lo, hi, atLo, atHi float32) (float32, float32, bool) {
-	if atLo < 0 && atHi < 0 {
-		return lo, hi, false
-	}
-	if atLo < 0 || atHi < 0 {
-		cross := lo + (hi-lo)*atLo/(atLo-atHi)
-		if atLo < 0 {
-			lo = cross
-		} else {
-			hi = cross
-		}
-	}
-	return lo, hi, true
-}
-
 // Limit a Z step to the part that fits between the screen margins
-func (c *Char) zScreenLimit(oldZ, nextZ float32, view *Camera) float32 {
-	if oldZ == nextZ {
+func (c *Char) zScreenLimit(oldZ, nextZ, minY, maxY float32) float32 {
+	if oldZ == nextZ || !IsFinite(oldZ) || !IsFinite(nextZ) {
 		return nextZ
 	}
-	scale := view.Scale / view.BaseScale()
-	if scale <= 0 || !IsFinite(oldZ) || !IsFinite(nextZ) {
+	top, bottom := c.zScreenBodyBounds(nextZ)
+	if top >= minY && bottom <= maxY {
 		return nextZ
 	}
-	topMargin, bottomMargin := sys.zScreenMargins()
-	minY := (view.Pos[1]-view.GroundLevel())/scale + topMargin
-	maxY := (view.Pos[1]+sys.gameHeight-view.GroundLevel())/scale - bottomMargin
-	if scale < view.zoomin {
-		// Keep the lower edge reachable when the camera zooms back in
-		_, bottomZ := view.zCameraOffsetBounds()
-		closeBottom := view.boundLo + bottomZ + (sys.gameHeight-view.groundLevelAt(view.zoomin))/view.zoomin
-		maxY = Min(maxY, closeBottom-bottomMargin)
-	}
+	oldTop, oldBottom := c.zScreenBodyBounds(oldZ)
 	lo, hi := Min(oldZ, nextZ), Max(oldZ, nextZ)
-	topA, bottomA := c.zScreenBodyBounds(lo)
-	topB, bottomB := c.zScreenBodyBounds(hi)
-	topLo, topHi, fitsTop := zScreenEdgeRange(lo, hi, topA-minY, topB-minY)
-	bottomLo, bottomHi, fitsBottom := zScreenEdgeRange(lo, hi, maxY-bottomA, maxY-bottomB)
-	start, end := Max(topLo, bottomLo), Min(topHi, bottomHi)
-	if fitsTop && fitsBottom && start <= end {
+	start, end := lo, hi
+	// Intersect the movement interval with each screen edge
+	clip := func(before, after float32) bool {
+		if oldZ > nextZ {
+			before, after = after, before
+		}
+		if before < 0 && after < 0 {
+			return false
+		}
+		if before < 0 || after < 0 {
+			cross := lo + (hi-lo)*before/(before-after)
+			if before < 0 {
+				start = Max(start, cross)
+			} else {
+				end = Min(end, cross)
+			}
+		}
+		return true
+	}
+	if clip(oldTop-minY, top-minY) && clip(maxY-oldBottom, maxY-bottom) && start <= end {
 		return Clamp(nextZ, start, end)
 	}
-	// Allow movement that does not increase screen overflow
-	zScreenOverflow := func(z float32) float32 {
-		top, bottom := c.zScreenBodyBounds(z)
-		return Max(0, minY-top) + Max(0, bottom-maxY)
-	}
-	if zScreenOverflow(nextZ) <= zScreenOverflow(oldZ) {
+	// If no part of the step fits, allow movement that does not increase overflow.
+	if Max(0, minY-top)+Max(0, bottom-maxY) <= Max(0, minY-oldTop)+Max(0, oldBottom-maxY) {
 		return nextZ
 	}
 	return oldZ
@@ -13179,7 +13167,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track(cam *Camera, pos [3]float32) {
+func (c *Char) track(cam fightFraming, pos [3]float32) {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13189,7 +13177,7 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	//	c.interPos[0] = Clamp(c.interPos[0], min+sys.xmin/c.localscl, max+sys.xmax/c.localscl)
 	//}
 
-	if sys.zScreenEnabled() && c.usesZScreenBound() && c.zScreenOldVisible {
+	if c.zScreenOldVisible && sys.zScreenEnabled() && c.usesZScreenBound() {
 		z := pos[2] * c.localscl
 		if !c.csf(CSF_movecamera_z) {
 			z = c.zScreenPreviousZ()
@@ -13231,7 +13219,8 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	}
 
 	// Y axis
-	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
+	moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
+	if moveY {
 		cam.highest = Min(pos[1]*c.localscl, cam.highest)
 		cam.lowest = Max(pos[1]*c.localscl, cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
@@ -13239,28 +13228,25 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
-	if c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0) {
+	moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
+	if moveZ {
 		cam.zfrontest = Min(pos[2]*c.localscl, cam.zfrontest)
 		cam.zbackest = Max(pos[2]*c.localscl, cam.zbackest)
 	}
-	if cam.ytensionenable && sys.zEnabled() {
-		moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
-		moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
-		if moveY || moveZ {
-			y, z := float32(0), float32(0)
-			if moveY {
-				y = pos[1] * c.localscl
-			}
-			if moveZ {
-				z = pos[2]
-			}
-			framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
-			if !moveZ {
-				// A Y-only tracker follows height relative to the existing Z camera.
-				framingY += cam.zwithoutbound
-			}
-			cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
+	if cam.ytensionenable && sys.zEnabled() && (moveY || moveZ) {
+		y, z := float32(0), float32(0)
+		if moveY {
+			y = pos[1] * c.localscl
 		}
+		if moveZ {
+			z = pos[2]
+		}
+		framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
+		if !moveZ {
+			// A Y-only tracker follows height relative to the existing Z camera.
+			framingY += cam.zwithoutbound
+		}
+		cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
 	}
 }
 
@@ -14499,7 +14485,7 @@ func (cl *CharList) update() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
 			c.update()
-			c.track(&sys.cam, c.interPos)
+			c.track(sys.cam.fightView(), c.interPos)
 		}
 	}
 }
