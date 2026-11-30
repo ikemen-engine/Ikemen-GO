@@ -14838,10 +14838,13 @@ func (cl *CharList) hitDetectionPlayer(c *Char) {
 				getter.mctype = MC_Reversed
 				getter.mctime = -1
 				getter.hitdefContact = true
-				getter.mhv.frame = true
 				getter.mhv.playerid = c.id
 				getter.mhv.playerno = c.playerNo
 				getter.hitdef.hitonce = -1 // Neutralize Hitdef
+
+				// Both "frame" flags are set because their own move made contact (movereversed), and their GetHitVars were updated
+				getter.mhv.frame = true
+				getter.ghv.frame = true
 
 				if c.hitdef.unhittabletime[1] >= 0 {
 					getter.unhittableTime = c.hitdef.unhittabletime[1] // 1
