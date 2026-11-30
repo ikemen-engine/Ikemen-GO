@@ -1365,7 +1365,7 @@ func (c *CharCompiler) modifyShadow(is IniSection, sc *StateControllerBase) (Sta
 		if err := c.paramValue(is, sc, "shader.time", modifyShadow_shader_time, VT_Int, 1, false); err != nil {
 			return err
 		}
-		return c.posSetSub(is, sc)
+		return nil
 	})
 	return *ret, err
 }
@@ -1452,7 +1452,7 @@ func (c *CharCompiler) modifyReflection(is IniSection, sc *StateControllerBase) 
 		if err := c.paramValue(is, sc, "shader.time", modifyReflection_shader_time, VT_Int, 1, false); err != nil {
 			return err
 		}
-		return c.posSetSub(is, sc)
+		return nil
 	})
 	return *ret, err
 }
