@@ -6828,6 +6828,10 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 			getHitVarSet_guardpoints, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "hit",
+			getHitVarSet_hit, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "hitcount",
 			getHitVarSet_hitcount, VT_Int, 1, false); err != nil {
 			return err
@@ -6854,6 +6858,10 @@ func (c *CharCompiler) getHitVarSet(is IniSection, sc *StateControllerBase) (Sta
 		}
 		if err := c.paramValue(is, sc, "redlife",
 			getHitVarSet_redlife, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "reversed",
+			getHitVarSet_reversed, VT_Bool, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "stand.friction",

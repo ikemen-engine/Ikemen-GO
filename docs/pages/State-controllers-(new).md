@@ -557,7 +557,7 @@ dizzyPointsSet{value: 100}
 Changes a player's `GetHitVar` directly, without requiring a hit.
 
 **Supported parameters:**
-ID, airtype, animtype, attr, chainid, crouch.friction, ctrltime, damage, dizzypoints, down.recover, down.recovertime, fall, fall.damage, fall.envshake.ampl, fall.envshake.decay, fall.envshake.dir, fall.envshake.diradd, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.xvel, fall.yvel, fall.zvel, fallcount, groundtype, guardcount, guarded, guardpoints, hitcount, hitshaketime, hittime, playerid, playerno, projid, redlife, slidetime, stand.friction, teamside, xaccel, xvel, yaccel, yvel, zaccel, zvel
+ID, airtype, animtype, attr, chainid, crouch.friction, ctrltime, damage, dizzypoints, down.recover, down.recovertime, fall, fall.damage, fall.envshake.ampl, fall.envshake.decay, fall.envshake.dir, fall.envshake.diradd, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.xvel, fall.yvel, fall.zvel, fallcount, groundtype, guardcount, guarded, guardpoints, hit, hitcount, hitshaketime, hittime, playerid, playerno, projid, redlife, reversed, slidetime, stand.friction, teamside, xaccel, xvel, yaccel, yvel, zaccel, zvel
 
 **Example:**
 ```ini

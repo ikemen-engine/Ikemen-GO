@@ -739,6 +739,7 @@ const (
 	OC_ex_gethitvar_airtype
 	OC_ex_gethitvar_groundtype
 	OC_ex_gethitvar_damage
+	OC_ex_gethitvar_hit
 	OC_ex_gethitvar_hitcount
 	OC_ex_gethitvar_fallcount
 	OC_ex_gethitvar_hitshaketime
@@ -784,6 +785,7 @@ const (
 	OC_ex_gethitvar_projid
 	OC_ex_gethitvar_teamside
 	OC_ex_gethitvar_redlife
+	OC_ex_gethitvar_reversed
 	OC_ex_gethitvar_score
 	OC_ex_gethitvar_hitdamage
 	OC_ex_gethitvar_guarddamage
@@ -3470,6 +3472,8 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(c.ghv.damage)
 	case OC_ex_gethitvar_guardcount:
 		sys.bcStack.PushI(c.ghv.guardcount)
+	case OC_ex_gethitvar_hit:
+		sys.bcStack.PushB(c.ghv.contact == MC_Hit)
 	case OC_ex_gethitvar_hitcount:
 		sys.bcStack.PushI(c.ghv.hitcount)
 	case OC_ex_gethitvar_fallcount:
@@ -3521,7 +3525,7 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 	case OC_ex_gethitvar_chainid:
 		sys.bcStack.PushI(c.ghv.chainId())
 	case OC_ex_gethitvar_guarded:
-		sys.bcStack.PushB(c.ghv.guarded)
+		sys.bcStack.PushB(c.ghv.contact == MC_Guarded)
 	case OC_ex_gethitvar_isbound:
 		sys.bcStack.PushB(c.targetBinder() != nil)
 	case OC_ex_gethitvar_fall:
@@ -3591,6 +3595,8 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(c.ghv.projid)
 	case OC_ex_gethitvar_redlife:
 		sys.bcStack.PushI(c.ghv.redlife)
+	case OC_ex_gethitvar_reversed:
+		sys.bcStack.PushB(c.ghv.contact == MC_Reversed)
 	case OC_ex_gethitvar_score:
 		sys.bcStack.PushF(c.ghv.score)
 	case OC_ex_gethitvar_hitdamage:
@@ -16333,6 +16339,7 @@ const (
 	getHitVarSet_guardcount
 	getHitVarSet_guarded
 	getHitVarSet_guardpoints
+	getHitVarSet_hit
 	getHitVarSet_hitcount
 	getHitVarSet_hitshaketime
 	getHitVarSet_hittime
@@ -16340,6 +16347,7 @@ const (
 	getHitVarSet_playerno
 	getHitVarSet_projid
 	getHitVarSet_redlife
+	getHitVarSet_reversed
 	getHitVarSet_slidetime
 	getHitVarSet_stand_friction
 	getHitVarSet_teamside
@@ -16359,6 +16367,16 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 	}
 
 	redirscale := c.localscl / crun.localscl
+
+	// Contact flags are mutually exclusive, so turning one on replaces the others
+	// Turning one off only clears it if it's the current one
+	setContact := func(mc MoveContact, on bool) {
+		if on {
+			crun.ghv.contact = mc
+		} else if crun.ghv.contact == mc {
+			crun.ghv.contact = MC_None
+		}
+	}
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
@@ -16421,9 +16439,11 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 		case getHitVarSet_guardcount:
 			crun.ghv.guardcount = exp[0].evalI(c)
 		case getHitVarSet_guarded:
-			crun.ghv.guarded = exp[0].evalB(c)
+			setContact(MC_Guarded, exp[0].evalB(c))
 		case getHitVarSet_guardpoints:
 			crun.ghv.guardpoints = exp[0].evalI(c)
+		case getHitVarSet_hit:
+			setContact(MC_Hit, exp[0].evalB(c))
 		case getHitVarSet_hitcount:
 			crun.ghv.hitcount = exp[0].evalI(c)
 		case getHitVarSet_hittime:
@@ -16438,6 +16458,8 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.projid = exp[0].evalI(c)
 		case getHitVarSet_redlife:
 			crun.ghv.redlife = exp[0].evalI(c)
+		case getHitVarSet_reversed:
+			setContact(MC_Reversed, exp[0].evalB(c))
 		case getHitVarSet_slidetime:
 			crun.ghv.slidetime = exp[0].evalI(c)
 		case getHitVarSet_stand_friction:

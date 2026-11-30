@@ -1209,7 +1209,7 @@ type GetHitVar struct {
 	playerno             int
 	projid               int32
 	fallflag             bool
-	guarded              bool
+	contact              MoveContact // Mirror of MoveHit, MoveGuarded and MoveReversed
 	p2getp1state         bool
 	forcestand           bool
 	forcecrouch          bool
@@ -1271,6 +1271,7 @@ func (ghv *GetHitVar) reset(c *Char) {
 		fall_yvelocity:  -4.5 / originLs,
 		fall_zvelocity:  float32(math.NaN()),
 		keepstate:       false,
+		contact:         MC_None,
 		stand_friction:  float32(math.NaN()),
 		crouch_friction: float32(math.NaN()),
 	}
@@ -3589,7 +3590,8 @@ func (p *Projectile) warnChar() *Char {
 type MoveContact int32
 
 const (
-	MC_Hit MoveContact = iota
+	MC_None MoveContact = iota
+	MC_Hit
 	MC_Guarded
 	MC_Reversed
 )
@@ -4143,7 +4145,7 @@ func (c *Char) init(n int, idx int) {
 		id:          -1,
 		parentId:    -1,
 		hoverIdx:    -1,
-		mctype:      MC_Hit,
+		mctype:      MC_None,
 		ownpal:      true,
 		facing:      1,
 		minus:       3,
@@ -4206,7 +4208,7 @@ func (c *Char) clearState() {
 	for i := range c.hover {
 		c.hover[i].clear()
 	}
-	c.mctype = MC_Hit
+	c.mctype = MC_None
 	c.mctime = 0
 	c.pctype = PC_Hit
 	c.pctime = -1
@@ -5288,6 +5290,7 @@ func (c *Char) clearHitCount() {
 }
 
 func (c *Char) clearMoveHit() {
+	c.mctype = MC_None
 	c.mctime = 0
 	c.counterHit = false
 }
@@ -11943,13 +11946,13 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	}
 
 	// Check if getter was already being hit. For hitcount tracking
-	getterInCombo := (getter.ss.moveType == MT_H || getter.csf(CSF_gethit)) && !getter.ghv.guarded
+	getterInCombo := (getter.ss.moveType == MT_H || getter.csf(CSF_gethit)) && getter.ghv.contact != MC_Guarded
 
 	// Check if the enemy can guard this attack
 	// Unguardable flag also affects projectiles
 	// https://github.com/ikemen-engine/Ikemen-GO/issues/2367
 	canguard := !c.asf(ASF_unguardable) && getter.guarddef.flags != 0 &&
-		(!getter.csf(CSF_gethit) || getter.ghv.guarded)
+		(!getter.csf(CSF_gethit) || getter.ghv.contact == MC_Guarded)
 
 	// Automatically choose high or low in case of auto guard
 	// Widens the native guard to both high and low attacks while on the ground
@@ -12101,12 +12104,16 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	// Variables that are set by default even if Hitdef type is "None"
 	// TODO: The fact we need to do this separately hints that our logic isn't quite right
 	if ghvset {
+		// Cleared on any contact, so type None leaves it as none. Hit, guard and ReversalDef set it later
+		getter.ghv.contact = MC_None
+
 		getter.ghv.hitid = hd.id
 		getter.ghv.playerno = hd.playerno
 		getter.ghv.playerid = hd.playerid
 		getter.ghv.teamside = hd.teamside
 		getter.ghv.projid = hd.projid
 		getter.ghv.keepstate = hd.KeepState
+
 		getter.ghv.groundtype = hd.ground_type
 		getter.ghv.airtype = hd.air_type
 		if getter.ss.stateType == ST_A {
@@ -12160,8 +12167,10 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 		if hd.KeepState && ghvset {
 			getter.ghv.keepstate = hd.KeepState
 			if hitResult == 2 {
+				getter.ghv.contact = MC_Guarded
 				getter.ghv.hitshaketime = Max(0, hd.guard_pausetime[1])
 			} else {
+				getter.ghv.contact = MC_Hit
 				getter.ghv.hitshaketime = Max(0, hd.pausetime[1])
 			}
 		} else if ghvset {
@@ -12197,7 +12206,8 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 			// If attack is guarded
 			if hitResult == 2 {
-				ghv.guarded = true
+				ghv.contact = MC_Guarded
+
 				ghv.hitshaketime = Max(0, hd.guard_pausetime[1])
 				ghv.hittime = Max(0, hd.guard_hittime)
 				ghv.slidetime = hd.guard_slidetime
@@ -12218,7 +12228,8 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 				ghv.fallflag = false
 				ghv.guardcount++
 			} else {
-				ghv.guarded = false
+				ghv.contact = MC_Hit
+
 				ghv.hitshaketime = Max(0, hd.pausetime[1])
 				ghv.slidetime = hd.ground_slidetime
 				ghv.forcestand = hd.forcestand != 0
@@ -13174,7 +13185,7 @@ func (c *Char) actionRun() {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1540
 		if !c.hitPause() {
 			if c.ss.moveType == MT_H {
-				if c.ghv.guarded {
+				if c.ghv.contact == MC_Guarded {
 					c.receivedDmg = 0
 					c.receivedHits = 0
 				}
@@ -13314,7 +13325,7 @@ func (c *Char) actionFinish() {
 
 	// KO behavior
 	if !c.hitPause() && !c.pauseBool {
-		if c.alive() && c.life <= 0 && !sys.gsf(GSF_globalnoko) && !c.asf(ASF_noko) && (!c.ghv.guarded || !c.asf(ASF_noguardko)) {
+		if c.alive() && c.life <= 0 && !sys.gsf(GSF_globalnoko) && !c.asf(ASF_noko) && (c.ghv.contact != MC_Guarded || !c.asf(ASF_noguardko)) {
 			// KO sound
 			if !sys.gsf(GSF_nokosnd) {
 				params := newPlaySndParams()
@@ -13501,7 +13512,7 @@ func (c *Char) update() {
 		if c.ss.moveType == MT_H {
 			// Set opposing team's First Attack flag
 			if sys.firstAttack[2] == 0 && (c.teamside == 0 || c.teamside == 1) {
-				if sys.firstAttack[1-c.teamside] < 0 && c.ghv.playerno >= 0 && c.ghv.guarded == false {
+				if sys.firstAttack[1-c.teamside] < 0 && c.ghv.playerno >= 0 && c.ghv.contact != MC_Guarded {
 					sys.firstAttack[1-c.teamside] = c.ghv.playerno
 				}
 			}
@@ -13673,7 +13684,7 @@ func (c *Char) tick() {
 		c.hitPauseTime = 0
 		//c.targetDrop(-1, false) // GitHub #1148
 		pn := c.playerNo
-		if c.ghv.p2getp1state && !c.ghv.guarded {
+		if c.ghv.p2getp1state && c.ghv.contact != MC_Guarded {
 			pn = c.ghv.playerno
 		}
 		if c.stchtmp {
@@ -13692,7 +13703,7 @@ func (c *Char) tick() {
 			} else {
 				c.ss.prevno = 5020
 			}
-		} else if c.ghv.guarded &&
+		} else if c.ghv.contact == MC_Guarded &&
 			(c.ghv.damage < c.life || sys.gsf(GSF_globalnoko) || c.asf(ASF_noko) || c.asf(ASF_noguardko)) {
 			// This state change removes ctrl from the char
 			// Guarding is not affected by P2getP1state
@@ -14853,6 +14864,7 @@ func (cl *CharList) hitDetectionPlayer(c *Char) {
 				// Clear GetHitVars while stacking those that need it
 				getter.ghv.selectiveReset(getter)
 
+				getter.ghv.contact = MC_Reversed
 				getter.ghv.attr = c.hitdef.attr
 				getter.ghv.hitid = c.hitdef.id
 				getter.ghv.playerno = c.playerNo

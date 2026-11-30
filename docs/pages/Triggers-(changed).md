@@ -220,6 +220,10 @@ Returns 1 if the player was KO'd by guard damage. (bool)
 
 Returns the second value of the last HitDef's `givepower` parameter. In other words, the power received when guarding. (int)
 
+### <a name="changed_gethitvar_hit">hit</a> (nightly build only)
+
+Returns true if the player was hit by the last attack, without guarding it. Like `guarded`, but for hits. (bool)
+
 ### <a name="changed_gethitvar_hitflag">hitflag</a>
 
 Returns the `hitflag` parameter of the last HitDef that hit the player. Requires a comparison to known flags. (string)
@@ -271,6 +275,10 @@ Returns the `projID` of the last projectile that hit the player. Returns -1 if n
 ### <a name="changed_gethitvar_redlife">redlife</a>
 
 Returns last HitDef `redlife` value. (int)
+
+### <a name="changed_gethitvar_reversed">reversed</a> (nightly build only)
+
+Returns true if the player's last attack was reversed by a ReversalDef. Like `guarded`, but for reversals. (bool)
 
 ### <a name="changed_gethitvar_score">score</a>
 
