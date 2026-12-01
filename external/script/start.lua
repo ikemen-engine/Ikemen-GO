@@ -4429,7 +4429,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			if not v.loading then
 				t_order[side][#t_order[side] + 1] = member
 				local slot = #t_order[side]
-				if not v.selected then
+				if bgLoading and not v.selected then
 					selectChar(side, v.ref, v.pal, start.f_buildOverrideParams(side, slot, v))
 					v.selected = true
 				end
@@ -4483,7 +4483,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 							if not vv.loading then
 								t_order[side][#t_order[side] + 1] = kk
 								local slot = #t_order[side]
-								if not vv.selected then
+								if bgLoading and not vv.selected then
 									selectChar(side, vv.ref, vv.pal, start.f_buildOverrideParams(side, slot, vv))
 									vv.selected = true
 								end
@@ -4510,7 +4510,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					elseif getInput(side, pCfg.key) or (#start.p[side].t_selected == #t_order[side] + 1) then
 						t_order[side][#t_order[side] + 1] = k
 						local slot = #t_order[side]
-						if not v.selected then
+						if bgLoading and not v.selected then
 							selectChar(side, v.ref, v.pal, start.f_buildOverrideParams(side, slot, v))
 							v.selected = true
 						end
