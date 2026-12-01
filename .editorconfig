@@ -85,3 +85,9 @@ break_before_braces = false
 # [preference]
 ignore_space_after_colon = false
 remove_call_expression_list_finish_comma = false
+
+# Markdown docs published to the GitHub wiki. Line breaks are added by the
+# wiki sync (.github/scripts/docs_wiki.py), so trailing whitespace is not needed.
+[docs/**.md]
+trim_trailing_whitespace = true
+end_of_line = lf

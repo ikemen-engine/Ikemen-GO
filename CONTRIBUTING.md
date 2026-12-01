@@ -133,17 +133,17 @@ Contributors are also expected to help investigate and resolve bugs or regressio
 
 All PRs are subject to review by the Ikemen GO dev team, which retains the right to decline any contributions.
 
-##### Wiki Documentation
+##### Documentation
 
-A maintainer may apply the `docs-needed` label when a PR is approved but introduces changes that need to be documented on the [wiki][wiki].
+Documentation lives in the [`docs/`][docs] folder, which is published to the [wiki][wiki] automatically when changes land on `develop`.
 
-Before the PR can be merged:
+PRs that add or change user-facing behavior (state controllers, triggers, definition file parameters, Lua API, screenpack/lifebar features, etc.) must update the relevant page(s) under `docs/pages/` in the same PR:
 
-- update the relevant wiki page(s);
+- follow the entry format in [`docs/EDITING.md`][docs-editing];
 - mark newly added features with **`(nightly build only)` directly in the relevant heading**;
-- reply to the PR with links to the updated wiki page(s).
+- document new Lua functions from `systemScriptInit()` in `docs/pages/Lua.md`, in alphabetical order.
 
-A maintainer will review the documentation and remove the blocking label when it is ready.
+PRs that touch the compiler, `src/script.go` or the docs are checked for state controllers, parameters and triggers that the engine accepts but `docs/pages/` does not document, and for `systemScriptInit` Lua functions missing from `docs/pages/Lua.md`. Only when something is missing, the `docs-needed` label is added automatically together with a comment listing it, and the PR cannot be merged until it is documented. Maintainers may also add the label by hand for other user-facing changes; the PR then needs changes under `docs/`.
 
 #### Addressing Review Feedback
 
@@ -244,3 +244,5 @@ The content of the commit message body should contain:
 [templates]: https://github.com/ikemen-engine/Ikemen-GO/issues/new/choose
 [website]: https://ikemen-engine.github.io/
 [wiki]: https://github.com/ikemen-engine/Ikemen-GO/wiki
+[docs]: https://github.com/ikemen-engine/Ikemen-GO/tree/develop/docs
+[docs-editing]: https://github.com/ikemen-engine/Ikemen-GO/blob/develop/docs/EDITING.md

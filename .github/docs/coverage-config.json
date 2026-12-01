@@ -1,0 +1,29 @@
+{
+ "_comment": [
+  "Mugen 1.1 controllers that take another controller's parameters, per the Mugen docs.",
+  "Ikemen GO controllers use inherit markers in the pages instead (see docs/EDITING.md)."
+ ],
+ "mugen_inherits": {
+  "allpalfx": [
+   "palfx"
+  ],
+  "bgpalfx": [
+   "palfx"
+  ],
+  "selfstate": [
+   "changestate"
+  ],
+  "appendtoclipboard": [
+   "displaytoclipboard"
+  ],
+  "projectile": [
+   "hitdef"
+  ],
+  "reversaldef": [
+   "hitdef"
+  ],
+  "changeanim2": [
+   "changeanim"
+  ]
+ }
+}

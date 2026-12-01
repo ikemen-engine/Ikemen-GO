@@ -40,3 +40,4 @@ Dockerfile text eol=lf
 *.rtf	 diff=astextplain
 *.RTF	 diff=astextplain
 
+docs/*.md text eol=lf
