@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Check docs/ and build the wiki from it. Each docs/pages/<Page>.md becomes the wiki page <Page>.
+Check docs/ and build the wiki from it. Each docs/pages/<Page>.md becomes the wiki page <Page>,
+and docs/README.md becomes the wiki Home page.
 
     python3 .github/scripts/docs_wiki.py check --docs docs
     python3 .github/scripts/docs_wiki.py build --docs docs --wiki wiki
@@ -233,21 +234,41 @@ def to_wiki_links(text: str, pages: Set[str]) -> str:
     return map_outside_fences(text, lambda _n, line: LINK_RE.sub(rewrite, line))
 
 
+def home_from_readme(text: str) -> str:
+    """docs/README.md as the wiki Home page: page links become wiki links, other files link to the repo."""
+    repo = os.environ.get("GITHUB_REPOSITORY", "ikemen-engine/Ikemen-GO")
+
+    def rewrite(match: re.Match) -> str:
+        target = match.group(1)
+        if target.startswith(PAGES_DIR + "/"):
+            return f"]({target[len(PAGES_DIR) + 1:]})"
+        if re.match(r"^([a-z][a-z0-9+.-]*:|#)", target, re.I):
+            return match.group(0)
+        return f"](https://github.com/{repo}/blob/develop/docs/{target})"
+
+    return map_outside_fences(text, lambda _n, line: LINK_RE.sub(rewrite, line))
+
+
 def build(docs: pathlib.Path, wiki: pathlib.Path) -> int:
     pages = wiki_pages(docs)
+    readme = docs / "README.md"
     if not wiki.is_dir():
         print(f"wiki checkout not found: {wiki}", file=sys.stderr)
         return 1
 
     removed = []
     for existing in sorted(wiki.glob("*.md")):
-        if existing.stem not in pages:
+        if existing.stem not in pages and not (existing.stem == "Home" and readme.exists()):
             existing.unlink()
             removed.append(existing.name)
 
     for name, path in pages.items():
         text = add_line_breaks(path.read_text(encoding="utf-8"))
         (wiki / path.name).write_text(to_wiki_links(text, set(pages)), encoding="utf-8")
+
+    if readme.exists():
+        home = home_from_readme(readme.read_text(encoding="utf-8"))
+        (wiki / "Home.md").write_text(to_wiki_links(add_line_breaks(home), set(pages)), encoding="utf-8")
 
     print(f"docs build: wrote {len(pages)} pages to {wiki}")
     for name in removed:

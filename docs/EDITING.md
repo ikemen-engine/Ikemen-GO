@@ -1,6 +1,6 @@
 # Editing the documentation
 
-`docs/pages/<Page>.md` is published as the wiki page `<Page>` when a change lands on `develop`, replacing the wiki content.
+`docs/pages/<Page>.md` is published as the wiki page `<Page>` when a change lands on `develop`, replacing the wiki content. `docs/README.md` becomes the wiki Home page.
 
 Update the pages in the same pull request as the code change.
 
