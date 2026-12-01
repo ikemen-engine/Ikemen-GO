@@ -438,11 +438,8 @@ def report(strict: bool, root: pathlib.Path = ROOT, output: Optional[pathlib.Pat
 
     missing_entries: List[str] = []
     missing_params: Dict[str, List[str]] = {}
-    dynamic: Dict[str, List[str]] = {}
 
     for name, (kind, params) in sorted(sctrls.items()):
-        if params.dynamic:
-            dynamic[name] = sorted(params.dynamic)
         if kind == "ikemen" and name not in new_sc:
             if name not in ignore:
                 missing_entries.append(f"State controller `{name}` (State-controllers-(new).md)")
@@ -517,9 +514,6 @@ def report(strict: bool, root: pathlib.Path = ROOT, output: Optional[pathlib.Pat
     gaps_text = "\n".join(lines[lines.index("") + 1:])  # everything after the summary bullets
     if output is not None:
         output.write_text(gaps_text, encoding="utf-8")
-    if dynamic:
-        lines += ["### Skipped (parameter names built at run time)", ""]
-        lines += [f"- `{k}`: {', '.join(f'`{d}`' for d in v)}" for k, v in dynamic.items()] + [""]
 
     text = "\n".join(lines)
     print(text)
