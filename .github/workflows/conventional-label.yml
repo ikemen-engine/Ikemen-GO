@@ -1,7 +1,7 @@
 on:
   pull_request_target:
     branches: [ develop, 'release/**' ]
-    types: [ opened, edited, reopened, synchronize ]
+    types: [ opened, edited, reopened ]
 
 permissions:
   contents: read
@@ -12,21 +12,52 @@ name: conventional-release-labels
 jobs:
   label:
     name: PR label
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # On edits, only run when the title changed.
+    if: ${{ github.actor != 'dependabot[bot]' && (github.event.action != 'edited' || github.event.changes.title) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: bcoe/conventional-release-labels@v1
+      - uses: actions/github-script@v9
         with:
-          token: '${{ secrets.GITHUB_TOKEN }}'
-          type_labels: >-
-            {"build": "PR: build",
-            "chore": "PR: chore",
-            "breaking": "PR: breaking",
-            "docs": "PR: docs",
-            "feat": "PR: feat",
-            "fix": "PR: fix",
-            "other": "PR: other",
-            "perf": "PR: perf",
-            "refactor": "PR: refactor",
-            "style": "PR: style",
-            "test": "PR: test"}
+          script: |
+            // Labels the PR from its Conventional Commits title. Only labels that
+            // need to change are added or removed, so an unchanged title is a no-op.
+            const typeLabels = {
+              build: 'PR: build',
+              chore: 'PR: chore',
+              breaking: 'PR: breaking',
+              docs: 'PR: docs',
+              feat: 'PR: feat',
+              fix: 'PR: fix',
+              other: 'PR: other',
+              perf: 'PR: perf',
+              refactor: 'PR: refactor',
+              style: 'PR: style',
+              test: 'PR: test',
+            };
+            // Set by the old labeling action on chore PRs; cleaned up here.
+            const legacy = ['ignore-for-release'];
+
+            const pr = context.payload.pull_request;
+            const m = /^(\w+)(?:\([^()]*\))?(!)?:\s/.exec(pr.title);
+            if (!m || !typeLabels[m[1]]) {
+              core.info(`Title is not a known Conventional Commit type; labels left as they are.`);
+              return;
+            }
+            const wanted = [typeLabels[m[1]]];
+            if (m[2]) wanted.push(typeLabels.breaking);
+
+            const issue = { ...context.repo, issue_number: pr.number };
+            const current = pr.labels.map(l => l.name);
+            const managed = new Set([...Object.values(typeLabels), ...legacy]);
+            const stale = current.filter(l => managed.has(l) && !wanted.includes(l));
+            const missing = wanted.filter(l => !current.includes(l));
+
+            for (const name of stale) {
+              await github.rest.issues.removeLabel({ ...issue, name }).catch(err => {
+                if (err.status !== 404) throw err;
+              });
+            }
+            if (missing.length) {
+              await github.rest.issues.addLabels({ ...issue, labels: missing });
+            }
+            core.info(`Removed: ${stale.join(', ') || 'none'}. Added: ${missing.join(', ') || 'none'}.`);
