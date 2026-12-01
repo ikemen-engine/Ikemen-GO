@@ -1887,7 +1887,8 @@ Reset a background definition to its initial state.
 changeAnim(animNo, elem, ffx)
 ```
 
-[redirectable] Change the character's current animation.
+*[Redirectable](#functions_redirection)*
+Change the character's current animation.
 
 **Parameters**
 
@@ -1909,7 +1910,8 @@ changeAnim(animNo, elem, ffx)
 changeState(stateNo)
 ```
 
-[redirectable] Change the character's current state or disable it.
+*[Redirectable](#functions_redirection)*
+Change the character's current state or disable it.
 
 **Parameters**
 
@@ -2386,7 +2388,8 @@ Check whether a match is currently running.
 getAnimElemCount()
 ```
 
-[redirectable] Get the character's number of elements in the animation.
+*[Redirectable](#functions_redirection)*
+Get the character's number of elements in the animation.
 
 **Returns**
 
@@ -2400,7 +2403,8 @@ getAnimElemCount()
 getAnimTimeSum()
 ```
 
-[redirectable] Get the character's current accumulated time of the animation.
+*[Redirectable](#functions_redirection)*
+Get the character's current accumulated time of the animation.
 
 **Returns**
 
@@ -2925,7 +2929,8 @@ Get the accumulated match time from completed rounds.
 getMovelist()
 ```
 
-[redirectable] Get the character's movelist text.
+*[Redirectable](#functions_redirection)*
+Get the character's movelist text.
 
 **Returns**
 
@@ -3001,7 +3006,8 @@ Get the current runtime operating system identifier.
 getSelectNo()
 ```
 
-[redirectable] Get the character's select slot index.
+*[Redirectable](#functions_redirection)*
+Get the character's select slot index.
 
 **Returns**
 
@@ -3103,7 +3109,8 @@ Get parsed select parameters for a stage entry.
 getStateOwnerId()
 ```
 
-[redirectable] Get the character's player ID.
+*[Redirectable](#functions_redirection)*
+Get the character's player ID.
 
 **Returns**
 
@@ -3117,7 +3124,8 @@ getStateOwnerId()
 getStateOwnerName()
 ```
 
-[redirectable] Get the character's name of the current state owner.
+*[Redirectable](#functions_redirection)*
+Get the character's name of the current state owner.
 
 **Returns**
 
@@ -3131,7 +3139,8 @@ getStateOwnerName()
 getStateOwnerPlayerNo()
 ```
 
-[redirectable] Get the character's player number of the current state owner.
+*[Redirectable](#functions_redirection)*
+Get the character's player number of the current state owner.
 
 **Returns**
 
@@ -3514,7 +3523,8 @@ Return a random number that only this game instance sees, like `math.random`. It
 mapSet(name, value, mapType)
 ```
 
-[redirectable] Set the character's map value.
+*[Redirectable](#functions_redirection)*
+Set the character's map value.
 
 **Parameters**
 
@@ -3671,7 +3681,8 @@ Check whether gameplay is currently paused.
 playBgm(params)
 ```
 
-[redirectable] Control background music playback.
+*[Redirectable](#functions_redirection)*
+Control background music playback.
 
 **Parameters**
 
@@ -3719,7 +3730,8 @@ Return the variables currently stored by a character.
 playSnd(group, sound, volumescale, commonSnd, channel, lowpriority, freqmul, loop, pan, priority, loopstart, loopend, startposition, loopcount, stopOnGetHit, stopOnChangeState)
 ```
 
-[redirectable] Play the character's sound.
+*[Redirectable](#functions_redirection)*
+Play the character's sound.
 
 **Parameters**
 
@@ -4084,7 +4096,8 @@ Remap logical player input to another player slot.
 removeDizzy()
 ```
 
-[redirectable] Clear the character's dizzy state.
+*[Redirectable](#functions_redirection)*
+Clear the character's dizzy state.
 
 ### `replayRecord`
 
@@ -4438,7 +4451,8 @@ Clear current selection and start loading the match.
 selfState(stateNo)
 ```
 
-[redirectable] Force the character into a specified state.
+*[Redirectable](#functions_redirection)*
+Force the character into a specified state.
 
 **Parameters**
 
@@ -4466,7 +4480,8 @@ Set debug time acceleration.
 setAILevel(level)
 ```
 
-[redirectable] Set the character's AI level.
+*[Redirectable](#functions_redirection)*
+Set the character's AI level.
 
 **Parameters**
 
@@ -4540,7 +4555,8 @@ Apply default key or joystick bindings for a player.
 setDizzyPoints(value)
 ```
 
-[redirectable] Set the character's dizzy points.
+*[Redirectable](#functions_redirection)*
+Set the character's dizzy points.
 
 **Parameters**
 
@@ -4639,7 +4655,8 @@ Restore accumulated game statistics from a JSON snapshot.
 setGuardPoints(value)
 ```
 
-[redirectable] Set the character's guard points.
+*[Redirectable](#functions_redirection)*
+Set the character's guard points.
 
 **Parameters**
 
@@ -4697,7 +4714,8 @@ Set the last UI input controller.
 setLife(life)
 ```
 
-[redirectable] Set the character's life.
+*[Redirectable](#functions_redirection)*
+Set the character's life.
 
 **Parameters**
 
@@ -4777,7 +4795,8 @@ Resize player input configuration data to match `config.Players`.
 setPower(power)
 ```
 
-[redirectable] Set the character's power.
+*[Redirectable](#functions_redirection)*
+Set the character's power.
 
 **Parameters**
 
@@ -4791,7 +4810,8 @@ setPower(power)
 setRedLife(value)
 ```
 
-[redirectable] Set the character's red life.
+*[Redirectable](#functions_redirection)*
+Set the character's red life.
 
 **Parameters**
 
@@ -5031,7 +5051,8 @@ Stop background music playback.
 stopSnd()
 ```
 
-[redirectable] Stop all character's sounds.
+*[Redirectable](#functions_redirection)*
+Stop all character's sounds.
 
 ### `storyboardCanceled`
 
@@ -5805,9 +5826,16 @@ Trigger functions externalized by the engine into Lua are not documented in deta
 
 They either work similarly to CNS/ZSS trigger equivalents or are mostly self-explanatory. Triggers that return a boolean int in CNS return `true` or `false` in Lua instead of `1` or `0`. All functions are case-sensitive. They work from Lua both in-match and after match.
 
-### Trigger redirection
+### <a name="functions_redirection">Trigger redirection</a>
 
 Redirection returns `true` if it successfully finds the requested player/helper, or `false` otherwise. Lua trigger function code used after redirection is executed through the matched player/helper until another redirection is used.
+Embedded functions marked *Redirectable* work the same way: they act on the matched player/helper.
+
+```lua
+if player(2) then
+	print(name()) -- name of player 2
+end
+```
 
 - `enemy`
 - `enemyNear`
@@ -5829,6 +5857,7 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `airJumpCount`
 - `alive`
 - `alpha`
+- `analog`
 - `angle`
 - `anim`
 - `animElemNo`
@@ -5897,6 +5926,7 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `gameVar`
 - `gameWidth`
 - `getHitVar`
+- `groundAngle`
 - `groundLevel`
 - `guardBreak`
 - `guardCount`
@@ -6077,6 +6107,46 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `xShear`
 - `yAngle`
 - `zoomVar`
+
+### CNS triggers without a Lua function
+
+These triggers have no Lua function of the same name. Use the following instead.
+
+| Trigger | In Lua |
+|---|---|
+| `abs` | `math.abs(x)` |
+| `acos` | `math.acos(x)` |
+| `aiLevelF` | `aiLevel()`, which already returns a float |
+| `animElem` | `animElemTime(n) == 0` is true when element `n` starts |
+| `asin` | `math.asin(x)` |
+| `atan` | `math.atan(x)` |
+| `atan2` | `math.atan2(y, x)` |
+| `ceil` | `math.ceil(x)` |
+| `cond` | an `if` statement, or `a and b or c` |
+| `cos` | `math.cos(x)` |
+| `deg` | `math.deg(x)` |
+| `e` | `math.exp(1)` |
+| `exp` | `math.exp(x)` |
+| `float` | not needed: Lua numbers are already floats |
+| `floor` | `math.floor(x)` |
+| `helperName` | `name()` after redirecting with `helper(id)` |
+| `ifElse` | an `if` statement, or `a and b or c` |
+| `ln` | `math.log(x)` |
+| `log` | `math.log(x) / math.log(base)` |
+| `max` | `math.max(a, b)` |
+| `min` | `math.min(a, b)` |
+| `p1Name`, `p2Name`, `p3Name`, `p4Name`, `p5Name`, `p6Name`, `p7Name`, `p8Name` | `name(n)` |
+| `pi` | `math.pi` |
+| `projContact` | `projContactTime(id)` |
+| `projGuarded` | `projGuardedTime(id)` |
+| `projHit` | `projHitTime(id)` |
+| `rad` | `math.rad(x)` |
+| `random` | `math.random(0, 999)`, which uses the engine's synchronized random generator |
+| `randomRange` | `math.random(min, max)` |
+| `round` | `math.floor(x * 10^n + 0.5) / 10^n` for `n` digits |
+| `selfCommand` | `command(name)` after redirecting to the player |
+| `sin` | `math.sin(x)` |
+| `tan` | `math.tan(x)` |
 
 # <a name="lua_troubleshooting">Troubleshooting scripts</a>
 

@@ -6635,6 +6635,8 @@ func triggerRedirection(l *lua.LState) {
 
 // Trigger functions (equivalents of CNS/ZSS triggers)
 func triggerFunctions(l *lua.LState) {
+	// abs (use math.abs)
+	// acos (use math.acos)
 	luaRegister(l, "aiLevel", func(*lua.LState) int {
 		if !sys.debugWC.asf(ASF_noailevel) {
 			l.Push(lua.LNumber(sys.debugWC.getAILevel()))
@@ -6643,6 +6645,7 @@ func triggerFunctions(l *lua.LState) {
 		}
 		return 1
 	})
+	// aiLevelF (use aiLevel)
 	luaRegister(l, "airJumpCount", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.airJumpCount))
 		return 1
@@ -6662,6 +6665,27 @@ func triggerFunctions(l *lua.LState) {
 		}
 		return 1
 	})
+	luaRegister(l, "analog", func(*lua.LState) int {
+		var ln lua.LNumber
+		switch strings.ToLower(strArg(l, 1)) {
+		case "leftx":
+			ln = lua.LNumber(sys.debugWC.analogAxes[0])
+		case "lefty":
+			ln = lua.LNumber(sys.debugWC.analogAxes[1])
+		case "rightx":
+			ln = lua.LNumber(sys.debugWC.analogAxes[2])
+		case "righty":
+			ln = lua.LNumber(sys.debugWC.analogAxes[3])
+		case "lefttrigger":
+			ln = lua.LNumber(sys.debugWC.analogAxes[4])
+		case "righttrigger":
+			ln = lua.LNumber(sys.debugWC.analogAxes[5])
+		default:
+			l.RaiseError("\nInvalid argument: %v\n", strArg(l, 1))
+		}
+		l.Push(ln)
+		return 1
+	})
 	luaRegister(l, "angle", func(*lua.LState) int {
 		if sys.debugWC.csf(CSF_angledraw) {
 			l.Push(lua.LNumber(sys.debugWC.rot.angle))
@@ -6674,7 +6698,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.animNo))
 		return 1
 	})
-	// animElem (deprecated by animElemTime)
+	// animElem (use animElemTime)
 	luaRegister(l, "animElemNo", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.animElemNo(int32(numArg(l, 1)) - 1).ToI())) // Offset by 1 because animations step before scripts run
 		return 1
@@ -6758,7 +6782,9 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.animTime()))
 		return 1
 	})
-	// atan2 (dedicated functionality already exists in Lua)
+	// asin (use math.asin)
+	// atan (use math.atan)
+	// atan2 (use math.atan2)
 	luaRegister(l, "attack", func(*lua.LState) int {
 		l.Push(lua.LNumber(float32(sys.debugWC.gi().attackBase) * sys.debugWC.attackMul[0]))
 		return 1
@@ -6861,6 +6887,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.canRecover()))
 		return 1
 	})
+	// ceil (use math.ceil)
 	luaRegister(l, "clamp", func(*lua.LState) int {
 		v1 := float32(numArg(l, 1))
 		v2 := float32(numArg(l, 2))
@@ -6944,6 +6971,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.commandByName(strArg(l, 1))))
 		return 1
 	})
+	// cond (use an if statement or a and b or c)
 	luaRegister(l, "consecutiveWins", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.consecutiveWins[sys.debugWC.teamside]))
 		return 1
@@ -7234,6 +7262,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.constp(1280, float32(numArg(l, 1))).ToF()))
 		return 1
 	})
+	// cos (use math.cos)
 	luaRegister(l, "ctrl", func(*lua.LState) int {
 		l.Push(lua.LBool(sys.debugWC.ctrl()))
 		return 1
@@ -7279,6 +7308,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(float32(sys.debugWC.finalDefense / float64(sys.debugWC.gi().defenceBase) * 100)))
 		return 1
 	})
+	// deg (use math.deg)
 	luaRegister(l, "displayName", func(*lua.LState) int {
 		l.Push(lua.LString(sys.debugWC.gi().displayname))
 		return 1
@@ -7312,6 +7342,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(ln)
 		return 1
 	})
+	// e (use math.exp(1))
 	luaRegister(l, "envShakeVar", func(*lua.LState) int {
 		var ln lua.LNumber
 		switch strings.ToLower(strArg(l, 1)) {
@@ -7335,6 +7366,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(ln)
 		return 1
 	})
+	// exp (use math.exp)
 	luaRegister(l, "explodVar", func(*lua.LState) int {
 		var lv lua.LValue
 		id := int32(numArg(l, 1))
@@ -7490,6 +7522,8 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.firstAttack[sys.debugWC.teamside] == sys.debugWC.playerNo))
 		return 1
 	})
+	// float (not needed, Lua numbers are floats)
+	// floor (use math.floor)
 	luaRegister(l, "frontEdge", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.frontEdge()))
 		return 1
@@ -7771,6 +7805,10 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lv)
 		return 1
 	})
+	luaRegister(l, "groundAngle", func(*lua.LState) int {
+		l.Push(lua.LNumber(sys.debugWC.groundAngle))
+		return 1
+	})
 	luaRegister(l, "groundLevel", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.groundLevel))
 		return 1
@@ -7796,6 +7834,7 @@ func triggerFunctions(l *lua.LState) {
 			BytecodeInt(int32(numArg(l, 1)))).ToB()))
 		return 1
 	})
+	// helperName (use name after redirecting with helper)
 	luaRegister(l, "helperVar", func(l *lua.LState) int {
 		vname := strArg(l, 1)
 		var lv lua.LValue
@@ -8047,6 +8086,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.id))
 		return 1
 	})
+	// ifElse (use an if statement or a and b or c)
 	luaRegister(l, "ikemenVersion", func(*lua.LState) int {
 		version := sys.debugWC.gi().ikemenver
 		switch strings.ToLower(strArg(l, 1)) {
@@ -8358,6 +8398,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.lifeMax))
 		return 1
 	})
+	// ln (use math.log)
 	luaRegister(l, "localCoordX", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.cgi[sys.debugWC.playerNo].localcoord[0]))
 		return 1
@@ -8366,6 +8407,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.cgi[sys.debugWC.playerNo].localcoord[1]))
 		return 1
 	})
+	// log (use math.log(x) / math.log(base))
 	luaRegister(l, "lose", func(*lua.LState) int {
 		l.Push(lua.LBool(sys.debugWC.lose()))
 		return 1
@@ -8399,10 +8441,12 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.matchOver()))
 		return 1
 	})
+	// max (use math.max)
 	luaRegister(l, "memberNo", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.memberNo + 1))
 		return 1
 	})
+	// min (use math.min)
 	luaRegister(l, "motifState", func(*lua.LState) int {
 		switch strings.ToLower(strArg(l, 1)) {
 		case "challenger":
@@ -8603,7 +8647,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.outroState()))
 		return 1
 	})
-	// p1Name and other variants can be checked via name
+	// p1Name, p2Name, p3Name, p4Name, p5Name, p6Name, p7Name, p8Name (use name(n))
 	luaRegister(l, "p2BodyDistX", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.p2BodyDistX(sys.debugWC).ToI()))
 		return 1
@@ -8770,6 +8814,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LString(s))
 		return 1
 	})
+	// pi (use math.pi)
 	luaRegister(l, "playerIdExist", func(*lua.LState) int {
 		l.Push(lua.LBool(sys.playerIDExist(
 			BytecodeInt(int32(numArg(l, 1)))).ToB()))
@@ -8853,19 +8898,19 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.projClsnOverlapTrigger(idx, pid, cbox)))
 		return 1
 	})
-	// projContact (deprecated by projContactTime)
+	// projContact (use projContactTime)
 	luaRegister(l, "projContactTime", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.projContactTime(
 			BytecodeInt(int32(numArg(l, 1)))).ToI()))
 		return 1
 	})
-	// projGuarded (deprecated by projGuardedTime)
+	// projGuarded (use projGuardedTime)
 	luaRegister(l, "projGuardedTime", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.projGuardedTime(
 			BytecodeInt(int32(numArg(l, 1)))).ToI()))
 		return 1
 	})
-	// projhit (deprecated by projhittime)
+	// projHit (use projHitTime)
 	luaRegister(l, "projHitTime", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.projHitTime(
 			BytecodeInt(int32(numArg(l, 1)))).ToI()))
@@ -9000,9 +9045,9 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lv)
 		return 1
 	})
-	// rad (dedicated functionality already exists in Lua)
-	// random (dedicated functionality already exists in Lua)
-	// randomRange (dedicated functionality already exists in Lua)
+	// rad (use math.rad)
+	// random (use math.random)
+	// randomRange (use math.random(min, max))
 	luaRegister(l, "receivedDamage", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.receivedDmg))
 		return 1
@@ -9036,6 +9081,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.rdDistZ(sys.debugWC.root(true), sys.debugWC).ToI()))
 		return 1
 	})
+	// round (use math.floor(x + 0.5))
 	luaRegister(l, "roundNo", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.roundNo))
 		return 1
@@ -9109,6 +9155,7 @@ func triggerFunctions(l *lua.LState) {
 			BytecodeInt(int32(numArg(l, 1)))).ToB()))
 		return 1
 	})
+	// selfCommand (use command after redirecting to the player)
 	luaRegister(l, "selfStateNoExist", func(*lua.LState) int {
 		l.Push(lua.LBool(sys.debugWC.selfStatenoExist(
 			BytecodeInt(int32(numArg(l, 1)))).ToB()))
@@ -9136,6 +9183,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(retv))
 		return 1
 	})
+	// sin (use math.sin)
 	luaRegister(l, "soundVar", func(*lua.LState) int {
 		var lv lua.LValue
 		id := int32(numArg(l, 1))
@@ -9525,6 +9573,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.sysVarGet(int32(numArg(l, 1))).ToI()))
 		return 1
 	})
+	// tan (use math.tan)
 	luaRegister(l, "teamLeader", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.teamLeader()))
 		return 1
