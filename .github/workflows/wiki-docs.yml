@@ -66,6 +66,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
           persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - name: Set up Python
         if: steps.files.outputs.coverage == 'true'
