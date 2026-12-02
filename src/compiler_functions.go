@@ -3478,6 +3478,10 @@ func (c *CharCompiler) hitOverride(is IniSection, sc *StateControllerBase) (Stat
 			hitOverride_keepstate, VT_Bool, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "allowpalfx",
+			hitOverride_allowpalfx, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "forceguard",
 			hitOverride_forceguard, VT_Bool, 1, false); err != nil {
 			return err
