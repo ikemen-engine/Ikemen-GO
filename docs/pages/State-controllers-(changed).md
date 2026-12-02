@@ -1523,6 +1523,12 @@ Alternative name for `p1sprpriority`, kept from DOS M.U.G.E.N. Used only when `p
 
 ## <a name="changed_hitoverride">HitOverride parameters</a>
 
+### <a name="changed_hitoverride_allowpalfx">allowpalfx</a> (nightly build only)
+
+**allowpalfx = *value* (bool)**
+
+If set to 1, an overridden hit can still apply the incoming Hit PalFX to the target. Defaults to 0.
+
 ### <a name="changed_hitoverride_forceguard">forceguard</a>
 
 **forceguard = *value* (bool)**

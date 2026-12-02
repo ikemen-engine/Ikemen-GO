@@ -1357,6 +1357,7 @@ type HitOverride struct {
 	guardflag     int32
 	guardflag_not int32
 	keepState     bool
+	allowPalFX    bool
 	playerNo      int
 }
 
@@ -11769,6 +11770,13 @@ func (c *Char) hitspark(getter *Char, proj *Projectile,
 	}
 }
 
+func (c *Char) applyHitPalFX(def PalFXDef) {
+	if def.time > 0 && c.palfx != nil {
+		c.palfx.clearWithNeg(true)
+		c.palfx.PalFXDef = def
+	}
+}
+
 func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (hitResult int32) {
 
 	// Player hit check
@@ -11875,6 +11883,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 
 	// Check if P2 should change state
 	p2s := false
+	allowOverridePalFX := false
 	if !getter.stchtmp || !getter.csf(CSF_gethit) {
 		// Check HitOverride
 		c.mhv.overridden = false
@@ -11910,6 +11919,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 			// Select this HitOverride slot
 			getter.hoverIdx = i
+			allowOverridePalFX = ho.allowPalFX
 			break
 		}
 
@@ -12533,6 +12543,9 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 		}
 	}
 	if getter.hoverIdx >= 0 {
+		if allowOverridePalFX && Abs(hitResult) == 1 {
+			getter.applyHitPalFX(hd.palfx)
+		}
 		invertXvel(byf)
 		return
 	}
@@ -12575,10 +12588,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 		}
 		// Apply PalFX to target
-		if hd.palfx.time > 0 && getter.palfx != nil {
-			getter.palfx.clearWithNeg(true)
-			getter.palfx.PalFXDef = hd.palfx
-		}
+		getter.applyHitPalFX(hd.palfx)
 		// Apply EnvShake
 		if hd.envshake_time > 0 {
 			sys.envShake.time = hd.envshake_time
