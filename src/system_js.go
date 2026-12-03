@@ -7,7 +7,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"strings"
 	"sync"
 	"syscall/js"
 	"time"
@@ -104,7 +103,7 @@ func (w *Window) registerEventListeners() {
 				}
 				return nil
 			}
-			// Auto-repeats go through like SDL's. OnKeyPressed ignores them.
+			// Auto-repeats go through like SDL's. Only text input uses them.
 			push(jsEvent{kind: 0, key: key, mod: mod})
 		}
 		// Printable characters feed text entry (SDL TextInputEvent equivalent)
@@ -204,9 +203,12 @@ func (w *Window) fitCanvas() (int32, int32) {
 }
 
 func (w *Window) GetClipboardString() string {
-	// navigator.clipboard is async-only; paste events feed OnTextEntered instead.
+	// navigator.clipboard is async-only; paste events feed the text input instead.
 	return ""
 }
+
+// The engine draws its own keyboard, and browsers place no IME window for a canvas.
+func (w *Window) SetTextInputRect(bounds [4]int32) {}
 
 func (w *Window) toggleFullscreen() {
 	if toggle := js.Global().Get("__ikemenToggleFullscreen"); toggle.Truthy() {
@@ -230,7 +232,6 @@ func (w *Window) pollEvents() {
 	w.evMu.Unlock()
 
 	var pressed []Key
-	var text strings.Builder
 	for _, ev := range events {
 		switch ev.kind {
 		case 0:
@@ -239,17 +240,18 @@ func (w *Window) pollEvents() {
 		case 1:
 			OnKeyReleased(ev.key, ev.mod)
 		case 2:
-			text.WriteString(ev.text)
+			if sys.textInput.active {
+				sys.textInput.keyboard = true
+				sys.textInput.composition = ""
+				sys.textInput.insert(ev.text)
+			}
 		case 3:
 			// A key released in another tab won't generate a keyup here.
 			pressed = nil
 			clear(sys.keyState)
 			sys.keyInput = KeyUnknown
-			text.Reset()
 		}
 	}
-
-	OnTextEntered(text.String())
 
 	// The command buffer samples held keys, so a tap between polls needs one frame.
 	for _, key := range pressed {
@@ -262,6 +264,7 @@ func (w *Window) pollEvents() {
 	w.fullscreen = js.Global().Get("document").Get("fullscreenElement").Truthy()
 	pollGamepads()
 	sys.pollDevices()
+	sys.textInput.releaseInputs()
 }
 
 func (w *Window) Focused() bool {

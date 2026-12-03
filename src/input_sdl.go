@@ -104,6 +104,15 @@ func (in *Input) FaceStyle(joy int) string {
 	return "abxy"
 }
 
+// Text and IME composition events arrive only between these calls.
+func startTextInput() {
+	sdl.StartTextInput()
+}
+
+func stopTextInput() {
+	sdl.StopTextInput()
+}
+
 func initPlatformInput() {
 	KeyToStringLUT = map[sdl.Keycode]string{
 		sdl.K_RETURN:       "RETURN",

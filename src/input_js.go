@@ -166,6 +166,11 @@ type Input struct {
 // The browser has no SDL hints.
 func initInputHints() {}
 
+// Key events always carry their text in the browser.
+func startTextInput() {}
+
+func stopTextInput() {}
+
 func initPlatformInput() {
 	keys := [...]struct{ code, name string }{
 		KeyEnter:        {"Enter", "RETURN"},
