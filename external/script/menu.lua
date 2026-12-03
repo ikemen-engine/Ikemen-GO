@@ -91,6 +91,23 @@ end
 -- Current pause menu itemname for internal use (key from menu.t_itemname table)
 menu.itemname = ''
 
+function menu.f_finishMatch(action, sec)
+	sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2], 100, 0, 0, 0, 0, true)
+	if menu.currentMenuId ~= 'rematch' then
+		endMatch()
+	end
+	start[action] = true
+	main.pauseMenuActive = false
+	return false
+end
+
+local function finishMatchItem(t, item, cursorPosY, moveTxt, sec)
+	if getAction(-1, sec.menu.done.action) then
+		return menu.f_finishMatch(t.items[item].itemname, sec)
+	end
+	return true
+end
+
 -- Associative elements table storing functions controlling behaviour of each
 -- pause menu item. Can be appended via external module.
 menu.t_itemname = {
@@ -197,9 +214,12 @@ menu.t_itemname = {
 		end
 		return true
 	end,
-	-- Reload (Rematch)
+	-- Restart the current fight
 	['reload'] = function(t, item, cursorPosY, moveTxt, sec)
 		if getAction(-1, sec.menu.done.action) then
+			if menu.currentMenuId == 'rematch' then
+				return menu.f_finishMatch('rematch', sec)
+			end
 			sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2])
 			-- togglePause(false)
 			reload()
@@ -217,30 +237,11 @@ menu.t_itemname = {
 		end
 		return true
 	end,
-	-- Character Change
-	['characterchange'] = function(t, item, cursorPosY, moveTxt, sec)
-		if getAction(-1, sec.menu.done.action) then
-			sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2], 100, 0, 0, 0, 0, true)
-			-- togglePause(false)
-			endMatch()
-			start.characterchange = true
-			main.pauseMenuActive = false
-			return false
-		end
-		return true
-	end,
-	-- Exit
-	['exit'] = function(t, item, cursorPosY, moveTxt, sec)
-		if getAction(-1, sec.menu.done.action) then
-			sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2], 100, 0, 0, 0, 0, true)
-			-- togglePause(false)
-			endMatch()
-			start.exit = true
-			main.pauseMenuActive = false
-			return false
-		end
-		return true
-	end,
+	['rematch'] = finishMatchItem,
+	['orderselect'] = finishMatchItem,
+	['stageselect'] = finishMatchItem,
+	['characterchange'] = finishMatchItem,
+	['exit'] = finishMatchItem,
 }
 -- options.t_itemname table functions are also appended to this table, to make
 -- option screen settings logic accessible from within pause menu.
@@ -259,6 +260,10 @@ function menu.f_createMenu(tbl, sec, bg, bool_main)
 			main.f_menuItemBgAnimReset(sec)
 		end
 		local t = tbl.items
+		if #t == 0 then
+			main.pauseMenuActive = false
+			return
+		end
 		if tbl.reset then
 			tbl.reset = false
 		else
@@ -360,6 +365,7 @@ end
 menu.t_menus = {
 	{id = 'menu', sec = motif.pause_menu.pause_menu, bg = motif.pausebgdef.pausebgdef, movelist = true},
 	{id = 'training', sec = motif.pause_menu.training_pause_menu, bg = motif.pausebgdef.trainingpausebgdef, movelist = true},
+	{id = 'rematch', sec = motif.rematch_info, movelist = true},
 }
 menu.t_menuIndex = {}
 
@@ -533,10 +539,12 @@ end)
 
 menu.movelistChar = 1
 -- player: 1-based player who opened the menu. The title can show it with %s.
-function menu.f_init(player)
+function menu.f_init(player, id)
 	esc(false)
 	main.pauseMenuActive = true
-	local id = f_pauseMenuIdFromKey(f_pauseMenuKey(gameMode()))
+	if id == nil or id == '' then
+		id = f_pauseMenuIdFromKey(f_pauseMenuKey(gameMode()))
+	end
 	if id == '' or menu.t_menuIndex == nil or menu.t_menuIndex[id] == nil then
 		id = 'menu'
 	end
@@ -546,7 +554,9 @@ function menu.f_init(player)
 			menu[id].title = main.f_itemnameUpper(entry.sec.title.text:gsub('%%s', tostring(player or 1)), entry.sec.menu.title.uppercase)
 		end
 		sndPlay(motif.Snd, entry.sec.enter.snd[1], entry.sec.enter.snd[2])
-		main.f_bgReset(entry.bg, 'fight')
+		if entry.bg ~= nil then
+			main.f_bgReset(entry.bg, 'fight')
+		end
 		if menu[id] ~= nil and menu[id].loop ~= nil then
 			menu.currentMenu = {menu[id].loop, menu[id].loop}
 			menu.currentMenuId = id
@@ -580,18 +590,24 @@ function menu.f_run()
 	end
 	local sec = motif.pause_menu.pause_menu
 	local bg = motif.pausebgdef.pausebgdef
-	if entry ~= nil and entry.sec ~= nil and entry.bg ~= nil then
+	if entry ~= nil and entry.sec ~= nil then
 		sec = entry.sec
 		bg = entry.bg
 	end
 	-- draw overlay
-	rectDraw(sec.overlay.RectData)
+	if menu.currentMenuId ~= 'rematch' then
+		rectDraw(sec.overlay.RectData)
+	end
 	-- pause exit delay
 	if menu.pauseExitDelay >= 0 then
 		if menu.pauseExitDelay > 0 then
 			menu.pauseExitDelay = menu.pauseExitDelay - 1
 		else
 			-- Keep the game paused. Go owns the fade-out/fade-in handoff and unpauses afterwards.
+			-- Leaving the rematch menu goes back to the select screen.
+			if menu.currentMenuId == 'rematch' then
+				start.characterchange = true
+			end
 			main.pauseMenuActive = false
 		end
 	end
@@ -682,12 +698,17 @@ function menu.f_reset()
 	end
 end
 
-function menuInit(player)
-	return menu.f_init(player)
+function menuInit(player, id)
+	return menu.f_init(player, id)
 end
 
 function menuRun()
-	return menu.f_run()
+	local wasActive = main.pauseMenuActive
+	local active = menu.f_run()
+	if wasActive and not active and menu.currentMenuId == 'rematch' then
+		return false, start.f_rematchScreen()
+	end
+	return active
 end
 
 function menuReset()

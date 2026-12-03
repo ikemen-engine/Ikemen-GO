@@ -22,33 +22,18 @@ import (
 	"gopkg.in/ini.v1"
 )
 
-// Executes a Lua function by name and returns its boolean result.
-func ExecFunc(l *lua.LState, funcName string) (bool, error) {
-	// Retrieve the Lua function by name
-	luaFunc := l.GetGlobal(funcName)
-	if luaFunc == lua.LNil {
-		return false, fmt.Errorf("function %s not found in Lua state", funcName)
+// menuRun returns whether the menu is active and, on close, an optional next screen.
+func runMenu(l *lua.LState) (bool, string, error) {
+	if err := l.CallByParam(lua.P{Fn: l.GetGlobal("menuRun"), NRet: 2, Protect: true}); err != nil {
+		return false, "", err
 	}
-
-	// Call the Lua function
-	if err := l.CallByParam(lua.P{
-		Fn:      luaFunc,
-		NRet:    1, // Expecting 1 return value
-		Protect: true,
-	}); err != nil {
-		return false, fmt.Errorf("error calling Lua function %s: %v", funcName, err)
+	active, ok := l.Get(-2).(lua.LBool)
+	next, _ := l.Get(-1).(lua.LString)
+	l.Pop(2)
+	if !ok {
+		return false, "", fmt.Errorf("menuRun must return a boolean")
 	}
-
-	// Retrieve the return value from the Lua stack
-	ret := l.Get(-1) // Get the top value
-	l.Pop(1)         // Remove it from the stack
-
-	// Convert Lua value to boolean
-	if luaBool, ok := ret.(lua.LBool); ok {
-		return bool(luaBool), nil
-	}
-
-	return false, fmt.Errorf("unexpected return type: %T", ret)
+	return bool(active), string(next), nil
 }
 
 // Data handlers
@@ -4855,6 +4840,7 @@ func systemScriptInit(l *lua.LState) {
 			{"Option Info", []string{"option_info", "menu"}},
 			{"Replay Info", []string{"replay_info", "menu"}},
 			{"Pause Menu", []string{"pause_menu", "pause_menu", "menu"}},
+			{"Rematch Info", []string{"rematch_info", "menu"}},
 		}
 		for _, s := range mi {
 			populateItemName(s.sec, s.path, "menu.itemname.", "flat", lTable)
@@ -5739,6 +5725,10 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "resetTokenGuard", func(*lua.LState) int {
 		sys.uiResetTokenGuard()
+		return 0
+	})
+	luaRegister(l, "resetVersusStats", func(*lua.LState) int {
+		sys.versusStats = VersusStats{}
 		return 0
 	})
 	luaRegister(l, "resolveCharDef", func(l *lua.LState) int {
