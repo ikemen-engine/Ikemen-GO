@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"math"
 	"sync"
 	"syscall/js"
 	"time"
@@ -27,6 +28,8 @@ type Window struct {
 	renderingPaused bool
 	imageRendering  string
 	keepAspect      bool
+	// CSS size of the canvas, read once per frame in pollEvents
+	pageWidth, pageHeight float64
 
 	// requestAnimationFrame present/yield machinery (see SwapBuffers)
 	rafCh chan struct{}
@@ -180,14 +183,29 @@ func (w *Window) GetSize() (int, int) {
 	return w.canvas.Get("width").Int(), w.canvas.Get("height").Int()
 }
 
+// The canvas takes the page's shape at the game resolution or a little more, and CSS scales
+// it to the page. Drawing at the full display resolution would only cost speed.
 func (w *Window) GetDrawablePixelSize() (int32, int32) {
-	// The game resolution bounds the last shader pass, even in fullscreen.
-	return sys.scrrect[2], sys.scrrect[3]
+	width, height := sys.scrrect[2], sys.scrrect[3]
+	if !sys.cfg.Video.KeepAspect || width <= 0 || height <= 0 || w.pageWidth <= 0 || w.pageHeight <= 0 {
+		return width, height
+	}
+	pageAspect := w.pageWidth / w.pageHeight
+	if float64(width)/float64(height) < pageAspect {
+		width = int32(math.Ceil(float64(height) * pageAspect))
+	} else {
+		height = int32(math.Ceil(float64(width) / pageAspect))
+	}
+	// Let CSS add the bars if the page shape leaves no room for the padded target.
+	if glMaxTargetSize > 0 && (width >= glMaxTargetSize || height >= glMaxTargetSize) {
+		return sys.scrrect[2], sys.scrrect[3]
+	}
+	return width, height
 }
 
-// Fit only the visible image so CSS adds the bars just once.
+// Sizes the canvas for the final pass.
 func (w *Window) fitCanvas() (int32, int32) {
-	_, _, width, height := w.GetScaledViewportSize()
+	width, height := w.GetDrawablePixelSize()
 	oldWidth, oldHeight := w.GetSize()
 	if int(width) != oldWidth {
 		w.canvas.Set("width", width)
@@ -267,6 +285,7 @@ func (w *Window) pollEvents() {
 	}
 
 	w.fullscreen = js.Global().Get("document").Get("fullscreenElement").Truthy()
+	w.pageWidth, w.pageHeight = w.canvas.Get("clientWidth").Float(), w.canvas.Get("clientHeight").Float()
 	pollGamepads()
 	sys.pollDevices()
 	sys.textInput.releaseInputs()

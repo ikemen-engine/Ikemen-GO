@@ -242,12 +242,21 @@ func (w *Window) ResizeWindowed(width, height int) {
 	}
 }
 
-// Convert drawable pixels to SDL window coordinates for the IME candidate window.
+// Tell SDL where the text box is on screen, so the IME candidate window appears next to it.
 func (w *Window) SetTextInputRect(bounds [4]int32) {
 	width, height := w.Window.GetSize()
-	sx := float32(width) / float32(sys.scrrect[2])
-	sy := float32(height) / float32(sys.scrrect[3])
-	sdl.SetTextInputRect(&sdl.Rect{X: int32(float32(bounds[0]) * sx), Y: int32(float32(bounds[1]) * sy),
+	dw, dh := w.GetDrawablePixelSize()
+	vx, vy, vw, vh := w.GetScaledViewportSize()
+	if dw <= 0 || dh <= 0 || vw <= 0 || vh <= 0 {
+		return
+	}
+	bounds = sys.viewportScissor(bounds)
+	sx := float32(width) / float32(dw)
+	sy := float32(height) / float32(dh)
+	x, y := float32(vx)*sx, float32(vy)*sy
+	sx *= float32(vw) / float32(sys.renderTargetRect[2])
+	sy *= float32(vh) / float32(sys.renderTargetRect[3])
+	sdl.SetTextInputRect(&sdl.Rect{X: int32(x + float32(bounds[0])*sx), Y: int32(y + float32(bounds[1])*sy),
 		W: int32(float32(bounds[2]) * sx), H: int32(float32(bounds[3]) * sy)})
 }
 

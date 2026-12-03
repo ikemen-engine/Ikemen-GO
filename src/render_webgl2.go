@@ -710,9 +710,10 @@ func (r *Renderer_WebGL2) Init() {
 	}
 
 	// The last pass always scales the result to the canvas.
-	identShader, err := r.newShaderProgram(identVertShader, identFragShader, "Identity Postprocess")
+	identShader, err := r.newShaderProgram("#define OUTPUT_TRANSFORM\n"+identVertShader, identFragShader, "Identity Postprocess")
 	chk(err)
 	r.registerPostShader(identShader)
+	identShader.RegisterUniforms("OutputTransform")
 	r.postShaderSelect = []*ShaderProgram_WebGL2{identShader}
 	sys.checkStartupShaders(r.ReloadPostShaders(sys.externalShaders))
 
@@ -721,7 +722,7 @@ func (r *Renderer_WebGL2) Init() {
 	r.fbo = glGenFramebuffer()
 	r.fbo_texture = glGenTexture()
 	r.rbo_depth = glGenRenderbuffer()
-	width, height := sys.scrrect[2], sys.scrrect[3]
+	width, height := sys.renderTargetRect[2], sys.renderTargetRect[3]
 	if err := r.ResizeRenderTargets(width, height, sys.msaa); err != nil {
 		if sys.msaa == 0 {
 			chk(err)
@@ -882,7 +883,7 @@ func (r *Renderer_WebGL2) ReloadPostShaders(src [][][]byte) error {
 	}
 	r.postShaderSelect = append(fresh, identity)
 	if r.fbo != 0 {
-		r.ensurePostTargets(sys.scrrect[2], sys.scrrect[3])
+		r.ensurePostTargets(sys.renderTargetRect[2], sys.renderTargetRect[3])
 	}
 	// The cached program may have been deleted.
 	r.currentProgram = nil
@@ -959,7 +960,9 @@ func (r *Renderer_WebGL2) IsShadowEnabled() bool {
 
 func (r *Renderer_WebGL2) BeginFrame(clearColor bool) {
 	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
-	glViewport(0, 0, sys.scrrect[2], sys.scrrect[3])
+	viewport := sys.currentDrawViewport()
+	r.SetViewport(viewport[0], viewport[1], viewport[2], viewport[3])
+	r.DisableScissor()
 	if clearColor {
 		glClear(gl_COLOR_BUFFER_BIT | gl_DEPTH_BUFFER_BIT)
 	} else {
@@ -972,7 +975,7 @@ func (r *Renderer_WebGL2) EndFrame() {
 		return
 	}
 
-	x, y, width, height := int32(0), int32(0), int32(sys.scrrect[2]), int32(sys.scrrect[3])
+	x, y, width, height := int32(0), int32(0), int32(sys.renderTargetRect[2]), int32(sys.renderTargetRect[3])
 	// consistent time across all shaders (seconds since renderer start)
 	curTime := float32(time.Since(webgl2StartTime).Seconds())
 
@@ -1004,16 +1007,29 @@ func (r *Renderer_WebGL2) EndFrame() {
 		glBindVertexArray(r.postVAO)
 		glBindTexture(gl_TEXTURE_2D, input)
 		if i == len(r.postShaderSelect)-1 {
-			viewWidth, viewHeight := sys.window.fitCanvas()
-			glViewport(0, 0, viewWidth, viewHeight)
+			// The last pass scales the render target into the canvas.
+			drawableWidth, drawableHeight := sys.window.fitCanvas()
+			glViewport(0, 0, drawableWidth, drawableHeight)
+			if drawableWidth > 0 && drawableHeight > 0 {
+				vx, vy, vw, vh := sys.window.GetScaledViewportSize()
+				dw, dh := float32(drawableWidth), float32(drawableHeight)
+				r.SetUniformFSub(postShader.uniforms["OutputTransform"], vw/dw, vh/dh,
+					(2*vx+vw)/dw-1, 1-(2*vy+vh)/dh)
+			}
 			glBindFramebuffer(gl_FRAMEBUFFER, 0)
+			glClear(gl_COLOR_BUFFER_BIT)
+			clip := sys.window.GetPresentationScissor()
+			glEnable(gl_SCISSOR_TEST)
+			glScissor(clip[0], drawableHeight-clip[1]-clip[3], clip[2], clip[3])
+			// Keep the scissor cache in sync, or the next frame may skip setting its own rect.
+			r.scissorRect = [4]int32{clip[0], drawableHeight - clip[1] - clip[3], clip[2], clip[3]}
 		} else {
 			target := i % 2
 			glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[target])
 			input = r.fbo_pp_texture[target].handle
+			// A shader can discard fragments even when reusing an earlier pass's target.
+			glClear(gl_COLOR_BUFFER_BIT)
 		}
-		// A shader can discard fragments even when reusing an earlier pass's target.
-		glClear(gl_COLOR_BUFFER_BIT)
 
 		// set post-processing parameters
 		if loc, ok := postShader.uniforms["Texture"]; ok && loc >= 0 {
@@ -1032,6 +1048,8 @@ func (r *Renderer_WebGL2) EndFrame() {
 		// construct the quad and draw it
 		glDrawArrays(gl_TRIANGLE_STRIP, 0, 4)
 	}
+	// Turn off the clipping used for the final on-screen pass.
+	glDisable(gl_SCISSOR_TEST)
 
 	// Unbind the FBO color texture from unit 0. Leaving it bound makes
 	// ANGLE flag "feedback loop" on next frame's draws into r.fbo whenever
@@ -1237,7 +1255,8 @@ func (r *Renderer_WebGL2) prepareModelPipeline(bufferIndex uint32, env *Environm
 	glBindVertexArray(r.modelVAO)
 	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
 
-	glViewport(0, 0, sys.scrrect[2], sys.scrrect[3])
+	viewport := sys.currentDrawViewport()
+	r.SetViewport(viewport[0], viewport[1], viewport[2], viewport[3])
 	r.SetDepthMask(true)
 	glClear(gl_DEPTH_BUFFER_BIT)
 	// Set global state
@@ -1448,9 +1467,15 @@ func (r *Renderer_WebGL2) FinishScreenshot(data []byte, width, height int) bool 
 	return true
 }
 
+func (r *Renderer_WebGL2) SetViewport(x, y, width, height int32) {
+	glViewport(x, sys.renderTargetRect[3]-(y+height), width, height)
+}
+
 func (r *Renderer_WebGL2) EnableScissor(x, y, width, height int32) {
+	rect := sys.viewportScissor([4]int32{x, y, width, height})
+	x, y, width, height = rect[0], rect[1], rect[2], rect[3]
 	// Flip Y to OpenGL convention
-	realY := sys.scrrect[3] - (y + height)
+	realY := sys.renderTargetRect[3] - (y + height)
 
 	if r.scissorEnabled &&
 		r.scissorRect[0] == x && r.scissorRect[1] == realY &&
@@ -2002,7 +2027,7 @@ func (r *Renderer_WebGL2) NeedsGrabPass() bool {
 
 func (r *Renderer_WebGL2) ResolveBackBuffer() Texture {
 	if r.grabTexture == nil {
-		r.grabTexture = r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, true)
+		r.grabTexture = r.generateTexture(sys.renderTargetRect[2], sys.renderTargetRect[3], 32, true)
 		r.grabTexture.SetData(nil)
 		if sys.msaa > 0 {
 			r.grabFbo = glGenFramebuffer()
@@ -2020,7 +2045,8 @@ func (r *Renderer_WebGL2) ResolveBackBuffer() Texture {
 		glBindFramebuffer(gl_READ_FRAMEBUFFER, r.fbo)
 		glBindFramebuffer(gl_DRAW_FRAMEBUFFER, r.grabFbo)
 
-		glBlitFramebuffer(0, 0, sys.scrrect[2], sys.scrrect[3], 0, 0, sys.scrrect[2], sys.scrrect[3], gl_COLOR_BUFFER_BIT, gl_NEAREST)
+		w, h := r.grabTexture.width, r.grabTexture.height
+		glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, gl_COLOR_BUFFER_BIT, gl_NEAREST)
 
 		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
 		return r.grabTexture

@@ -132,6 +132,15 @@ func (fa *Fade) drawRect(rect [4]int32, color uint32, alpha int32) {
 }
 
 func (fa *Fade) draw() {
+	fa.drawWithOverlay(false)
+}
+
+// Like draw, but the fade color covers the whole screen instead of only the fight.
+func (fa *Fade) drawFullScreen() {
+	fa.drawWithOverlay(true)
+}
+
+func (fa *Fade) drawWithOverlay(fullScreen bool) {
 	if !fa.active || fa.timeRemaining < 0 || fa.totalTime <= 0 {
 		return
 	}
@@ -145,12 +154,15 @@ func (fa *Fade) draw() {
 	if elapsed < 0 || elapsed > fa.time {
 		return
 	}
+	alpha := int32(math.Floor(255 * float64(elapsed) / float64(fa.time)))
 	if fa.isFadeIn {
-		alpha := int32(math.Floor(float64(255) - 255*float64(elapsed-1)/float64(fa.time)))
-		fa.drawRect(sys.scrrect, fa.colEncoded, alpha)
+		alpha = int32(math.Floor(float64(255) - 255*float64(elapsed-1)/float64(fa.time)))
+	}
+	draw := func() { fa.drawRect(sys.scrrect, fa.colEncoded, alpha) }
+	if fullScreen {
+		sys.withFullViewport(draw)
 	} else {
-		alpha := int32(math.Floor(255 * float64(elapsed) / float64(fa.time)))
-		fa.drawRect(sys.scrrect, fa.colEncoded, alpha)
+		draw()
 	}
 }
 
@@ -305,19 +317,27 @@ func (r *Rect) Draw(ln int16) {
 	if r == nil || r.layerno != ln {
 		return
 	}
-	window := r.drawWindow()
-	if r.borderWidth != [4]int32{} {
-		window = r.drawBorder(window)
-		if window[2] <= 0 || window[3] <= 0 {
-			return
+	draw := func() {
+		window := r.drawWindow()
+		if r.borderWidth != [4]int32{} {
+			window = r.drawBorder(window)
+			if window[2] <= 0 || window[3] <= 0 {
+				return
+			}
 		}
+		alpha := r.alpha
+		// None is opaque, as in transBlend. Pulse would otherwise override it.
+		if r.trans == TT_none {
+			alpha = [2]int32{255, 0}
+		}
+		FillRectTrans(window, r.col, r.trans, alpha, nil)
 	}
-	alpha := r.alpha
-	// None is opaque, as in transBlend. Pulse would otherwise override it.
-	if r.trans == TT_none {
-		alpha = [2]int32{255, 0}
+	if r.windowDefault && sys.drawMotif {
+		// Menu overlays without a window (e.g. pause-menu darkening) cover the whole screen.
+		sys.withFullViewport(draw)
+	} else {
+		draw()
 	}
-	FillRectTrans(window, r.col, r.trans, alpha, nil)
 }
 
 // Draw the border in screen pixels and return the remaining fill area.
