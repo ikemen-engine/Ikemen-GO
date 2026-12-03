@@ -1796,6 +1796,27 @@ Advance an animation by one tick. By default, only the first call per frame adva
 | 1 | `anim` | `Anim` | Animation userdata. |
 | 2 | `force`* | `boolean` | Optional. Default: `false`. If `true`, advance the animation even if it was already updated this frame. |
 
+### `applyVideoSettings` (nightly build only)
+
+```lua
+applyVideoSettings(deferRestart)
+```
+
+Apply the current Video options without restarting.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deferRestart`* | `boolean` | Optional. Default: `false`. Leave renderer and Vulkan MSAA changes pending for the next launch while applying settings supported by the running renderer. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if every non-deferred change was applied. |
+| `error` | `string\|nil` | Reason the settings could not be applied. |
+
 ### `batchDraw`
 
 ```lua
@@ -2367,6 +2388,26 @@ Execute a full match using the current configuration.
 | --- | --- | --- |
 | `winSide` | `int32` | Winning side index (`1` or `2`), `0` for draw, `-1` if the game was ended externally. |
 | `controllerNo` | `int` | 1-based controller index of the challenger player interrupting `arcade` mode. |
+
+### `gameOptionDefault` (nightly build only)
+
+```lua
+gameOptionDefault(path)
+```
+
+Get the shipped default value of a setting, without reading config.ini.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `path` | `string` | Setting path, for example `"Video.VSync"`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | `string\|nil` | Default value as a string, or `nil` if the setting has no shipped default. |
 
 ### `gameRunning`
 
@@ -4915,6 +4956,21 @@ Resolve a stage declaration to its `.def` path without adding the stage.
 | Name | Type | Description |
 | --- | --- | --- |
 | `path` | `string\|nil` | Resolved `.def` path, or `nil` if not found. |
+
+### `restartGame` (nightly build only)
+
+```lua
+restartGame()
+```
+
+Start a new engine process with the same arguments, then exit this one. Used when the renderer changes. Not available on Android or iOS.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the new process could not start. |
+| `error` | `string\|nil` | Reason the restart failed. |
 
 ### `roundOver`
 

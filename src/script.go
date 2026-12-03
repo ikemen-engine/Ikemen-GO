@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -1915,6 +1916,16 @@ func systemScriptInit(l *lua.LState) {
 		a.Update(force)
 		return 0
 	})
+	luaRegister(l, "applyVideoSettings", func(l *lua.LState) int {
+		if err := sys.applyVideoSettings(!nilArg(l, 1) && boolArg(l, 1)); err != nil {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString(err.Error()))
+			return 2
+		}
+		l.Push(lua.LTrue)
+		l.Push(lua.LNil)
+		return 2
+	})
 	luaRegister(l, "batchDraw", func(*lua.LState) int {
 		tbl := l.ToTable(1)
 		if tbl == nil {
@@ -3053,6 +3064,22 @@ func systemScriptInit(l *lua.LState) {
 				return 2
 			}
 		}
+	})
+	luaRegister(l, "gameOptionDefault", func(l *lua.LState) int {
+		path := strings.SplitN(strArg(l, 1), ".", 2)
+		if len(path) != 2 {
+			return 0
+		}
+		section, err := sys.cfg.DefaultOnlyIni.GetSection(path[0])
+		if err != nil {
+			return 0
+		}
+		key, err := section.GetKey(path[1])
+		if err != nil {
+			return 0
+		}
+		l.Push(lua.LString(key.Value()))
+		return 1
 	})
 	luaRegister(l, "gameRunning", func(l *lua.LState) int {
 		l.Push(lua.LBool(sys.gameRunning))
@@ -5672,6 +5699,30 @@ func systemScriptInit(l *lua.LState) {
 			l.Push(lua.LString(p))
 			return 1
 		}
+		return 0
+	})
+	luaRegister(l, "restartGame", func(l *lua.LState) int {
+		if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString("restarting is not supported on this platform"))
+			return 2
+		}
+		exe, err := os.Executable()
+		if err == nil {
+			cmd := exec.Command(exe, os.Args[1:]...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			// Config, motif and shader paths are relative to the working directory.
+			cmd.Dir, err = os.Getwd()
+			if err == nil {
+				err = cmd.Start()
+			}
+		}
+		if err != nil {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString(err.Error()))
+			return 2
+		}
+		handleExit()
 		return 0
 	})
 	luaRegister(l, "roundOver", func(*lua.LState) int {
