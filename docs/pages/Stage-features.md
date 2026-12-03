@@ -4,6 +4,8 @@ Some stage parameters are carried over from MUGEN, but with their functionality 
 
 ## <a name="changed_camera">[Camera]</a>
 
+**Nightly build only:** On Z-axis stages that use `tensionhigh` and `tensionlow`, the camera frames the characters using their combined height and depth on screen. A character jumping at the back of the stage can increase the vertical distance to a character at the front, while a jump at the front can reduce it.
+
 ## <a name="changed_reflection">[Reflection]</a>
 
 ### <a name="changed_reflection_matching_params">Same parameters as `[Shadow]` group</a>
@@ -89,6 +91,22 @@ Tilespacing in WinMugen can be declared as a single parameter instead of two. If
 # <a name="new">New Stage Parameters</a>
 
 Below are new parameters exclusive to Ikemen GO.
+
+## <a name="new_bound">[Bound]</a>
+
+### <a name="new_bound_zscreentop">ZScreenTop</a> (nightly build only)
+
+>ZScreenTop = *margin* (float)
+
+Distance from the top edge of the screen reserved when limiting a character's Z movement. The limit uses the character's standing box, including while crouching or jumping. A positive value leaves more room above the character. Measured in stage local coordinates. Defaults to 0.
+
+### <a name="new_bound_zscreenbottom">ZScreenBottom</a> (nightly build only)
+
+>ZScreenBottom = *margin* (float)
+
+Distance from the bottom edge of the screen reserved when limiting a character's Z movement. A positive value stops the bottom of the standing box farther from the edge. Measured in stage local coordinates. Defaults to 0.
+
+Negative margins allow the standing box to extend past the corresponding screen edge. Both margins apply when the character has [ScreenBound](State-controllers-(changed).md#changed_screenbound_value) enabled for Z. The stage's physical depth limits are set separately by `topbound` and `botbound` in [PlayerInfo](Stage-features.md#new_playerinfo).
 
 ## <a name="new_camera">[Camera]</a>
 
