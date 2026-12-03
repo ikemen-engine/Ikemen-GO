@@ -25,10 +25,10 @@ A difference from M.U.G.E.N is not necessarily a bug. Some behavior may intentio
 
 ## <a name="feature"></a> Missing a Feature?
 
-You can *request* a new feature by [starting a discussion](#discussions) about it in our GitHub Repository.
+You can *request* a new feature by [starting a discussion][discussions] about it in our GitHub Repository.
 If you would like to *implement* a new feature, please consider the size of the change in order to determine the right steps to proceed:
 
-* For a **Major Feature**, first open a discussion and outline your proposal so that it can be discussed.
+* For a **Major Feature**, first open a [discussion][discussions] or bring it up on [our Discord server][discord] and outline your proposal so that it can be discussed.
   This process allows us to better coordinate our efforts, prevent duplication of work, and help you to craft the change so that it is successfully accepted into the project.
 
 * **Small Features** can be crafted and directly [submitted as a Pull Request](#submit-pr).
@@ -60,9 +60,10 @@ Only the latest stable minor release line is normally maintained. Exceptions may
 To keep the codebase consistent and accessible to all contributors, please follow these rules:
 
 - **Language:** All source code comments must be written in **English**.  
-- **Clarity:** Write clear, concise comments that explain the intent of the code, not just what it does.  
+- **Clarity:** Write clear, concise comments that explain the intent of the code, not just what it does. Keep them short and plain, usually 1-2 lines.  
 - **Consistency:** Follow existing formatting and naming conventions in the project.  
 - **Simplicity:** Prefer straightforward, readable code over clever but hard-to-understand solutions.  
+- **Scope:** Keep a PR focused on its change. Don't rename, refactor or reformat unrelated code in it.  
 
 Additional style or formatting rules may be introduced over time; please check existing code for guidance when in doubt.
 
