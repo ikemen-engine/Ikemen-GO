@@ -3536,6 +3536,47 @@ Return the local device for a gameplay/menu player slot.
 | --- | --- | --- |
 | `deviceId` | `int` | Zero for remote players or unavailable devices. |
 
+### `inputGetPlayerKind` (nightly build only)
+
+```lua
+inputGetPlayerKind(player)
+```
+
+Get the kind of device a player slot uses. Netplay and replays use the kind the channel had when the session started, the same on every peer.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `kind` | `string` | `"keyboard"`, `"gamepad"`, or an empty string without a device. |
+
+### `inputGetSessionSetup` (nightly build only)
+
+```lua
+inputGetSessionSetup(player, initial)
+```
+
+Get the Button Setup a player uses in this netplay session or replay.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `initial`* | `boolean` | Optional. Default: `false`. `true` for the setup exchanged when the session started. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Setup table as returned by `inputGetSetup`, or `nil` without a session setup. |
+
 ### `inputGetSetup` (nightly build only)
 
 ```lua
@@ -3579,7 +3620,7 @@ Get the shipped definition of a Button Setup. Custom setups use the first shippe
 ### `inputGetSetupState` (nightly build only)
 
 ```lua
-inputGetSetupState(deviceId, setup)
+inputGetSetupState(deviceId, setup, player)
 ```
 
 Engine button and analog stick state of a device, for the Button Setup input test.
@@ -3590,6 +3631,7 @@ Engine button and analog stick state of a device, for the Button Setup input tes
 | --- | --- | --- | --- |
 | 1 | `deviceId` | `int` | Device ID. |
 | 2 | `setup`* | `table` | Optional. Setup to test instead of the saved one (an unsaved draft). |
+| 3 | `player`* | `int` | Optional. Read synchronized inputs of this player instead of the device. |
 
 **Returns**
 
@@ -3601,7 +3643,7 @@ Engine button and analog stick state of a device, for the Button Setup input tes
 ### `inputGetVirtualPressed` (nightly build only)
 
 ```lua
-inputGetVirtualPressed(deviceId)
+inputGetVirtualPressed(deviceId, player)
 ```
 
 Get the virtual control newly pressed on a device this frame, for Button Setup capture.
@@ -3611,6 +3653,7 @@ Get the virtual control newly pressed on a device this frame, for Button Setup c
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `deviceId` | `int` | Device ID, or `0` for every device. |
+| 2 | `player`* | `int` | Optional. Read synchronized inputs of this player instead of the device. |
 
 **Returns**
 
@@ -3621,7 +3664,7 @@ Get the virtual control newly pressed on a device this frame, for Button Setup c
 ### `inputGetVirtualState` (nightly build only)
 
 ```lua
-inputGetVirtualState(deviceId, mapping)
+inputGetVirtualState(deviceId, mapping, player)
 ```
 
 Virtual controller state of a device, for the Controller Mapping input test.
@@ -3632,6 +3675,7 @@ Virtual controller state of a device, for the Controller Mapping input test.
 | --- | --- | --- | --- |
 | 1 | `deviceId` | `int` | Device ID. |
 | 2 | `mapping`* | `table` | Optional. Mapping to test instead of the saved one (an unsaved draft). |
+| 3 | `player`* | `int` | Optional. Read this player's synchronized controls when the device is unavailable. |
 
 **Returns**
 
@@ -3788,6 +3832,27 @@ Update the Controller Mapping of a device. Options saving writes it to disk. Exp
 | --- | --- | --- |
 | `success` | `boolean` | `false` if the device is unavailable. Keys shared with another keyboard controller are allowed; side select keeps those players from joining together. |
 
+### `inputSaveSessionSetup` (nightly build only)
+
+```lua
+inputSaveSessionSetup(player, setup)
+```
+
+Apply a Button Setup to a player for the rest of this netplay session, without changing saved setups. Only the player whose pause menu is open can do this.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `setup` | `table` | Setup table, as returned by `inputGetSessionSetup`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `ok` | `boolean` | `true` if the setup was applied. |
+
 ### `inputSaveSetup` (nightly build only)
 
 ```lua
@@ -3808,6 +3873,28 @@ Update a Button Setup. Options saving writes it to disk.
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` for an unknown setup or an empty name. |
+
+### `inputSessionCapture` (nightly build only)
+
+```lua
+inputSessionCapture(player, send, begin)
+```
+
+Controller Mapping capture in netplay. Only the peer with the device sees the press, so it sends an event and every peer finishes the capture when the event arrives.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `send`* | `boolean` | Optional. Default: `false`. `true` to send the event from this peer. |
+| 3 | `begin`* | `boolean` | Optional. Default: `false`. Start a new capture and discard events from earlier rows. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `arrived` | `boolean` | `true` on the frame the player's event arrives. |
 
 ### `inputSetDeviceSetup` (nightly build only)
 
