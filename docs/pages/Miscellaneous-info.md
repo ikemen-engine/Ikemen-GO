@@ -579,7 +579,7 @@ How rankings look like can be adjusted via `[Hiscore Info]` screenpack section (
 Rankings are displayed in following situations:
 - in modes that can be "cleared" when there are no more matches left (either due to losing and not having any credits left, or finishing whole mode), after results screen
 - as part of the attract mode loop
-- by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, key can be changed or disabled via `menu.hiscore.key` parameter under screenpack *[Title Info]*)
+- by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, action can be changed or disabled via `menu.hiscore.action` parameter under screenpack *[Title Info]*)
 
 # <a name="redlife">Red Life mechanics</a>
 
