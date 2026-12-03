@@ -1322,7 +1322,7 @@ Create a new animation from a sprite file and action definition.
 | --- | --- | --- |
 | `anim` | `Anim` | Newly created animation userdata. |
 
-### `animPaletteCopy`
+### `animPaletteCopy` (nightly build only)
 
 ```lua
 animPaletteCopy(anim)
@@ -1685,7 +1685,7 @@ Configure tiling for an animation.
 | 4 | `spacingX`* | `int32` | Optional. Horizontal tile spacing in pixels. |
 | 5 | `spacingY`* | `int32` | Optional. Vertical tile spacing in pixels (defaults to `spacingX` if omitted). |
 
-### `animSetTrans`
+### `animSetTrans` (nightly build only)
 
 ```lua
 animSetTrans(anim, trans, src, dst)
@@ -3496,7 +3496,7 @@ Load a text file and return its contents.
 | --- | --- | --- |
 | `content` | `string\|nil` | File contents on success, or `nil` if the file cannot be read. |
 
-### `localRandom`
+### `localRandom` (nightly build only)
 
 ```lua
 localRandom(min, max)
@@ -3704,7 +3704,7 @@ Reset player input buffers and disable hardcoded keys.
 | --- | --- | --- | --- |
 | 1 | `playerNo`* | `int` | Optional. Player index (1-based). If omitted, resets all players. |
 
-### `playerVariables`
+### `playerVariables` (nightly build only)
 
 ```lua
 playerVariables(playerID)
@@ -4010,7 +4010,7 @@ Set the rectangle's local coordinate system.
 | 2 | `x` | `float32` | Local coordinate width. |
 | 3 | `y` | `float32` | Local coordinate height. |
 
-### `rectSetTrans`
+### `rectSetTrans` (nightly build only)
 
 ```lua
 rectSetTrans(rect, trans, src, dst)
@@ -4205,7 +4205,7 @@ resetTokenGuard()
 
 Reset the UI input token guard.
 
-### `resolveCharDef`
+### `resolveCharDef` (nightly build only)
 
 ```lua
 resolveCharDef(defpath)
@@ -4225,7 +4225,7 @@ Resolve a character declaration to its `.def` path without adding the character.
 | --- | --- | --- |
 | `path` | `string\|nil` | Resolved `.def` path, or `nil` if not found. |
 
-### `resolveStageDef`
+### `resolveStageDef` (nightly build only)
 
 ```lua
 resolveStageDef(defpath)
@@ -4298,7 +4298,7 @@ Run the high-score screen for one frame.
 | --- | --- | --- |
 | `active` | `boolean` | `true` while the hiscore screen is active. |
 
-### `runStateController`
+### `runStateController` (nightly build only)
 
 ```lua
 runStateController(playerID, source)
@@ -5021,7 +5021,7 @@ Stop a sound from a SND object.
 | 2 | `group` | `int32` | Sound group number. |
 | 3 | `number` | `int32` | Sound number within the group. |
 
-### `startPreloads`
+### `startPreloads` (nightly build only)
 
 ```lua
 startPreloads()
@@ -5488,7 +5488,7 @@ Set text wrapping for a text sprite.
 | 1 | `ts` | `TextSprite` | Text sprite userdata. |
 | 2 | `wrap` | `boolean\|string\|number` | `true`/`false`, or a textwrap value such as `w`, `c` or `n`. |
 
-### `textImgSetTrans`
+### `textImgSetTrans` (nightly build only)
 
 ```lua
 textImgSetTrans(ts, trans, src, dst)
@@ -5857,7 +5857,7 @@ end
 - `airJumpCount`
 - `alive`
 - `alpha`
-- `analog`
+- `analog` (nightly build only)
 - `angle`
 - `anim`
 - `animElemNo`
@@ -5865,9 +5865,9 @@ end
 - `animElemVar`
 - `animExist`
 - `animLength`
-- `animLoopCount`
+- `animLoopCount` (nightly build only)
 - `animPlayerNo`
-- `animPrefix`
+- `animPrefix` (nightly build only)
 - `animTime`
 - `attack`
 - `attackMul`
@@ -5876,7 +5876,7 @@ end
 - `backEdgeBodyDist`
 - `backEdgeDist`
 - `bgmVar`
-- `bindID`
+- `bindID` (nightly build only)
 - `botBoundBodyDist`
 - `botBoundDist`
 - `bottomEdge`
@@ -5896,8 +5896,8 @@ end
 - `const480p`
 - `const720p`
 - `ctrl`
-- `customBoundLeft`
-- `customBoundRight`
+- `customBoundLeft` (nightly build only)
+- `customBoundRight` (nightly build only)
 - `debugMode`
 - `decisiveRound`
 - `defence`
@@ -5926,7 +5926,7 @@ end
 - `gameVar`
 - `gameWidth`
 - `getHitVar`
-- `groundAngle`
+- `groundAngle` (nightly build only)
 - `groundLevel`
 - `guardBreak`
 - `guardCount`
@@ -5953,7 +5953,7 @@ end
 - `index`
 - `inGuardDist`
 - `inputTime`
-- `inRunState`
+- `inRunState` (nightly build only)
 - `introState`
 - `isAsserted`
 - `isHelper`
@@ -6064,7 +6064,7 @@ end
 - `shader`
 - `sign`
 - `soundVar`
-- `spritePlayerNo`
+- `spritePlayerNo` (nightly build only)
 - `spriteVar`
 - `sprPriority`
 - `stageBackEdgeDist`

@@ -153,6 +153,9 @@ team*.text.shake.decay = 1.5
 
 font assigned like this replaces default *counter.font* or *text.font* element, if hit count is higher or equals the *\<hit_count\>*. For example *counter10.font* means that counter element will use this font if hit count is equal or greater than 10 hits, otherwise default *counter.font* element is used. There can be multiple font assignments with extra value (no hard limits).
 
+**Nightly build only:**
+*text* and *text\<hits_count\>* also accept `anim` and `spr`, drawn instead of the text, as in Mugen.
+
 ## <a name="existing_face">[Face] *(all variants)*</a>
 
 ### <a name="existing_face_darkenshare">Darken share</a>
