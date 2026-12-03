@@ -261,6 +261,7 @@ func (w *Window) pollEvents() {
 
 	w.fullscreen = js.Global().Get("document").Get("fullscreenElement").Truthy()
 	pollGamepads()
+	sys.pollDevices()
 }
 
 func (w *Window) Focused() bool {

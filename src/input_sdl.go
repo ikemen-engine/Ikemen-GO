@@ -3,16 +3,23 @@
 package main
 
 import (
+	"encoding/hex"
+	"fmt"
+	"hash/fnv"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"unsafe"
 
 	"github.com/veandco/go-sdl2/sdl"
 )
 
 type Input struct {
-	controllers     [MaxPlayerNo]*sdl.GameController
+	controllers     [MaxPlayerNo]*sdl.GameController // pads in the controller database
+	joysticks       [MaxPlayerNo]*sdl.Joystick       // every pad, including the raw ones SDL has no mapping for
 	controllerstate [MaxPlayerNo]ControllerState
 }
 
@@ -36,6 +43,11 @@ const (
 	KModAlt   = ModifierKey(sdl.KMOD_ALT)
 	KModShift = ModifierKey(sdl.KMOD_SHIFT)
 )
+
+// SDL reads these when it opens the joystick subsystem.
+func initInputHints() {
+	sdl.SetHint(sdl.HINT_ACCELEROMETER_AS_JOYSTICK, "0")
+}
 
 func initPlatformInput() {
 	KeyToStringLUT = map[sdl.Keycode]string{
@@ -171,36 +183,98 @@ func (input *Input) UpdateGamepadMappings(path string) {
 	}
 }
 
+// SDL joystick behind a pad slot, or nil.
+func (input *Input) joystick(joy int) *sdl.Joystick {
+	if joy < 0 || joy >= len(input.joysticks) {
+		return nil
+	}
+	return input.joysticks[joy]
+}
+
 func (input *Input) IsJoystickPresent(joy int) bool {
-	if joy < 0 || joy >= len(input.controllers) {
-		return false
-	}
-	if input.controllers[joy] == nil {
-		return false
-	}
-	return input.controllers[joy].Attached()
+	j := input.joystick(joy)
+	return j != nil && j.Attached()
+}
+
+// True for a pad SDL has no controller database mapping for. Its buttons, hats and axes are
+// read directly, so only its Controller Mapping gives them a meaning.
+func (input *Input) IsRawJoystick(joy int) bool {
+	return input.joystick(joy) != nil && input.controllers[joy] == nil
 }
 
 func (input *Input) GetJoystickName(joy int) string {
-	if joy < 0 || joy >= len(input.controllers) {
-		return ""
+	if j := input.joystick(joy); j != nil {
+		return j.Name()
 	}
-	return input.controllers[joy].Name()
-}
-
-func (input *Input) GetJoystickPath(joy int) string {
-	if joy < 0 || joy >= len(input.controllers) {
-		return ""
-	}
-	return input.controllers[joy].Path()
+	return ""
 }
 
 func (input *Input) GetJoystickGUID(joy int) string {
-	if joy < 0 || joy >= len(input.controllers) {
+	j := input.joystick(joy)
+	if j == nil {
 		return ""
 	}
-	controller := input.controllers[joy]
-	return joystickGUID(uint16(controller.Vendor()), uint16(controller.Product()), uint16(controller.ProductVersion()))
+	// go-sdl2's JoystickGetGUIDString cuts the GUID to 11 of its 16 bytes.
+	guid := j.GUID()
+	return hex.EncodeToString((*[16]byte)(unsafe.Pointer(&guid))[:])
+}
+
+// Keep serial and location separate so a port can distinguish pads with duplicate serials.
+func (input *Input) GetJoystickKey(joy int) string {
+	j := input.joystick(joy)
+	if j == nil {
+		return ""
+	}
+	key := input.GetJoystickGUID(joy)
+	serial, location := joystickHardwareIdentity(j.Path())
+	if s := strings.TrimSpace(j.Serial()); s != "" {
+		serial = s
+	}
+	for _, part := range []struct {
+		kind byte
+		id   string
+	}{{'s', serial}, {'p', location}} {
+		if part.id != "" {
+			h := fnv.New64a()
+			h.Write([]byte(part.id))
+			key += fmt.Sprintf("_%c%016x", part.kind, h.Sum64())
+		}
+	}
+	return key
+}
+
+// Recover hardware identity from SDL's path without saving temporary device numbers.
+func joystickHardwareIdentity(path string) (serial, location string) {
+	switch runtime.GOOS {
+	case "windows":
+		// HID paths can follow a device or a port; XInput slot paths are temporary.
+		if strings.HasPrefix(path, `\\?\`) {
+			location = strings.ToLower(path)
+		}
+	case "linux":
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		name := filepath.Base(path)
+		if strings.HasPrefix(name, "event") || strings.HasPrefix(name, "js") {
+			dir := filepath.Join("/sys/class/input", name, "device")
+			uniq, _ := os.ReadFile(filepath.Join(dir, "uniq"))
+			phys, _ := os.ReadFile(filepath.Join(dir, "phys"))
+			serial, location = strings.TrimSpace(string(uniq)), strings.TrimSpace(string(phys))
+		} else if strings.HasPrefix(name, "hidraw") {
+			data, _ := os.ReadFile(filepath.Join("/sys/class/hidraw", name, "device", "uevent"))
+			for _, line := range strings.Split(string(data), "\n") {
+				if v, ok := strings.CutPrefix(line, "HID_UNIQ="); ok {
+					serial = strings.TrimSpace(v)
+				} else if v, ok := strings.CutPrefix(line, "HID_PHYS="); ok {
+					location = strings.TrimSpace(v)
+				}
+			}
+		}
+	default:
+		// Other SDL backends expose no path or a temporary one. Use serials or numbering.
+	}
+	return
 }
 
 func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
@@ -209,5 +283,66 @@ func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
 		lo = uint16(min(float32(lo)*1.625, math.MaxUint16))
 		hi = uint16(min(float32(hi)*1.625, math.MaxUint16))
 	}
-	input.controllers[joy].Rumble(lo, hi, duration)
+	input.joysticks[joy].Rumble(lo, hi, duration)
+}
+
+var rawHatBits = map[string]sdl.JoystickHat{"UP": sdl.HAT_UP, "DOWN": sdl.HAT_DOWN, "LEFT": sdl.HAT_LEFT, "RIGHT": sdl.HAT_RIGHT}
+
+// How far a raw joystick input is pushed, from 0 to 127. An axis resting at one end,
+// like most DirectInput triggers, only counts when it moves away from its rest.
+func rawControlLevel(joy int, token string) int32 {
+	j := input.joystick(joy)
+	if j == nil || !isRawControl(token) {
+		return 0
+	}
+	if n, ok := strings.CutPrefix(token, "BUTTON"); ok {
+		if i, err := strconv.Atoi(n); err == nil && j.Button(i) != 0 {
+			return 127
+		}
+	} else if n, ok := strings.CutPrefix(token, "HAT"); ok {
+		n, dir, _ := strings.Cut(n, "_")
+		if i, err := strconv.Atoi(n); err == nil && sdl.JoystickHat(j.Hat(sdl.JoystickHat(i)))&rawHatBits[dir] != 0 {
+			return 127
+		}
+	} else if n, ok := strings.CutPrefix(token, "AXIS"); ok && len(n) > 1 {
+		i, err := strconv.Atoi(n[:len(n)-1])
+		if err != nil {
+			return 0
+		}
+		rest, _ := j.AxisInitialState(i)
+		v, r := int32(j.Axis(i)), int32(rest)
+		if n[len(n)-1] == '-' {
+			v, r = -v, -r
+		}
+		if r < -16384 {
+			// Rests at the opposite end: the whole range counts.
+			return Clamp((v-r)*127/(32767-r), 0, 127)
+		}
+		if r > 16384 {
+			return 0
+		}
+		return Clamp(v*127/32767, 0, 127)
+	}
+	return 0
+}
+
+// Raw axes, hats and buttons of a pad, for Controller Mapping capture.
+func rawControlCounts(joy int) (axes, hats, buttons int) {
+	j := input.joystick(joy)
+	if j == nil {
+		return 0, 0, 0
+	}
+	return j.NumAxes(), j.NumHats(), j.NumButtons()
+}
+
+// Starting Controller Mapping of a raw joystick, in VirtualControl order: the common
+// DirectInput layout. It is often wrong for a given pad, which is why the pad needs mapping.
+var defaultRawControllerMapping = ControllerMapping{
+	"HAT0_UP", "HAT0_DOWN", "HAT0_LEFT", "HAT0_RIGHT", // D-pad
+	"BUTTON0", "BUTTON1", "BUTTON2", "BUTTON3", // A, B, X, Y
+	"BUTTON9", "BUTTON8", // Start, Back
+	"BUTTON4", "BUTTON5", "BUTTON6", "BUTTON7", // LB, RB, LT, RT
+	"AXIS1-", "AXIS1+", "AXIS0-", "AXIS0+", // left stick up, down, left, right
+	"AXIS3-", "AXIS3+", "AXIS2-", "AXIS2+", // right stick up, down, left, right
+	"BUTTON10", "BUTTON11", // LS, RS
 }

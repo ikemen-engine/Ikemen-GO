@@ -66,6 +66,7 @@ func realMain() {
 		}
 	}()
 
+	initInputHints()
 	if !platformInit() {
 		return
 	}
