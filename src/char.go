@@ -736,6 +736,29 @@ type HitDef struct {
 	IgnoreReversalDef          int32
 }
 
+const hitDefKeepVelocity float32 = -math.MaxFloat32
+
+func scaleHitDefVelocity(v, scale float32) float32 {
+	if v == hitDefKeepVelocity {
+		return v
+	}
+	return v * scale
+}
+
+func defaultHitCornerPush(v, scale float32) float32 {
+	if v == hitDefKeepVelocity {
+		return 0
+	}
+	return v * scale
+}
+
+func resolveHitDefVelocity(v, current, scale, direction float32) float32 {
+	if v == hitDefKeepVelocity {
+		return current
+	}
+	return v * scale * direction
+}
+
 func (hd *HitDef) reset(c *Char, proj *Projectile) {
 	var originLs float32
 	if c.gi().constants["legacy.fallyvelyaccel"].ToF() == 1 {
@@ -956,9 +979,9 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 
 	ifnanset(&hd.guard_velocity[0], hd.ground_velocity[0])
 	ifnanset(&hd.guard_velocity[2], hd.ground_velocity[2])
-	ifnanset(&hd.airguard_velocity[0], hd.air_velocity[0]*1.5)
-	ifnanset(&hd.airguard_velocity[1], hd.air_velocity[1]*0.5)
-	ifnanset(&hd.airguard_velocity[2], hd.air_velocity[2]*1.5)
+	ifnanset(&hd.airguard_velocity[0], scaleHitDefVelocity(hd.air_velocity[0], 1.5))
+	ifnanset(&hd.airguard_velocity[1], scaleHitDefVelocity(hd.air_velocity[1], 0.5))
+	ifnanset(&hd.airguard_velocity[2], scaleHitDefVelocity(hd.air_velocity[2], 1.5))
 	ifnanset(&hd.down_velocity[0], hd.air_velocity[0])
 	ifnanset(&hd.down_velocity[1], hd.air_velocity[1])
 	ifnanset(&hd.down_velocity[2], hd.air_velocity[2])
@@ -978,7 +1001,7 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 		hd.air_type = hd.ground_type
 	}
 
-	ifierrset(&hd.forcestand, Btoi(hd.ground_velocity[1] != 0)) // Having a Y velocity causes ForceStand
+	ifierrset(&hd.forcestand, Btoi(hd.ground_velocity[1] != 0 && hd.ground_velocity[1] != hitDefKeepVelocity)) // Having a Y velocity causes ForceStand
 	ifierrset(&hd.forcecrouch, 0)
 
 	ifierrset(&hd.air_fall, Btoi(hd.ground_fall))
@@ -997,10 +1020,10 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 		if hd.attr&int32(ST_A) != 0 {
 			ifnanset(&hd.ground_cornerpush_veloff, 0)
 		} else {
-			ifnanset(&hd.ground_cornerpush_veloff, hd.guard_velocity[0]*1.3)
+			ifnanset(&hd.ground_cornerpush_veloff, defaultHitCornerPush(hd.guard_velocity[0], 1.3))
 		}
 	} else {
-		ifnanset(&hd.ground_cornerpush_veloff, hd.ground_velocity[0])
+		ifnanset(&hd.ground_cornerpush_veloff, defaultHitCornerPush(hd.ground_velocity[0], 1))
 	}
 
 	ifnanset(&hd.air_cornerpush_veloff, hd.ground_cornerpush_veloff)
@@ -12050,6 +12073,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			// Skipping this step makes the test case in #1891 work, but for different reasons than in Mugen
 			ghv.selectiveReset(getter)
 
+			currentHitVelocity := [3]float32{getter.vel[0] * getter.facing, getter.vel[1], getter.vel[2]}
 			ghv.attr = hd.attr
 			ghv.guardflag = hd.guardflag
 			ghv.hitid = hd.id
@@ -12079,16 +12103,16 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 
 				if getter.ss.stateType == ST_A {
 					ghv.ctrltime = hd.airguard_ctrltime
-					ghv.xvel = hd.airguard_velocity[0] * scaleratio * -byf
-					ghv.yvel = hd.airguard_velocity[1] * scaleratio
-					ghv.zvel = hd.airguard_velocity[2] * scaleratio
+					ghv.xvel = resolveHitDefVelocity(hd.airguard_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+					ghv.yvel = resolveHitDefVelocity(hd.airguard_velocity[1], currentHitVelocity[1], scaleratio, 1)
+					ghv.zvel = resolveHitDefVelocity(hd.airguard_velocity[2], currentHitVelocity[2], scaleratio, 1)
 				} else {
 					ghv.ctrltime = hd.guard_ctrltime
-					ghv.xvel = hd.guard_velocity[0] * scaleratio * -byf
+					ghv.xvel = resolveHitDefVelocity(hd.guard_velocity[0], currentHitVelocity[0], scaleratio, -byf)
 					// Mugen does not accept a Y component for ground guard velocity
 					// But since we're adding Z to the other parameters, let's add Y here as well to keep things consistent
-					ghv.yvel = hd.guard_velocity[1] * scaleratio
-					ghv.zvel = hd.guard_velocity[2] * scaleratio
+					ghv.yvel = resolveHitDefVelocity(hd.guard_velocity[1], currentHitVelocity[1], scaleratio, 1)
+					ghv.zvel = resolveHitDefVelocity(hd.guard_velocity[2], currentHitVelocity[2], scaleratio, 1)
 				}
 				ghv.fallflag = false
 				ghv.guardcount++
@@ -12129,33 +12153,33 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 					// Note: ctrl time is not affected on hit in Mugen
 					// This is further proof that gethitvars don't need to be reset above
 					ghv.ctrltime = hd.air_hittime
-					ghv.xvel = hd.air_velocity[0] * scaleratio * -byf
-					ghv.yvel = hd.air_velocity[1] * scaleratio
-					ghv.zvel = hd.air_velocity[2] * scaleratio
+					ghv.xvel = resolveHitDefVelocity(hd.air_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+					ghv.yvel = resolveHitDefVelocity(hd.air_velocity[1], currentHitVelocity[1], scaleratio, 1)
+					ghv.zvel = resolveHitDefVelocity(hd.air_velocity[2], currentHitVelocity[2], scaleratio, 1)
 					ghv.fallflag = ghv.fallflag || hd.air_fall != 0
 				} else if getter.ss.stateType == ST_L {
 					ghv.hittime = hd.down_hittime
 					ghv.ctrltime = hd.down_hittime
 					ghv.fallflag = ghv.fallflag || hd.ground_fall
 					if getter.pos[1] == 0 {
-						ghv.xvel = hd.down_velocity[0] * scaleratio * -byf
-						ghv.yvel = hd.down_velocity[1] * scaleratio
-						ghv.zvel = hd.down_velocity[2] * scaleratio
+						ghv.xvel = resolveHitDefVelocity(hd.down_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+						ghv.yvel = resolveHitDefVelocity(hd.down_velocity[1], currentHitVelocity[1], scaleratio, 1)
+						ghv.zvel = resolveHitDefVelocity(hd.down_velocity[2], currentHitVelocity[2], scaleratio, 1)
 						if !hd.down_bounce && ghv.yvel != 0 {
 							ghv.fall_xvelocity = float32(math.NaN())
 							ghv.fall_yvelocity = 0
 							ghv.fall_zvelocity = float32(math.NaN())
 						}
 					} else {
-						ghv.xvel = hd.air_velocity[0] * scaleratio * -byf
-						ghv.yvel = hd.air_velocity[1] * scaleratio
-						ghv.zvel = hd.air_velocity[2] * scaleratio
+						ghv.xvel = resolveHitDefVelocity(hd.air_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+						ghv.yvel = resolveHitDefVelocity(hd.air_velocity[1], currentHitVelocity[1], scaleratio, 1)
+						ghv.zvel = resolveHitDefVelocity(hd.air_velocity[2], currentHitVelocity[2], scaleratio, 1)
 					}
 				} else {
 					ghv.ctrltime = hd.ground_hittime
-					ghv.xvel = hd.ground_velocity[0] * scaleratio * -byf
-					ghv.yvel = hd.ground_velocity[1] * scaleratio
-					ghv.zvel = hd.ground_velocity[2] * scaleratio
+					ghv.xvel = resolveHitDefVelocity(hd.ground_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+					ghv.yvel = resolveHitDefVelocity(hd.ground_velocity[1], currentHitVelocity[1], scaleratio, 1)
+					ghv.zvel = resolveHitDefVelocity(hd.ground_velocity[2], currentHitVelocity[2], scaleratio, 1)
 					ghv.fallflag = ghv.fallflag || hd.ground_fall
 					if ghv.fallflag && ghv.yvel == 0 {
 						// Mugen does this as some form of internal workaround
@@ -12286,21 +12310,21 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 				c.bindOther(getter, hd.snaptime+snapTimeFix, 0, snapPos)
 			}
 			// Save other gethitvars that don't directly affect gameplay
-			ghv.ground_velocity[0] = hd.ground_velocity[0] * scaleratio * -byf
-			ghv.ground_velocity[1] = hd.ground_velocity[1] * scaleratio
-			ghv.ground_velocity[2] = hd.ground_velocity[2] * scaleratio
-			ghv.air_velocity[0] = hd.air_velocity[0] * scaleratio * -byf
-			ghv.air_velocity[1] = hd.air_velocity[1] * scaleratio
-			ghv.air_velocity[2] = hd.air_velocity[2] * scaleratio
-			ghv.down_velocity[0] = hd.down_velocity[0] * scaleratio * -byf
-			ghv.down_velocity[1] = hd.down_velocity[1] * scaleratio
-			ghv.down_velocity[2] = hd.down_velocity[2] * scaleratio
-			ghv.guard_velocity[0] = hd.guard_velocity[0] * scaleratio * -byf
-			ghv.guard_velocity[1] = hd.guard_velocity[1] * scaleratio
-			ghv.guard_velocity[2] = hd.guard_velocity[2] * scaleratio
-			ghv.airguard_velocity[0] = hd.airguard_velocity[0] * scaleratio * -byf
-			ghv.airguard_velocity[1] = hd.airguard_velocity[1] * scaleratio
-			ghv.airguard_velocity[2] = hd.airguard_velocity[2] * scaleratio
+			ghv.ground_velocity[0] = resolveHitDefVelocity(hd.ground_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+			ghv.ground_velocity[1] = resolveHitDefVelocity(hd.ground_velocity[1], currentHitVelocity[1], scaleratio, 1)
+			ghv.ground_velocity[2] = resolveHitDefVelocity(hd.ground_velocity[2], currentHitVelocity[2], scaleratio, 1)
+			ghv.air_velocity[0] = resolveHitDefVelocity(hd.air_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+			ghv.air_velocity[1] = resolveHitDefVelocity(hd.air_velocity[1], currentHitVelocity[1], scaleratio, 1)
+			ghv.air_velocity[2] = resolveHitDefVelocity(hd.air_velocity[2], currentHitVelocity[2], scaleratio, 1)
+			ghv.down_velocity[0] = resolveHitDefVelocity(hd.down_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+			ghv.down_velocity[1] = resolveHitDefVelocity(hd.down_velocity[1], currentHitVelocity[1], scaleratio, 1)
+			ghv.down_velocity[2] = resolveHitDefVelocity(hd.down_velocity[2], currentHitVelocity[2], scaleratio, 1)
+			ghv.guard_velocity[0] = resolveHitDefVelocity(hd.guard_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+			ghv.guard_velocity[1] = resolveHitDefVelocity(hd.guard_velocity[1], currentHitVelocity[1], scaleratio, 1)
+			ghv.guard_velocity[2] = resolveHitDefVelocity(hd.guard_velocity[2], currentHitVelocity[2], scaleratio, 1)
+			ghv.airguard_velocity[0] = resolveHitDefVelocity(hd.airguard_velocity[0], currentHitVelocity[0], scaleratio, -byf)
+			ghv.airguard_velocity[1] = resolveHitDefVelocity(hd.airguard_velocity[1], currentHitVelocity[1], scaleratio, 1)
+			ghv.airguard_velocity[2] = resolveHitDefVelocity(hd.airguard_velocity[2], currentHitVelocity[2], scaleratio, 1)
 			ghv.priority = hd.priority
 		}
 		// Hitting the enemy allows them to briefly move during a pause

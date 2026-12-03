@@ -4833,35 +4833,35 @@ func (be BytecodeExp) run_ex3(c *Char, i *int, oc *Char) {
 	case OC_ex3_hitdefvar_zaccel:
 		sys.bcStack.PushF(c.hitdef.zaccel * (c.localscl / oc.localscl))
 	case OC_ex3_hitdefvar_ground_velocity_x:
-		sys.bcStack.PushF(c.hitdef.ground_velocity[0] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.ground_velocity[0], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_ground_velocity_y:
-		sys.bcStack.PushF(c.hitdef.ground_velocity[1] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.ground_velocity[1], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_ground_velocity_z:
-		sys.bcStack.PushF(c.hitdef.ground_velocity[2] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.ground_velocity[2], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_air_velocity_x:
-		sys.bcStack.PushF(c.hitdef.air_velocity[0] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.air_velocity[0], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_air_velocity_y:
-		sys.bcStack.PushF(c.hitdef.air_velocity[1] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.air_velocity[1], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_air_velocity_z:
-		sys.bcStack.PushF(c.hitdef.air_velocity[2] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.air_velocity[2], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_down_velocity_x:
-		sys.bcStack.PushF(c.hitdef.down_velocity[0] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.down_velocity[0], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_down_velocity_y:
-		sys.bcStack.PushF(c.hitdef.down_velocity[1] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.down_velocity[1], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_down_velocity_z:
-		sys.bcStack.PushF(c.hitdef.down_velocity[2] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.down_velocity[2], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_guard_velocity_x:
-		sys.bcStack.PushF(c.hitdef.guard_velocity[0] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.guard_velocity[0], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_guard_velocity_y:
-		sys.bcStack.PushF(c.hitdef.guard_velocity[1] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.guard_velocity[1], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_guard_velocity_z:
-		sys.bcStack.PushF(c.hitdef.guard_velocity[2] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.guard_velocity[2], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_airguard_velocity_x:
-		sys.bcStack.PushF(c.hitdef.airguard_velocity[0] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.airguard_velocity[0], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_airguard_velocity_y:
-		sys.bcStack.PushF(c.hitdef.airguard_velocity[1] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.airguard_velocity[1], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_airguard_velocity_z:
-		sys.bcStack.PushF(c.hitdef.airguard_velocity[2] * (c.localscl / oc.localscl))
+		sys.bcStack.PushF(scaleHitDefVelocity(c.hitdef.airguard_velocity[2], c.localscl/oc.localscl))
 	case OC_ex3_hitdefvar_ground_cornerpush_veloff:
 		sys.bcStack.PushF(c.hitdef.ground_cornerpush_veloff * (c.localscl / oc.localscl))
 	case OC_ex3_hitdefvar_air_cornerpush_veloff:

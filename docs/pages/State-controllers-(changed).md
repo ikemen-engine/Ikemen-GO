@@ -1521,6 +1521,17 @@ For backwards compatibility reasons, this acceleration is not used by default, a
 **sprpriority = *drawing_priority* (int)**
 Alternative name for `p1sprpriority`, kept from DOS M.U.G.E.N. Used only when `p1sprpriority` is not specified.
 
+### <a name="changed_hitdef_n">n (velocity preservation)</a> (nightly build only)
+
+The ground.velocity, air.velocity, down.velocity, guard.velocity, airguard.velocity parameters accept `n` in place of any velocity component (X, Y or Z).
+
+Using `n` preserves P2's current velocity on the corresponding axis when the attack connects.
+
+**Example:**
+```ini
+ground.velocity = n, -5, n
+```
+
 ## <a name="changed_hitoverride">HitOverride parameters</a>
 
 ### <a name="changed_hitoverride_allowpalfx">allowpalfx</a> (nightly build only)
