@@ -3528,6 +3528,28 @@ Get the shipped definition of a Button Setup. Custom setups use the first shippe
 | --- | --- | --- |
 | `setup` | `table\|nil` | Same layout as `inputGetSetup`, keeping the current name. |
 
+### `inputGetSetupState` (nightly build only)
+
+```lua
+inputGetSetupState(deviceId, setup)
+```
+
+Engine button and analog stick state of a device, for the Button Setup input test.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `setup`* | `table` | Optional. Setup to test instead of the saved one (an unsaved draft). |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `held` | `table` | `true` for every held engine button (`up`, ..., `r`). |
+| `analog` | `table` | `true` for every held stick direction and trigger (`LT`, `RT`, `LS_Y-`, ..., `RS_X+`). |
+
 ### `inputGetVirtualPressed` (nightly build only)
 
 ```lua

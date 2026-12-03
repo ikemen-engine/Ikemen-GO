@@ -3806,6 +3806,27 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(setupTable(l, id, &p))
 		return 1
 	})
+	luaRegister(l, "inputGetSetupState", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		setup := *sys.deviceSetup(device)
+		if !nilArg(l, 2) {
+			setup = setupFromTable(tableArg(l, 2)).setup()
+		}
+		buttons, axes := sys.sampleDevice(device, &setup).battle(&setup)
+		held, analog := l.NewTable(), l.NewTable()
+		for i, name := range engineButtonNames {
+			held.RawSetString(name, lua.LBool(buttons[i]))
+		}
+		for i, name := range virtualControlNames {
+			if vc := VirtualControl(i); vc.analog() {
+				a := virtualControlAxis[vc]
+				analog.RawSetString(name, lua.LBool(axes[a[0]]*float32(a[1])*127 > virtualThreshold(vc)))
+			}
+		}
+		l.Push(held)
+		l.Push(analog)
+		return 2
+	})
 	luaRegister(l, "inputGetVirtualPressed", func(l *lua.LState) int {
 		sys.pollDevices()
 		token := ""
