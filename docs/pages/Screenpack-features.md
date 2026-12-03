@@ -264,6 +264,9 @@ Items of the `keyboardmenu` and `controllermapping` submenus (nightly build only
 * `exit`: Back to main menu
 * `reset`: Round Reset
 * `reload`: Rematch
+* `rematch`: Rematch (nightly build only)
+* `orderselect`: Order Select (nightly build only)
+* `stageselect`: Stage Select (nightly build only)
 
 ### Training menu
 

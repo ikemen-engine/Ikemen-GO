@@ -132,6 +132,7 @@ type SystemStateVars struct {
 	credits                 int32
 
 	consecutiveWins  [2]int32
+	versusStats      VersusStats
 	firstAttack      [3]int
 	home             int
 	stageLoop        bool
@@ -995,7 +996,7 @@ func (s *System) canUseFullResolutionAspect() bool {
 
 func (s *System) motifOverlayActive() bool {
 	return s.motif.ch.active || s.motif.di.active ||
-		s.motif.vi.active || s.motif.wi.active || s.motif.hi.active || s.motif.co.active ||
+		s.motif.vi.active || s.motif.re.active || s.motif.wi.active || s.motif.hi.active || s.motif.co.active ||
 		s.storyboard.active || s.textInput.active ||
 		s.motif.me.active && s.motif.me.state != ME_OpeningOut && s.motif.me.state != ME_ClosingIn
 }
@@ -1675,7 +1676,7 @@ func (s *System) unloadMatch() {
 	s.workingChar = nil
 	// Lua functions expect a character here
 	s.debugWC = newChar(0, 0)
-	// Lifebars, victory and dialogue portraits and the last frame's draw lists hold character sprites
+	// Lifebars, victory, rematch and dialogue portraits and the last frame's draw lists hold character sprites
 	s.fightScreen.releaseCharData()
 	s.clearSpriteData()
 	// Old entries past the length would keep their sprites and SFFs alive
@@ -1683,6 +1684,7 @@ func (s *System) unloadMatch() {
 	clear(s.shadowList[:cap(s.shadowList)])
 	clear(s.reflectionList[:cap(s.reflectionList)])
 	s.motif.vi.clear(&s.motif)
+	s.motif.re.reset(&s.motif)
 	s.motif.di.clear(&s.motif)
 	s.hitDetectionSort, s.projectileTradeSort = nil, nil
 	s.releaseLoadedData()
@@ -3764,7 +3766,7 @@ func (s *System) uiTick() bool {
 }
 
 func (s *System) addFrameTime(t float32) bool {
-	if s.debugPaused() {
+	if s.debugPaused() || s.motif.me.active {
 		s.oldNextAddTime = 0
 		return true
 	}
@@ -5685,6 +5687,7 @@ func (s *System) runNextRound() bool {
 			}
 
 			// Otherwise match is over
+			s.recordVersusResult()
 			s.postMatchFlg = true
 			s.fightLoopEnd = true
 			s.resetMatchData(false)
