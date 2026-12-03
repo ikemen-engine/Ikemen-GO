@@ -2350,6 +2350,7 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "exitNetPlay", func(*lua.LState) int {
+		waiting := sys.netConnection != nil && sys.netConnection.st.Load() == NS_Stop
 		err := sys.endSyncSessionOverride()
 		if sys.rollback.session != nil {
 			sys.rollback.session.Close()
@@ -2362,6 +2363,17 @@ func systemScriptInit(l *lua.LState) {
 		if sys.netConnection != nil {
 			sys.netConnection.end()
 			sys.netConnection = nil
+		}
+		if waiting {
+			// Block only devices still pressing a menu control, so the cancel press
+			// isn't read again by the menu. Idle devices (resting sticks) keep working.
+			for _, device := range sys.inputs.Devices {
+				if !sys.deviceFrame(device).idle() {
+					sys.blockDevice(device)
+				}
+			}
+			sys.keyInput = KeyUnknown
+			sys.esc, sys.escPending = false, false
 		}
 		// Return to local menu input after closing the session.
 		if !sys.netplay() {
