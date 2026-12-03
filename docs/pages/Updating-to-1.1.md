@@ -77,6 +77,10 @@ Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), 
 
 `[VS Screen]` order select parameters use the `order.` prefix: `orderselect.enabled` becomes `order.enabled`, `done.time` becomes `order.done.time` and `timer.*` becomes `order.timer.*`.
 
+## <a name="screenpack_textinput">Text input</a>
+
+The `[Title Info]` and `[Option Info]` `textinput.*` parameters are replaced by the `[Keyboard Info]` section, which draws every text prompt and the on-screen keyboard for controllers. `[Hiscore Info]` `timer.displaytime` is removed.
+
 # <a name="select">Select.def Changes</a>
 
 Characters sharing a slot are no longer cycled with the slot's `next` and `previous` parameters. They use the `[Select Info]` `cell.slot.next.action` and `cell.slot.previous.action` actions.
@@ -98,6 +102,7 @@ Some `start.lua` functions were renamed to follow the `f_` naming used by the ot
 
 Removed functions:
 * `getInput`, `getInputTime`: use `getAction`, `getActionTime`.
+* `getKeyText`: use `textInputStart` and `textInputPoll`.
 * `getCharPreloadStatus`, `getStagePreloadStatus`, `preloading`, `queueCharPreload`, `queueStagePreload`: removed with background preloading. Characters and stages are fully preloaded at boot.
 * `main.f_materializeCharByRef`, `main.f_preloadBoostChar`, `main.f_preloadBoostStage`, `main.f_preloadSetCharHighlight`, `main.f_preloadTick`, `main.f_queueAllPreloadsLow`, `main.f_syncCharPaletteData`, `main.f_waitForPreloads`: removed with background preloading.
 * `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
