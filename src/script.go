@@ -2357,33 +2357,41 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "exitNetPlay", func(*lua.LState) int {
-		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
+		err := sys.endSyncSessionOverride()
+		if sys.rollback.session != nil {
+			sys.rollback.session.Close()
+			sys.rollback.session = nil
 		}
-		if sys.cfg.Netplay.RollbackNetcode {
-			if sys.rollback.session != nil {
-				sys.rollback.session.Close()
-				sys.rollback.session = nil
-			}
+		if sys.rollback.netConnection != nil {
+			sys.rollback.netConnection.end()
+			sys.rollback.netConnection = nil
 		}
 		if sys.netConnection != nil {
 			sys.netConnection.end()
 			sys.netConnection = nil
 		}
-		// Menus may take new players again.
-		sys.resetInputForMenus()
+		// Return to local menu input after closing the session.
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		if err != nil {
+			l.RaiseError(err.Error())
+		}
 		return 0
 	})
 	luaRegister(l, "exitReplay", func(*lua.LState) int {
-		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
-		}
+		err := sys.endSyncSessionOverride()
 		sys.sessionSetups = nil
 		if sys.replayFile != nil {
 			sys.replayFile.Close()
 			sys.replayFile = nil
 		}
-		sys.uiResetTokenGuard()
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		if err != nil {
+			l.RaiseError(err.Error())
+		}
 		return 0
 	})
 	luaRegister(l, "fadeActive", func(*lua.LState) int {
@@ -3058,7 +3066,12 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "getActionTime", func(l *lua.LState) int {
 		tokens := actionTokens(l)
-		for _, pn := range actionPlayers(l) {
+		players := actionPlayers(l)
+		if device := sys.inputs.device(sys.menuFocus); device != nil && len(players) == 1 && players[0] == -1 {
+			l.Push(lua.LNumber(sys.deviceActionTime(device, tokens)))
+			return 1
+		}
+		for _, pn := range players {
 			slots := []int{pn}
 			if pn == -1 && sys.menuPlayer > 0 {
 				slots = []int{sys.menuPlayer - 1}
@@ -3478,6 +3491,46 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LNumber(sys.winnerTeam()))
 		return 1
 	})
+	luaRegister(l, "inputAutoAssign", func(l *lua.LState) int {
+		ok, runSide := false, TS_Left
+		if !sys.netplay() {
+			ok, runSide = sys.assignAutomaticInputs(int(numArg(l, 1)),
+				Max(1, int(numArg(l, 2))), Clamp(int(numArg(l, 3)), 1, MaxSimul), boolArg(l, 4))
+		}
+		l.Push(lua.LBool(ok))
+		l.Push(lua.LNumber(runSide))
+		return 2
+	})
+	luaRegister(l, "inputBegin", func(l *lua.LState) int {
+		sys.inputs.ClaimLocked = true
+		sys.inputs.sharedDevices = nil
+		sys.inputs.Participants = make([]InputParticipant, MaxSimul*2)
+		sys.applyParticipantsToSlots()
+		l.Push(lua.LNumber(sys.inputs.MenuDevice))
+		return 1
+	})
+	luaRegister(l, "inputClaim", func(l *lua.LState) int {
+		device, side := int(numArg(l, 1)), TeamSide(numArg(l, 2))
+		if side == TS_None {
+			if i := sys.inputs.owner(device); i >= 0 {
+				delete(sys.inputs.sharedDevices, i)
+				sys.inputs.Participants[i] = InputParticipant{}
+			}
+			l.Push(lua.LTrue)
+			return 1
+		}
+		if sys.keyboardConflict(device) {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		_, err := sys.inputs.claim(device, side)
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputCommit", func(l *lua.LState) int {
+		sys.applyParticipantsToSlots()
+		return 0
+	})
 	luaRegister(l, "inputCycleSetup", func(l *lua.LState) int {
 		device := sys.inputs.device(int(numArg(l, 1)))
 		var order []string
@@ -3521,6 +3574,27 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LBool(true))
 		return 1
 	})
+	luaRegister(l, "inputDeviceAction", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		var action []string
+		switch v := l.Get(2).(type) {
+		case lua.LString:
+			action = []string{string(v)}
+		case *lua.LTable:
+			v.ForEach(func(_ lua.LValue, t lua.LValue) {
+				action = append(action, lua.LVAsString(t))
+			})
+		}
+		pressed := false
+		for _, token := range action {
+			if sys.deviceActionTime(device, []string{token}) == 1 {
+				pressed = true
+				break
+			}
+		}
+		l.Push(lua.LBool(pressed))
+		return 1
+	})
 	luaRegister(l, "inputDeviceActionTime", func(l *lua.LState) int {
 		id := int(numArg(l, 1))
 		var action []string
@@ -3552,6 +3626,10 @@ func systemScriptInit(l *lua.LState) {
 			if p := sys.cfg.ButtonSetup["buttonsetup_"+device.Setup]; p != nil {
 				setupName = p.Name
 			}
+			p := InputParticipant{}
+			if owner >= 0 {
+				p = sys.inputs.Participants[owner]
+			}
 			out.Append(toLValue(l, map[string]interface{}{
 				"id":          device.ID,
 				"name":        device.Name,
@@ -3562,7 +3640,14 @@ func systemScriptInit(l *lua.LState) {
 				"setupName":   setupName,
 				"connected":   device.Connected,
 				"participant": owner + 1,
+				"side":        p.Side,
+				"ready":       p.Ready,
+				"order":       p.joined,
+				"readyOrder":  p.confirmed,
+				"primary":     owner < 0 || p.Device == device.ID,
+				"available":   owner < 0 || sys.inputs.participantConnected(owner),
 				"conflict":    sys.keyboardConflict(device.ID),
+				"preferredSide": int(sys.cfg.preferredSide(device)),
 				"rumble":      sys.cfg.rumbleEnabled(device),
 				"hasRumble":   device.Joy >= 0 && device.Connected && input.HasRumble(device.Joy),
 				"raw":         device.Raw,
@@ -3697,9 +3782,23 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(level)
 		return 2
 	})
+	luaRegister(l, "inputIsLocal", func(l *lua.LState) int {
+		l.Push(lua.LBool(!sys.netplay()))
+		return 1
+	})
 	luaRegister(l, "inputIsSetupButton", func(l *lua.LState) int {
 		l.Push(lua.LBool(setupButtonMask(strArg(l, 1)) != 0))
 		return 1
+	})
+	luaRegister(l, "inputKeepSide", func(l *lua.LState) int {
+		side := TeamSide(numArg(l, 1))
+		for i, p := range sys.inputs.Participants {
+			if p.Side != side {
+				delete(sys.inputs.sharedDevices, i)
+				sys.inputs.Participants[i] = InputParticipant{}
+			}
+		}
+		return 0
 	})
 	luaRegister(l, "inputNewSetup", func(l *lua.LState) int {
 		p := setupFromTable(tableArg(l, 1))
@@ -3729,6 +3828,12 @@ func systemScriptInit(l *lua.LState) {
 		sys.saveDeviceMapping(device, sys.inputCfg.mapping(device))
 		l.Push(lua.LBool(true))
 		return 1
+	})
+	luaRegister(l, "inputResetForMenus", func(l *lua.LState) int {
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		return 0
 	})
 	luaRegister(l, "inputRestoreDefaults", func(l *lua.LState) int {
 		for key := range sys.cfg.ButtonSetup {
@@ -3788,6 +3893,32 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "inputSetDeviceSetup", func(l *lua.LState) int {
 		l.Push(lua.LBool(sys.setDeviceSetup(int(numArg(l, 1)), strArg(l, 2))))
 		return 1
+	})
+	luaRegister(l, "inputSetMenuFocus", func(l *lua.LState) int {
+		previous := sys.menuFocus
+		sys.menuFocus = int(numArg(l, 1))
+		if device := sys.inputs.device(sys.menuFocus); device != nil && !sys.netplay() {
+			sys.inputs.MenuDevice = device.ID
+		}
+		l.Push(lua.LNumber(previous))
+		return 1
+	})
+	luaRegister(l, "inputSetPreferredSide", func(l *lua.LState) int {
+		device, side := sys.inputs.device(int(numArg(l, 1))), TeamSide(numArg(l, 2))
+		if device == nil || side < TS_None || side > TS_Right {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		err := sys.cfg.rememberPreferredSide(device, side)
+		if err != nil {
+			LogMessage("Unable to remember preferred side: %v", err)
+		}
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputSetReady", func(l *lua.LState) int {
+		sys.inputs.setReady(int(numArg(l, 1)), boolArg(l, 2))
+		return 0
 	})
 	luaRegister(l, "inputSetRumble", func(l *lua.LState) int {
 		device := sys.inputs.device(int(numArg(l, 1)))
@@ -5805,16 +5936,6 @@ func systemScriptInit(l *lua.LState) {
 			l.RaiseError("\nInvalid team side: %v\n", tn)
 		}
 		sys.home = tn - 1
-		return 0
-	})
-	luaRegister(l, "setLastInputController", func(l *lua.LState) int {
-		// Lua-facing controller indices are 1-based
-		n := int(numArg(l, 1))
-		if n >= 1 {
-			sys.lastInputController = n - 1
-		} else {
-			sys.lastInputController = -1
-		}
 		return 0
 	})
 	luaRegister(l, "setLife", func(*lua.LState) int {

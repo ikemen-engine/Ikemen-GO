@@ -3175,6 +3175,73 @@ Get the winning team side of the current or last match.
 | --- | --- | --- |
 | `teamSide` | `int32` | Winning team side (`1` or `2`), `0` for draw/undecided, or `-1` when unavailable. |
 
+### `inputAutoAssign` (nightly build only)
+
+```lua
+inputAutoAssign(deviceId, minimum, maximum, versus)
+```
+
+Assign local inputs without displaying side selection.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device that opened the mode. |
+| 2 | `minimum` | `int` | Minimum total number of human participants. |
+| 3 | `maximum` | `int` | Maximum human participants per side. |
+| 4 | `versus` | `boolean` | Assign both sides instead of keeping players together. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | Enough independent inputs were assigned. |
+| `runSide` | `int` | Team side (`1` or `2`) of the device that opened the mode. |
+
+### `inputBegin` (nightly build only)
+
+```lua
+inputBegin()
+```
+
+Start side select for a mode: releases all players and stops menus from claiming devices.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Device that opened the mode (`0` if unknown). |
+
+### `inputClaim` (nightly build only)
+
+```lua
+inputClaim(deviceId, side)
+```
+
+Assign a device to a participant on a team side.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID (see `inputGetDevices`). |
+| 2 | `side` | `int` | `1` for left, `2` for right, `0` to release the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable, all positions are taken, or its keyboard keys overlap another player's keyboard controller. |
+
+### `inputCommit` (nightly build only)
+
+```lua
+inputCommit()
+```
+
+Apply current participant sides to gameplay player slots and clear input buffers.
+
 ### `inputCycleSetup` (nightly build only)
 
 ```lua
@@ -3216,6 +3283,27 @@ Delete a Button Setup. Devices using it switch to the first remaining setup of t
 | --- | --- | --- |
 | `success` | `boolean` | `false` for an unknown setup or the last setup of its type. |
 
+### `inputDeviceAction` (nightly build only)
+
+```lua
+inputDeviceAction(deviceId, action)
+```
+
+Check whether a motif action was pressed on one device this frame, whether or not the device has a player yet. KEY: tokens only count for keyboard controllers.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` only on the frame the action was pressed. |
+
 ### `inputDeviceActionTime` (nightly build only)
 
 ```lua
@@ -3249,7 +3337,7 @@ List the keyboard controllers, connected gamepads and disconnected gamepads stil
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `devices` | `table` | Array of tables with fields: `id` (only valid while the game runs), `name`, `kind` (`"keyboard"` or `"gamepad"`), `joy`, `keyboard` (keyboard controller ID), `setup`, `setupName`, `connected`, `participant` (1-based, `0` if none), `conflict` (keyboard keys overlap another player's keyboard controller), `rumble` (rumble turned on for the device), `hasRumble` (a connected gamepad that can rumble), `raw` (a gamepad missing from the controller database, read as a raw joystick). |
+| `devices` | `table` | Array of tables with fields: `id` (only valid while the game runs), `name`, `kind` (`"keyboard"` or `"gamepad"`), `joy`, `keyboard` (keyboard controller ID), `setup`, `setupName`, `connected`, `participant` (1-based, `0` if none), `side` (`0`/`1`/`2`), `ready`, `order` (join order), `readyOrder` (confirmation order), `primary` (main device of its participant), `available` (any device of its participant is connected), `conflict` (keyboard keys overlap another player's keyboard controller), `preferredSide` (`0` any, `1`/`2` team side used when side select is skipped), `rumble` (rumble turned on for the device), `hasRumble` (a connected gamepad that can rumble), `raw` (a gamepad missing from the controller database, read as a raw joystick). |
 
 ### `inputGetMapping` (nightly build only)
 
@@ -3407,6 +3495,20 @@ Virtual controller state of a device, for the Controller Mapping input test.
 | `held` | `table` | `true` for every held virtual control (`DP_U`, ..., `RS`). |
 | `level` | `table` | How far each control is pushed, from 0 to 127. |
 
+### `inputIsLocal` (nightly build only)
+
+```lua
+inputIsLocal()
+```
+
+Check whether side select and reconnecting are handled locally (not in netplay).
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `local` | `boolean` | `true` if not in a netplay session. |
+
 ### `inputIsSetupButton` (nightly build only)
 
 ```lua
@@ -3426,6 +3528,20 @@ Check whether a name is an engine button or concatenated button names, such as x
 | Name | Type | Description |
 | --- | --- | --- |
 | `valid` | `boolean` | `true` if the name maps to engine buttons. |
+
+### `inputKeepSide` (nightly build only)
+
+```lua
+inputKeepSide(side)
+```
+
+Release every participant that is not on the given side.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `side` | `int` | Team side to keep (`1` or `2`). |
 
 ### `inputNewSetup` (nightly build only)
 
@@ -3469,6 +3585,14 @@ Rename a keyboard controller or gamepad. The name is saved with its Controller M
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` if the device is unavailable or the name is empty. |
+
+### `inputResetForMenus` (nightly build only)
+
+```lua
+inputResetForMenus()
+```
+
+Go back to menu mode: releases all players, so any device can control the menus again. Does nothing during netplay.
 
 ### `inputRestoreDefaults` (nightly build only)
 
@@ -3540,6 +3664,62 @@ Select the Button Setup of a device. The choice is remembered per device.
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` if the device or setup is unknown. |
+
+### `inputSetMenuFocus` (nightly build only)
+
+```lua
+inputSetMenuFocus(deviceId)
+```
+
+Let one device alone drive menus, whether or not it has a player slot.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` to read player slots again. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `previous` | `int` | Previous focus; restore it when the screen closes. |
+
+### `inputSetPreferredSide` (nightly build only)
+
+```lua
+inputSetPreferredSide(deviceId, side)
+```
+
+Choose the team side a device plays on when side select is skipped. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `side` | `int` | `1` or `2` for a team side, `0` for automatic. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
+
+### `inputSetReady` (nightly build only)
+
+```lua
+inputSetReady(deviceId, ready)
+```
+
+Set the ready state of the participant owning a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `ready` | `boolean` | Ready state. |
 
 ### `inputSetRumble` (nightly build only)
 
@@ -5028,20 +5208,6 @@ Set which team is the home team.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `teamSide` | `int` | Team side (`1` or `2`). |
-
-### `setLastInputController`
-
-```lua
-setLastInputController(playerNo)
-```
-
-Set the last UI input controller.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `playerNo` | `int` | 1-based player/controller index. Values less than `1` clear it. |
 
 ### `setLife`
 

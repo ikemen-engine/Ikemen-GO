@@ -17,7 +17,7 @@ This order serves to minimize the mechanical differences between characters figh
 
 # <a name="challenger">Challenger match</a>
 
-During Arcade or Team Arcade, another player can interrupt the current run by pressing Start on a different controller. This triggers a challenger match, where the original Arcade player stays on the P1 side and the interrupting player joins as P2.
+During Arcade or Team Arcade, another player can interrupt the current run by pressing Start on a controller that isn't playing. This triggers a challenger match, where the interrupting player takes the side opposite the Arcade player. A co-op run can't be interrupted.
 
 After the challenger match ends, the winner takes control of the Arcade run. They are sent back through the appropriate selection flow (Character Select for Arcade, or Team/Character Select for Team Arcade), and then the run resumes from the exact point where it was interrupted.
 
