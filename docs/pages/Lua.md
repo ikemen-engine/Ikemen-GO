@@ -2860,20 +2860,6 @@ Query or compare the last pressed key.
 | --- | --- | --- |
 | `result` | `string\|boolean` | Last key name when called without arguments, or a boolean match result when `key` is provided. |
 
-### `getKeyText`
-
-```lua
-getKeyText()
-```
-
-Get the last input text associated with the current key event.
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `text` | `string` | If the last key was Insert, returns the clipboard contents, otherwise returns the textual representation of the last key press. Empty string if none. |
-
 ### `getLastInputController`
 
 ```lua
@@ -4836,7 +4822,7 @@ Clear all accumulated game statistics.
 resetKey()
 ```
 
-Clear the last captured key and text input.
+Clear the last captured key.
 
 ### `resetMatchData`
 
@@ -6257,6 +6243,46 @@ Update a text sprite's internal state (position, delays, etc.).
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `ts` | `TextSprite` | Text sprite userdata. |
+
+### `textInputCancel` (nightly build only)
+
+```lua
+textInputCancel()
+```
+
+Cancel text entry when its owning screen closes.
+
+### `textInputPoll` (nightly build only)
+
+```lua
+textInputPoll()
+```
+
+Advance text entry once per frame. Drawing uses the normal render loop.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `finished` | `boolean` | Session has closed. |
+| `value` | `string` | Current text (initial text on cancellation). |
+| `accepted` | `boolean` | True only on confirmation; empty text may be confirmed. |
+
+### `textInputStart` (nightly build only)
+
+```lua
+textInputStart(title, value, maxlength)
+```
+
+Open the shared modal keyboard. Poll until finished; only one session may be open.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `title` | `string` | Prompt text. |
+| 2 | `value`* | `string` | Optional. Default: `""`. Initial text. |
+| 3 | `maxlength`* | `int` | Optional. Default: `0`. Code point limit; 0 uses Keyboard Info. |
 
 ### `toggleClsnDisplay`
 
