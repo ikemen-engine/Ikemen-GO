@@ -316,7 +316,7 @@ IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/g
 
 Controls are set in **Options → Input Settings**:
 
-* **Controller Mapping** decides which physical input counts as which standard button, stick or trigger. Use it when buttons are swapped or wrong, or to set up a controller SDL doesn't know.
+* **Controller Mapping** decides which physical input counts as which standard button, stick or trigger. Use it when buttons are swapped or wrong, or to set up a controller SDL doesn't know. **Test Controller Mapping** shows what each input is read as.
 * **Battle Controls** decides which standard button presses which game button (Light Kick, Start, etc.).
 
 ---

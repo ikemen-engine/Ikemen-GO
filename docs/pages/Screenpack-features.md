@@ -237,6 +237,7 @@ Items of the `buttonsetup` submenu (nightly build only):
 * Any combination of engine buttons, such as `xa` or `abc`: Button combination
 * `analogemulation`: Analog Emulation (submenu, hidden for gamepads)
 * `axislsyn`, `axislsyp`, `axislsxn`, `axislsxp`, `axisrsyn`, `axisrsyp`, `axisrsxn`, `axisrsxp`, `axislt`, `axisrt`: Keys for stick directions and triggers
+* `testsetup`: Test Battle Controls
 * `restoreprevious`: Restore Previous
 * `restoredefault`: Restore Default
 * `confirmexit`: Confirm and Exit
@@ -249,6 +250,7 @@ Items of the `keyboardmenu` and `controllermapping` submenus (nightly build only
 * `vcdpu`, `vcdpd`, `vcdpl`, `vcdpr`: D-Pad directions
 * `vca`, `vcb`, `vcx`, `vcy`, `vcstart`, `vcback`, `vclb`, `vcrb`, `vclt`, `vcrt`, `vcls`, `vcrs`: Controller buttons
 * `vclsyn`, `vclsyp`, `vclsxn`, `vclsxp`, `vcrsyn`, `vcrsyp`, `vcrsxn`, `vcrsxp`: Stick directions
+* `testmapping`: Test Menu Controls / Test Controller Mapping
 * `restoreprevious`: Restore Previous
 * `restoredefault`: Restore Default
 * `confirmexit`: Confirm and Exit
