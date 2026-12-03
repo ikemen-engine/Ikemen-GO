@@ -212,6 +212,7 @@ New game modes can be added via external modules. In [this repository](https://g
 * `preferredside`: Preferred Side (nightly build only)
 * `glyphs`: Glyphs (reserved submenu; auto-populated with glyph packs) (nightly build only)
 * `vibration`: Vibration (nightly build only)
+* `commanddisplay`: Command Display (nightly build only)
 * `inputdefault`: Restore Default
 * `players`: Max Players
 * `debugkeys`: Debug Keys
