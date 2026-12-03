@@ -2382,6 +2382,48 @@ Check whether a match is currently running.
 | --- | --- | --- |
 | `running` | `boolean` | `true` if gameplay is currently active. |
 
+### `getAction` (nightly build only)
+
+```lua
+getAction(players, ...)
+```
+
+Check whether a motif action was pressed this frame. Directions repeat while held.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number\|table` | 1-based player slot, a table of slots, or `-1` for any slot. |
+| 2 | `...` | `string\|table` | Action tokens: virtual controls (`A`, `DP_U`, `LS_Y-`...), local keyboard keys (`KEY:DELETE`) or engine buttons (`BTN:a`). Usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` if any token was pressed for any selected slot. |
+
+### `getActionTime` (nightly build only)
+
+```lua
+getActionTime(players, ...)
+```
+
+Get how long a motif action has been held.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number\|table` | 1-based player slot, a table of slots, or `-1` for the slot used last. |
+| 2 | `...` | `string\|table` | Action tokens, as for `getAction`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `time` | `int32` | Frames held, or `0` if not held. |
+
 ### `getAnimElemCount`
 
 ```lua
@@ -2737,48 +2779,6 @@ Get a JSON snapshot of accumulated game statistics.
 | Name | Type | Description |
 | --- | --- | --- |
 | `json` | `string` | JSON-encoded snapshot containing stats and related flags. |
-
-### `getInput`
-
-```lua
-getInput(players, ...)
-```
-
-Check raw UI input for one or more players.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `players` | `number\|table` | 1-based player/controller index, or an array-like table of indexes. Passing `-1` checks all players. |
-| 2 | `...` | `string\|table` | One or more key/button tokens, or array-like tables of tokens. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `pressed` | `boolean` | `true` if any provided token set is active for any selected player. |
-
-### `getInputTime`
-
-```lua
-getInputTime(players, ...)
-```
-
-Get the hold time of a raw input token for one or more players.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `players` | `number\|table` | 1-based player/controller index, or an array-like table of indexes. Passing `-1` checks all players. |
-| 2 | `...` | `string\|table` | One or more key/button tokens, or array-like tables of tokens. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `time` | `int32` | Hold time in ticks for the first active token found, or `0` if none are active. |
 
 ### `getJoystickGUID`
 
@@ -3215,6 +3215,27 @@ Delete a Button Setup. Devices using it switch to the first remaining setup of t
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` for an unknown setup or the last setup of its type. |
+
+### `inputDeviceActionTime` (nightly build only)
+
+```lua
+inputDeviceActionTime(deviceId, action)
+```
+
+Get how long a motif action has been held on one device, through its saved Controller Mapping, whether or not the device has a player.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` for the longest hold on any device. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `time` | `int32` | Frames held, or `0` if not held. |
 
 ### `inputGetDevices` (nightly build only)
 

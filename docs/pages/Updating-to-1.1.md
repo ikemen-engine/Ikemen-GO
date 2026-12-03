@@ -34,6 +34,37 @@ Screenpacks made for 1.0 can be converted with the [screenpack updater](https://
 * `[Option Info]` `menu.valuename.yes`, `menu.valuename.no`, `menu.valuename.enabled` and `menu.valuename.disabled` are replaced by `menu.valuename.on` and `menu.valuename.off`.
 * The default values no longer use the Elecbyte fonts. `[Files]` only declares `font0` (Open_Sans.def) and `font1` (default-3x5.def) by default, so a screenpack that used the default `font2` to `font9` has to declare them.
 
+## <a name="screenpack_actions">Actions</a>
+
+`.key` and `.keycode` parameters are replaced by `.action` parameters. An action lists virtual controller buttons (`A`, `B`, `X`, `Y`, `START`, `BACK`, `DP_U` and so on), keyboard keys as `KEY:<name>` and engine buttons as `BTN:<name>`. Each player's Battle Controls and Controller Mapping decide which physical input presses them.
+In storyboards, `key.skip` and `key.cancel` become `skip.action` and `cancel.action`.
+
+The defaults now follow modern games: A confirms, B goes back, and the other buttons get their own jobs, such as pages, slots or deleting entries. M.U.G.E.N confirmed with any attack button, which leaves no free buttons for features it didn't have, and doesn't fit the Menu Controls screen, where each menu control is bound once. Because the defaults use virtual controls, a screenpack gets this layout without defining every action. The M.U.G.E.N behavior can still be set, with engine buttons that follow each player's Battle Controls, or with fixed controller buttons:
+
+```ini
+;menu.done.key = a, b, c, x, y, z ; old syntax
+menu.done.action = A ; new syntax
+menu.done.action = BTN:a, BTN:b, BTN:c, BTN:x, BTN:y, BTN:z ; M.U.G.E.N style, any attack button confirms
+menu.done.action = A, B, X, Y, RB, RT ; the same buttons for every player, whatever their Battle Controls
+```
+
+A 1.0 value keeps working when each old key is written as an engine button: `a`, `b`, `c`, `x`, `y`, `z`, `d` and `w` become `BTN:a` and so on, `s` becomes `BTN:start`, `m` becomes `BTN:menu`, `U` and `D` become `BTN:up` and `BTN:down`, and `L`/`B` and `R`/`F` become `BTN:left` and `BTN:right`. Old key names are case-sensitive, so `d` is the D button and `D` is down. Stick and trigger tokens such as `LS_Y+` keep their names. A `.keycode` value is a keyboard key and becomes `KEY:<name>`, for example `keycode = F1` becomes `action = KEY:F1`.
+
+These actions also change their name:
+
+| 1.0 | 1.1 |
+|---|---|
+| `[Challenger Info]` `key` | `action` |
+| `[InfoBox]` `keycode` | `action` |
+| `[Continue Screen]` `skip.key` | `cancel.action` |
+| `[Dialogue Info]` `skip.key` | `done.action` |
+| `[Victory Screen]` `skip.key` | `done.action` |
+| `[Win Screen]`, `[Survival Results Screen]` and `[Time Attack Results Screen]` `cancel.key` | `done.action` |
+| `[VS Screen]` `skip.key` | `skip.action` |
+| `[Hiscore Info]` `cancel.key` | removed, its buttons are in `done.action` |
+
+`[Select Info]` `paletteselect` is renamed to `palette.select`. In its button modes, the Nth button listed in `palette.action` picks palette N, and holding `palette.shift.action` adds 6.
+
 ## <a name="screenpack_input">Input menus</a>
 
 Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), Menu Controls (`keyboardmenu`) and Controller Mapping (`controllermapping`). See [Screenpack features](Screenpack-features.md#menus) for the new item names. Removed with them:
@@ -43,7 +74,7 @@ Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), 
 
 # <a name="select">Select.def Changes</a>
 
-Characters sharing a slot are no longer cycled with the slot's `next` and `previous` parameters. They use the `[Select Info]` `cell.slot.next.key` and `cell.slot.previous.key` buttons.
+Characters sharing a slot are no longer cycled with the slot's `next` and `previous` parameters. They use the `[Select Info]` `cell.slot.next.action` and `cell.slot.previous.action` actions.
 
 # <a name="config">Config Changes</a>
 
@@ -61,5 +92,6 @@ Some `start.lua` functions were renamed to follow the `f_` naming used by the ot
 * `start.updateDrawList` → `start.f_updateDrawList`
 
 Removed functions:
+* `getInput`, `getInputTime`: use `getAction`, `getActionTime`.
 * `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
 * `options.f_keyCfg`, `options.f_keyCfgInit`, `options.f_keyCfgReset`, `options.f_keyDefault`, `options.f_setKeyConfig`: removed with Key Config.
