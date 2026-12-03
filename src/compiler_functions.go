@@ -1805,6 +1805,80 @@ func (c *CharCompiler) parseHitFlagExpression(sc *StateControllerBase, id byte, 
 	return err
 }
 
+var winMugenVelocityLiteral = regexp.MustCompile(`^\s*(-\s*(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\s*(,|$)`)
+
+func (c *CharCompiler) hitVelocityExprs(data string) ([]BytecodeExp, error) {
+	legacy := c.targetGi != nil && c.targetGi.mugenver[0] != 1 &&
+		c.targetGi.ikemenver[0] == 0 && c.targetGi.ikemenver[1] == 0
+	var result []BytecodeExp
+	for i := 0; i < 3; i++ {
+		var be BytecodeExp
+		in := data
+		keep := false
+		if strings.EqualFold(c.tokenizer(&in), "n") {
+			c.token = c.tokenizer(&in)
+			if c.token != "" && c.token != "," {
+				return nil, Error("Invalid hit velocity after n: " + c.token)
+			}
+			keep = true
+		} else if legacy && !c.zssMode {
+			if m := winMugenVelocityLiteral.FindStringSubmatch(data); m != nil {
+				literal := "-" + strings.TrimSpace(m[1][1:])
+				if v, err := strconv.ParseFloat(literal, 64); err == nil && v == -32760 {
+					keep = true
+					c.token = m[2]
+					in = data[len(m[0]):]
+				}
+			}
+		}
+		if keep {
+			if i == 2 && c.token != "" {
+				return nil, Error("Too many hit velocity components")
+			}
+			data = in
+			be.appendValue(BytecodeFloat(hitDefKeepVelocity))
+			if c.token == "," && strings.TrimSpace(data) == "" {
+				c.token = ""
+			}
+		} else {
+			var err error
+			if i < 2 {
+				be, err = c.argExpression(&data, VT_Float)
+			} else {
+				be, err = c.fullExpression(&data, VT_Float)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		result = append(result, be)
+		if c.token != "," {
+			break
+		}
+	}
+	return result, nil
+}
+
+func (c *CharCompiler) paramHitVelocity(is IniSection, sc *StateControllerBase, name string, ids ...byte) error {
+	return c.stateParam(is, name, false, func(data string) error {
+		if sys.ignoreMostErrors && !c.zssMode && strings.TrimSpace(data) == "" {
+			return nil
+		}
+		bes, err := c.hitVelocityExprs(data)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 1 {
+			sc.add(ids[0], bes)
+		} else {
+			for i, be := range bes {
+				sc.add(ids[i], sc.beToExp(be))
+			}
+		}
+		return nil
+	})
+}
+
 func (c *CharCompiler) hitDefSub(is IniSection, sc *StateControllerBase) error {
 	if err := c.stateParam(is, "attr", false, func(data string) error {
 		return c.parseAttrExpression(sc, hitDef_attr, data, true)
@@ -2090,8 +2164,7 @@ func (c *CharCompiler) hitDefSub(is IniSection, sc *StateControllerBase) error {
 		hitDef_down_bounce, VT_Bool, 1, false); err != nil {
 		return err
 	}
-	if err := c.paramValue(is, sc, "down.velocity",
-		hitDef_down_velocity, VT_Float, 3, false); err != nil {
+	if err := c.paramHitVelocity(is, sc, "down.velocity", hitDef_down_velocity); err != nil {
 		return err
 	}
 	if err := c.paramValue(is, sc, "down.cornerpush.velmul",
@@ -2134,12 +2207,10 @@ func (c *CharCompiler) hitDefSub(is IniSection, sc *StateControllerBase) error {
 		hitDef_guard_pausetime, VT_Int, 2, false); err != nil {
 		return err
 	}
-	if err := c.paramValue(is, sc, "air.velocity",
-		hitDef_air_velocity, VT_Float, 3, false); err != nil { // This one also accepts "n" in Mugen, like ground.velocity
+	if err := c.paramHitVelocity(is, sc, "air.velocity", hitDef_air_velocity); err != nil {
 		return err
 	}
-	if err := c.paramValue(is, sc, "airguard.velocity",
-		hitDef_airguard_velocity, VT_Float, 3, false); err != nil {
+	if err := c.paramHitVelocity(is, sc, "airguard.velocity", hitDef_airguard_velocity); err != nil {
 		return err
 	}
 	if err := c.paramValue(is, sc, "ground.slidetime",
@@ -2158,61 +2229,10 @@ func (c *CharCompiler) hitDefSub(is IniSection, sc *StateControllerBase) error {
 		hitDef_airguard_ctrltime, VT_Int, 1, false); err != nil {
 		return err
 	}
-	if err := c.stateParam(is, "ground.velocity", false, func(data string) error {
-		in := data
-		// This parameter accepts "n" as a value in Mugen. Documented in WinMugen updates.txt
-		// In Mugen, supposedly every velocity parameter should accept "n", but that makes most of them crash
-		// It's also not in the HitDef documentation, so it seems to have been dropped halfway through its implementation
-		// "n" is supposed to not change the enemy's velocity. In Ikemen it just sets velocity to 0, 0, 0
-		// TODO: Should we implement this feature anyway? Few or no characters seem to use it
-		if c.token = c.tokenizer(&in); c.token == "n" {
-			if c.token = c.tokenizer(&in); len(c.token) > 0 && c.token != "," {
-				return Error("Invalid ground.velocity value: " + c.token)
-			}
-		} else {
-			in = data
-			be, err := c.argExpression(&in, VT_Float)
-			if err != nil {
-				return err
-			}
-			sc.add(hitDef_ground_velocity_x, sc.beToExp(be))
-		}
-		if c.token == "," {
-			oldin := in
-			if c.token = c.tokenizer(&in); c.token == "n" {
-				if c.token = c.tokenizer(&in); len(c.token) > 0 {
-					return Error("Invalid ground.velocity value: " + c.token)
-				}
-			} else {
-				in = oldin
-				be, err := c.argExpression(&in, VT_Float)
-				if err != nil {
-					return err
-				}
-				sc.add(hitDef_ground_velocity_y, sc.beToExp(be))
-			}
-		}
-		if c.token == "," {
-			oldin := in
-			if c.token = c.tokenizer(&in); c.token == "n" {
-				if c.token = c.tokenizer(&in); len(c.token) > 0 {
-					return Error("Invalid ground.velocity: " + c.token)
-				}
-			} else {
-				in = oldin
-				be, err := c.fullExpression(&in, VT_Float)
-				if err != nil {
-					return err
-				}
-				sc.add(hitDef_ground_velocity_z, sc.beToExp(be))
-			}
-		}
-		return nil
-	}); err != nil {
+	if err := c.paramHitVelocity(is, sc, "ground.velocity", hitDef_ground_velocity_x, hitDef_ground_velocity_y, hitDef_ground_velocity_z); err != nil {
 		return err
 	}
-	if err := c.paramValue(is, sc, "guard.velocity",
-		hitDef_guard_velocity, VT_Float, 3, false); err != nil {
+	if err := c.paramHitVelocity(is, sc, "guard.velocity", hitDef_guard_velocity); err != nil {
 		return err
 	}
 	if err := c.paramValue(is, sc, "ground.cornerpush.velmul",
