@@ -5898,6 +5898,8 @@ end
 - `ctrl`
 - `customBoundLeft`
 - `customBoundRight`
+- `customBoundZTop`
+- `customBoundZBottom`
 - `debugMode`
 - `decisiveRound`
 - `defence`
