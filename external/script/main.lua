@@ -748,6 +748,12 @@ function main.f_materializeCharCell(row)
 			return
 		end
 	end
+	ch.cell_missing = true
+end
+
+-- True when the loaded character has no portrait for its select screen cell.
+function main.f_charCellMissing(ch)
+	return ch ~= nil and ch.cell_missing == true
 end
 
 function main.f_materializeStagePortrait(stageNo)
@@ -755,6 +761,8 @@ function main.f_materializeStagePortrait(stageNo)
 	if st == nil then
 		return
 	end
+	-- Fields the stage has no portrait for
+	st.portrait_missing = {}
 	local function f_makeStageAnim(params, fieldName)
 		for _, v in ipairs(main.f_animSprLookups(params)) do
 			local a = animGetPreloadedStageData(stageNo, v[1], v[2])
@@ -785,11 +793,18 @@ function main.f_materializeStagePortrait(stageNo)
 				return
 			end
 		end
+		st.portrait_missing[fieldName] = true
 	end
 	f_makeStageAnim(motif.select_info.stage.portrait, "anim_data")
 	f_makeStageAnim(motif.vs_screen.stage.portrait, "vs_anim_data")
 	f_makeStageAnim(motif.stage_select_info.portrait, "cell_data")
 	f_makeStageAnim(motif.stage_select_info.stage.portrait, "grid_anim_data")
+end
+
+-- True when the loaded stage has no portrait for fieldName.
+function main.f_stagePortraitMissing(stageNo, fieldName)
+	local st = main.t_selStages[stageNo]
+	return st ~= nil and st.portrait_missing ~= nil and st.portrait_missing[fieldName] == true
 end
 
 -- Starts preloading once modules are loaded, so their preloadList* calls apply to everything

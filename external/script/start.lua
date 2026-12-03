@@ -930,6 +930,16 @@ local function hasPortraitAnim(params)
 	return params ~= nil and params.AnimData ~= nil and ((params.anim or -1) ~= -1 or (params.spr ~= nil and params.spr[1] ~= -1))
 end
 
+-- Face to draw, or the screenpack's missing art when the character has none. Face anims
+-- carry their own offset, and the missing art keeps the one set for it
+local function getPortraitDrawData(v, params, dataField)
+	local data = v[dataField]
+	if data == nil and v.ref ~= nil and hasPortraitAnim(params.missing) then
+		return params.missing.AnimData
+	end
+	return data
+end
+
 local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	local lastIdx = #t_portraits
 	local skipField = dataField == 'face2_data' and 'skipCurrentFace2' or 'skipCurrentFace'
@@ -940,7 +950,7 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	local offsetKey = 'select_info.p' .. pn .. '.face.offset'
 	if paramsSide.num == 1 and last then
 		local v = t_portraits[idx]
-		local data = v[dataField]
+		local data = getPortraitDrawData(v, params, dataField)
 		if not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
@@ -969,7 +979,7 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 		local v = t_portraits[member]
 		local pn = 2 * (member - 1) + side
 		local offsetKey = 'select_info.p' .. pn .. '.face.offset'
-		local data = v[dataField]
+		local data = getPortraitDrawData(v, params, dataField)
 		if member <= paramsSide.num and not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
@@ -2821,15 +2831,20 @@ function start.f_gridDrawList(grid, art)
 
 				if a.portrait ~= nil then
 					local portrait = sec.portrait
-					local offset = a.portraitOffset or portrait.offset
-					local item = add(portrait, a.portrait, offset[1], offset[2])
-					item.scale = a.portraitScale or item.scale
-					-- apply cell scale override while preserving portrait resolution factor
-					if item.scale ~= nil and a.scale ~= nil then
-						item.scale = {
-							item.scale[1] * a.scale,
-							item.scale[2] * a.scale
-						}
+					-- missing portrait comes from system.sff, so don't apply the portrait resolution factor to it
+					if a.missing and hasPortraitAnim(portrait.missing) then
+						add(portrait.missing, portrait.missing.AnimData, 0, 0)
+					else
+						local offset = a.portraitOffset or portrait.offset
+						local item = add(portrait, a.portrait, offset[1], offset[2])
+						item.scale = a.portraitScale or item.scale
+						-- apply cell scale override while preserving portrait resolution factor
+						if item.scale ~= nil and a.scale ~= nil then
+							item.scale = {
+								item.scale[1] * a.scale,
+								item.scale[2] * a.scale
+							}
+						end
 					end
 					-- draw slot indicator
 					if a.slot and hasPortraitAnim(sec.cell.slot) then
@@ -2855,6 +2870,7 @@ local function charCellArt(cellIndex, t)
 	}
 	if a.filled and charData.char_ref ~= nil and charData.char ~= 'randomselect' then
 		a.portrait = charData.cell_data
+		a.missing = main.f_charCellMissing(charData)
 		-- The character def can override the portrait's offset and scale
 		local override = getPortraitOverride(charData.char_ref, 'portrait')
 		a.portraitOffset = override and override.offset
@@ -2954,11 +2970,17 @@ function start.f_drawStagePreview(stageSec, animField)
 	end
 	local stageRef = main.t_selectableStages[stageListNo]
 	local portrait = stageSec.portrait
-	main.f_animPosDraw(
-		main.t_selStages[stageRef][animField],
-		stageSec.pos[1] + portrait.offset[1],
-		stageSec.pos[2] + portrait.offset[2]
-	)
+	local anim = main.t_selStages[stageRef][animField]
+	local x = stageSec.pos[1]
+	local y = stageSec.pos[2]
+	-- missing art comes from the screenpack and is drawn at stage.pos
+	if hasPortraitAnim(portrait.missing) and main.f_stagePortraitMissing(stageRef, animField) then
+		anim = portrait.missing.AnimData
+	else
+		x = x + portrait.offset[1]
+		y = y + portrait.offset[2]
+	end
+	main.f_animPosDraw(anim, x, y)
 end
 
 -- Stage name style, switching between active and active2 every active.switchtime frames.
@@ -4772,6 +4794,7 @@ local function stageCellArt(cell, t)
 		local ref = t.group.available[t.group.slot]
 		local st = main.t_selStages[ref]
 		a.portrait = st.cell_data
+		a.missing = main.f_stagePortraitMissing(ref, 'cell_data')
 		a.scale = st.portraitscale * motif.info.localcoord[1] / st.localcoord
 		a.slot = #t.group.available > 1
 	end
@@ -5392,12 +5415,20 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			-- draw stage portrait loaded from stage SFF
 			local portrait = motif.vs_screen.stage.portrait
 			local anim = main.t_selStages[selStageNo].vs_anim_data
+			-- missing art comes from the screenpack and is drawn at stage.pos
+			local screenpackArt = false
+			if hasPortraitAnim(portrait.missing) and main.f_stagePortraitMissing(selStageNo, 'vs_anim_data') then
+				anim = portrait.missing.AnimData
+				screenpackArt = true
+			end
 			if anim then
-				main.f_animPosDraw(
-					anim,
-					motif.vs_screen.stage.pos[1] + portrait.offset[1],
-					motif.vs_screen.stage.pos[2] + portrait.offset[2]
-				)
+				local x = motif.vs_screen.stage.pos[1]
+				local y = motif.vs_screen.stage.pos[2]
+				if not screenpackArt then
+					x = x + portrait.offset[1]
+					y = y + portrait.offset[2]
+				end
+				main.f_animPosDraw(anim, x, y)
 			end
 		end
 		-- draw stage name

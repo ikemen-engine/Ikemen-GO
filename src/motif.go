@@ -494,8 +494,9 @@ type FaceProperties struct {
 		AnimationCharPreloadProperties `skipinit:"true"`
 		Action                          []string `ini:"action"` // only used by [VS Screen]
 	} `ini:"done"`
-	Random   AnimationProperties `ini:"random"` // only used by [Select Info]
-	Slot     AnimationProperties `ini:"slot"`   // only used by [Select Info]
+	Random   AnimationProperties `ini:"random"`  // only used by [Select Info]
+	Missing  AnimationProperties `ini:"missing"` // only used by [Select Info] and [VS Screen]
+	Slot     AnimationProperties `ini:"slot"`    // only used by [Select Info]
 	Velocity [2]float32          `ini:"velocity"`
 	MaxDist  [2]float32          `ini:"maxdist"`
 	Accel    [2]float32          `ini:"accel"`
@@ -886,6 +887,7 @@ type SelectStageProperties struct {
 		AnimationStagePreloadProperties `skipinit:"true"`
 		Bg                              AnimationProperties `ini:"bg"`
 		Random                          AnimationProperties `ini:"random"`
+		Missing                         AnimationProperties `ini:"missing"`
 		Slot                            AnimationProperties `ini:"slot"` // only used by [Stage Select Info]
 	} `ini:"portrait"`
 	Previous struct { // only used by [Select Info]
@@ -947,9 +949,12 @@ type SelectInfoProperties struct {
 			Action []string `ini:"action"`
 		} `ini:"shift"`
 	} `ini:"palette"`
-	Portrait AnimationCharPreloadProperties `ini:"portrait" skipinit:"true"`
-	Title    TextMapProperties              `ini:"title"`
-	Record   TextMapProperties              `ini:"record"`
+	Portrait struct {
+		AnimationCharPreloadProperties `skipinit:"true"`
+		Missing                        AnimationProperties `ini:"missing"`
+	} `ini:"portrait"`
+	Title    TextMapProperties `ini:"title"`
+	Record   TextMapProperties `ini:"record"`
 	TeamMenu struct {
 		Move struct {
 			Wrapping bool `ini:"wrapping"`
@@ -983,10 +988,13 @@ type StageSelectInfoProperties struct {
 		Enabled bool  `ini:"enabled"`
 		Start   int32 `ini:"start"`
 	} `ini:"scroll"`
-	Cursor   PlayerCursorProperties          `ini:"cursor"`
-	Portrait AnimationStagePreloadProperties `ini:"portrait" skipinit:"true"`
-	Stage    SelectStageProperties           `ini:"stage"`
-	Done     struct {
+	Cursor   PlayerCursorProperties `ini:"cursor"`
+	Portrait struct {
+		AnimationStagePreloadProperties `skipinit:"true"`
+		Missing                         AnimationProperties `ini:"missing"`
+	} `ini:"portrait"`
+	Stage SelectStageProperties `ini:"stage"`
+	Done  struct {
 		Action []string `ini:"action"`
 	} `ini:"done"`
 	Cancel struct {
@@ -1038,6 +1046,7 @@ type VsScreenProperties struct {
 		Portrait struct {
 			AnimationStagePreloadProperties `skipinit:"true"`
 			Bg                              AnimationProperties `ini:"bg"`
+			Missing                         AnimationProperties `ini:"missing"`
 		} `ini:"portrait"`
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
 	} `ini:"stage"`
