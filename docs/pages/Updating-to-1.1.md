@@ -98,3 +98,4 @@ Removed functions:
 * `main.f_materializeCharByRef`, `main.f_preloadBoostChar`, `main.f_preloadBoostStage`, `main.f_preloadSetCharHighlight`, `main.f_preloadTick`, `main.f_queueAllPreloadsLow`, `main.f_syncCharPaletteData`, `main.f_waitForPreloads`: removed with background preloading.
 * `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
 * `options.f_keyCfg`, `options.f_keyCfgInit`, `options.f_keyCfgReset`, `options.f_keyDefault`, `options.f_setKeyConfig`: removed with Key Config.
+* `setLastInputController`: removed. Menus follow the device that pressed, see `inputGetMenuDevice`.
