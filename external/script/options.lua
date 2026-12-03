@@ -2471,6 +2471,15 @@ local function sessionInput(state, root)
 	return token
 end
 
+-- Mouse clicks act immediately. Each other binding tracks its own hold time.
+local function captureAction(action, held)
+	if mouseTake(action) then return true end
+	for _, token in ipairs(action) do
+		if not token:upper():match('^%s*MOUSE:') and held({token}) then return true end
+	end
+	return false
+end
+
 -- One frame of capture. The cursor moves to each captured row in turn.
 function options.f_inputCapture(context)
 	local sec = motif.option_info
@@ -2480,8 +2489,10 @@ function options.f_inputCapture(context)
 	local entry = capture.entries[capture.index]
 	local finished = false
 	local time = root.sessionPlayer ~= nil and getActionTime or inputDeviceActionTime
-	-- Holding cancel leaves, so every control can still be bound.
-	if esc() or time(root.sessionPlayer or device.id, sec.menu.cancel.action) >= sec.holdtime then
+	local function cancelHeld(binding)
+		return time(root.sessionPlayer or device.id, binding) >= math.max(1, sec.holdtime)
+	end
+	if esc() or captureAction(sec.menu.cancel.action, cancelHeld) then
 		sndPlay(motif.Snd, sec.cancel.snd[1], sec.cancel.snd[2])
 		esc(false)
 		undoCopy(root, capture.setupId)
@@ -2709,23 +2720,21 @@ function options.f_inputDiagramFrame(context)
 	-- Held actions use the saved mapping of the edited device, the device running the menu
 	-- and the keyboard controller of a raw joystick.
 	local menuDevice = inputGetMenuDevice()
-	local function holdTime(action)
+	local holdtime = math.max(1, cfg.holdtime)
+	local function reachedHoldTime(binding)
 		if diagram.root.sessionPlayer ~= nil then
-			return getActionTime(diagram.root.sessionPlayer, action)
+			return getActionTime(diagram.root.sessionPlayer, binding) == holdtime
 		end
-		local time = inputDeviceActionTime(diagram.device, action)
-		for _, id in ipairs({menuDevice, diagram.keyboard}) do
-			if id ~= diagram.device then
-				time = math.max(time, inputDeviceActionTime(id, action))
-			end
+		for _, id in ipairs({diagram.device, menuDevice, diagram.keyboard}) do
+			if inputDeviceActionTime(id, binding) == holdtime then return true end
 		end
-		return time
+		return false
 	end
 	local function held(action)
-		return holdTime(action) == cfg.holdtime
+		return captureAction(action, reachedHoldTime)
 	end
 	local oldIndex = diagram.index
-	if esc() or holdTime(cfg.cancel.action) >= cfg.holdtime then
+	if esc() or held(cfg.cancel.action) then
 		-- Cancel restores the draft from before guided capture.
 		sndPlay(motif.Snd, cfg.cancel.snd[1], cfg.cancel.snd[2])
 		esc(false)
