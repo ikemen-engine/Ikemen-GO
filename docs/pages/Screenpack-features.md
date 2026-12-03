@@ -259,6 +259,8 @@ Items of the `keyboardmenu` and `controllermapping` submenus (nightly build only
 ### Pause menu
 
 * `buttonsetup`: Battle Controls (nightly build only)
+* `keyboardmenu`: Menu Controls (nightly build only)
+* `controllermapping`: Controller Mapping (nightly build only)
 * `commandlist`: Movelists
 * `characterchange`: Back to select screen
 * `exit`: Back to main menu

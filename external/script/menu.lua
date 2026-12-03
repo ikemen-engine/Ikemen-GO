@@ -108,6 +108,15 @@ local function finishMatchItem(t, item, cursorPosY, moveTxt, sec)
 	return true
 end
 
+local function pauseMapping(t, item, cursorPosY, moveTxt, sec, bg)
+	if getAction(-1, sec.menu.done.action) then
+		sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2])
+		options.f_pauseMapping(bg, menu.player)
+		menu.itemname = 'inputconfig'
+	end
+	return true
+end
+
 -- Associative elements table storing functions controlling behaviour of each
 -- pause menu item. Can be appended via external module.
 menu.t_itemname = {
@@ -198,11 +207,13 @@ menu.t_itemname = {
 	['buttonsetup'] = function(t, item, cursorPosY, moveTxt, sec, bg)
 		if getAction(-1, sec.menu.done.action) then
 			sndPlay(motif.Snd, sec.cursor.done.snd[1], sec.cursor.done.snd[2])
-			options.f_pauseSetup(bg)
+			options.f_pauseSetup(bg, menu.player)
 			menu.itemname = 'inputconfig'
 		end
 		return true
 	end,
+	['keyboardmenu'] = pauseMapping,
+	['controllermapping'] = pauseMapping,
 	-- Round Reset
 	['reset'] = function(t, item, cursorPosY, moveTxt, sec)
 		if getAction(-1, sec.menu.done.action) then
@@ -243,6 +254,7 @@ menu.t_itemname = {
 	['characterchange'] = finishMatchItem,
 	['exit'] = finishMatchItem,
 }
+
 -- options.t_itemname table functions are also appended to this table, to make
 -- option screen settings logic accessible from within pause menu.
 for k, v in pairs(options.t_itemname) do
@@ -541,6 +553,7 @@ menu.movelistChar = 1
 -- player: 1-based player who opened the menu. The title can show it with %s.
 function menu.f_init(player, id)
 	esc(false)
+	menu.player = player or 1
 	main.pauseMenuActive = true
 	if id == nil or id == '' then
 		id = f_pauseMenuIdFromKey(f_pauseMenuKey(gameMode()))
@@ -569,6 +582,45 @@ function menu.f_init(player, id)
 		main.f_bgReset(motif.pausebgdef.pausebgdef, 'fight')
 		menu.currentMenu = {menu.menu.loop, menu.menu.loop}
 		menu.currentMenuId = 'menu'
+	end
+	-- Input rows follow the kind of device the pause owner plays with. Online, only shared
+	-- match actions, session setup edits and the mapping editors are available.
+	local kind = inputGetPlayerKind(menu.player)
+	local hidden = {keyboardmenu = kind ~= 'keyboard', controllermapping = kind ~= 'gamepad'}
+	local allowed = netPlay() and {back = true, commandlist = true, buttonsetup = true, keyboardmenu = true, controllermapping = true,
+		characterchange = true, rematch = true, orderselect = true, stageselect = true, exit = true}
+	local root = menu[menu.currentMenuId]
+	local entry = menu.t_menuIndex[menu.currentMenuId]
+	-- Submenus keep their own loops, so their hidden rows are removed in place.
+	local function filterSubmenus(tbl)
+		for _, sub in pairs(tbl.submenu or {}) do
+			if sub.items ~= nil then
+				sub.allItems = sub.allItems or {unpack(sub.items)}
+				for i = #sub.items, 1, -1 do
+					sub.items[i] = nil
+				end
+				for _, row in ipairs(sub.allItems) do
+					if not hidden[row.itemname] then
+						table.insert(sub.items, row)
+					end
+				end
+				filterSubmenus(sub)
+			end
+		end
+	end
+	if root ~= nil and entry ~= nil then
+		filterSubmenus(root)
+		local filtered = {title = root.title, item = 1, cursorPosY = 1, moveTxt = 0, items = {}, submenu = allowed and {} or root.submenu}
+		for _, row in ipairs(root.items) do
+			if not hidden[row.itemname] and (not allowed or allowed[row.itemname]) then
+				table.insert(filtered.items, row)
+			end
+		end
+		if #filtered.items == 0 then
+			table.insert(filtered.items, {itemname = 'back', displayname = entry.sec.menu.itemname.back or 'Continue'})
+		end
+		local loop = menu.f_createMenu(filtered, entry.sec, entry.bg, true)
+		menu.currentMenu = {loop, loop}
 	end
 end
 
@@ -614,8 +666,10 @@ function menu.f_run()
 	-- Input configuration uses the active pause background and the overlay above.
 	if menu.itemname == 'inputconfig' then
 		if options.inputContext == nil or not options.f_inputConfigFrame(options.inputContext) then
+			if options.inputContext ~= nil and options.inputContext.sessionPlayer == nil then
+				options.f_saveCfg(false)
+			end
 			options.inputContext = nil
-			options.f_saveCfg(false)
 			menu.itemname = ''
 		end
 	-- Command List

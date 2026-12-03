@@ -273,6 +273,7 @@ func (w *Window) pollEvents() {
 			pressed = nil
 			clear(sys.keyState)
 			sys.keyInput = KeyUnknown
+			sys.netMenuEscapeHeld = false
 		}
 	}
 
