@@ -31,6 +31,7 @@ A map that was never set reads as int 0 instead of float 0.
 Screenpacks made for 1.0 can be converted with the [screenpack updater](https://github.com/ikemen-engine/screenpack-updater/releases). For examples of the new parameters, see `data/system.base.def`, which lists every parameter with its default value, and `data/ikemen1/system.def`, the default screenpack.
 
 * `[Select Info]` `p1.swap.snd` and `p2.swap.snd` are renamed to `p1.slot.snd` and `p2.slot.snd`.
+* `[Select Info]` `stage.randomselect` is removed. The stage list on the select screen always starts with Random. The stage select screen shows Random cells where select.def `[ExtraStages]` has `randomselect` lines.
 * `[Option Info]` `menu.valuename.yes`, `menu.valuename.no`, `menu.valuename.enabled` and `menu.valuename.disabled` are replaced by `menu.valuename.on` and `menu.valuename.off`.
 * The default values no longer use the Elecbyte fonts. `[Files]` only declares `font0` (Open_Sans.def) and `font1` (default-3x5.def) by default, so a screenpack that used the default `font2` to `font9` has to declare them.
 
@@ -109,4 +110,5 @@ Removed functions:
 * `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
 * `options.f_keyCfg`, `options.f_keyCfgInit`, `options.f_keyCfgReset`, `options.f_keyDefault`, `options.f_setKeyConfig`: removed with Key Config.
 * `setLastInputController`: removed. Menus follow the device that pressed, see `inputGetMenuDevice`.
+* `start.f_searchEmptyBoxes`: use `start.f_gridSearchEmptyBoxes(start.charGrid, x, y, side, direction)`.
 * `colorFromHex` (menu.lua): removed. Color tags are handled when the text is drawn.
