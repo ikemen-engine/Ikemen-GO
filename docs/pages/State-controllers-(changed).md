@@ -1532,8 +1532,6 @@ Using `n` preserves P2's current velocity on the corresponding axis when the att
 ground.velocity = n, -5, n
 ```
 
-For WinMugen compatibility, a literal value of `-32760.0` is also treated as `n` in legacy characters.
-
 ## <a name="changed_hitoverride">HitOverride parameters</a>
 
 ### <a name="changed_hitoverride_forceguard">forceguard</a>
