@@ -347,11 +347,8 @@ function start.f_remapAI(ai)
 	end
 end
 
--- Resolve a co-op member's input before fight slots are remapped.
+-- Resolve the selection owner's input before fight slots are remapped.
 function start.f_coopInput(side, member)
-	if main.sideSelectDone then
-		return main.t_baseRemapInput[side + (member - 1) * 2] or 0
-	end
 	local selection = start.p[side].t_selCmd[member]
 	if selection == nil then
 		return 0
@@ -4199,7 +4196,7 @@ function start.f_selectMenu(side, cmd, player, member, selectState, demo)
 			start.p[side].t_selected[member] = {
 				ref = start.c[player].selRef,
 				pal = finalPal,
-				pn = start.f_getPlayerNo(side, member),
+				pn = start.f_coopSide(side) and player or start.f_getPlayerNo(side, member),
 				cursor = {start.c[player].selX, start.c[player].selY},
 			}
 			hook.run("start.f_selectMenu.selected", side, member, start.p[side].t_selected[member], start.p[side], player)
@@ -4432,6 +4429,18 @@ function start.f_buildOverrideParams(side, member, v)
 	return table.concat(parts, ", ")
 end
 
+-- VS screen slots of a side. Every co-op player on it can pick the order.
+local function versusCmds(side)
+	if not main.coop or main.cpuSide[side] then
+		return side
+	end
+	local t = {}
+	for i = 1, math.max(1, #start.p[side].t_selCmd) do
+		table.insert(t, side + (i - 1) * 2)
+	end
+	return t
+end
+
 function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled)
 	start.t_orderRemap = {{}, {}}
 	start.bgLoadStarted = false
@@ -4442,7 +4451,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 		-- prevent order select if not enabled in screenpack or if team size = 1
 		if t_orderSelect[side] then
-			t_orderSelect[side] = motif.vs_screen.orderselect.enabled and #start.p[side].t_selected > 1
+			t_orderSelect[side] = motif.vs_screen.order.enabled and #start.p[side].t_selected > 1
 			-- In Turns Survival after any defeats, order selection would break the invariant that
 			-- defeated members are a prefix of the roster, so should be disabled.
 			if start.p[side].teamMode == 2 and (start.p[side].turnsOffset or 0) > 0 then
@@ -4537,6 +4546,14 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 	end
 	while true do
+		-- While a human side still picks its order, its order buttons may include cancel ones,
+		-- so only order.cancel leaves. Read before this frame's order presses.
+		local ordering = false
+		for side = 1, 2 do
+			if not done and t_orderSelect[side] and not main.cpuSide[side] and #start.p[side].t_selected - #t_order[side] > 1 then
+				ordering = true
+			end
+		end
 		local snd = false
 		-- CPU order select: randomize first, then selectChar() using randomized slot order
 		for side = 1, 2 do
@@ -4558,7 +4575,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 		-- for each team side member
 		for side = 1, 2 do
-			if not done and t_orderSelect[side] and not main.cpuSide[side] and getAction(side, motif.vs_screen.skip.action) then
+			if not done and t_orderSelect[side] and not main.cpuSide[side] and getAction(versusCmds(side), motif.vs_screen.order.done.action) then
 				finishOrderSelection(side)
 				if not snd then
 					sndPlay(motif.Snd, motif.vs_screen['p' .. side].value.snd[1], motif.vs_screen['p' .. side].value.snd[2])
@@ -4596,7 +4613,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 							v.selected = true
 						end
 						v.loading = true
-					elseif getAction(side, pCfg.action) or (#start.p[side].t_selected == #t_order[side] + 1) then
+					elseif getAction(versusCmds(side), pCfg.action) or (#start.p[side].t_selected == #t_order[side] + 1) then
 						t_order[side][#t_order[side] + 1] = k
 						local slot = #t_order[side]
 						if bgLoading and not v.selected then
@@ -4639,7 +4656,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			end
 		end
 		if not done and orderDone[1] and orderDone[2] then
-			counter = motif.vs_screen.time - motif.vs_screen.done.time
+			counter = motif.vs_screen.time - motif.vs_screen.order.done.time
 			done = true
 			doneKeyReady = false
 		end
@@ -4714,8 +4731,8 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			textImgDraw(motif.vs_screen.match.TextSpriteData)
 		end
 		-- draw timer
-		if not done and motif.vs_screen.timer.count ~= -1 and timerActive and counter >= 0 then
-			timerCount, timerActive = main.f_drawTimer(timerCount, motif.vs_screen.timer)
+		if not done and motif.vs_screen.order.timer.count ~= -1 and timerActive and counter >= 0 then
+			timerCount, timerActive = main.f_drawTimer(timerCount, motif.vs_screen.order.timer)
 		end
 		-- done key
 		if not demoCancelled and done and not doneKeyReady and not getAction(-1, motif.vs_screen.done.action) then
@@ -4726,10 +4743,10 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		if bgLoading and loadStarted then
 			-- Latch leave input before netLoadingReady(), because the loading handshake stops the pre-match net input stream.
 			for side = 1, 2 do
-				if not demoCancelled and not main.cpuSide[side] and getAction(side, motif.vs_screen.skip.action) then
+				if not demoCancelled and not done and not main.cpuSide[side] and getAction(versusCmds(side), motif.vs_screen.order.done.action) then
 					wantSkip = true
 				end
-				if not demoCancelled and done and doneKeyReady and getAction(side, motif.vs_screen.done.action) then
+				if not demoCancelled and done and doneKeyReady and getAction(versusCmds(side), motif.vs_screen.done.action) then
 					wantDone = true
 				end
 			end
@@ -4755,8 +4772,8 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		for side = 1, 2 do
 			if not fadeOutStarted and (
 					(counter >= motif.vs_screen.time and (not (t_orderSelect[1] or t_orderSelect[2]) or done) and readyToLeave)
-					or (not demoCancelled and readyToLeave and (not main.cpuSide[side] and (getAction(side, motif.vs_screen.skip.action) or wantSkip)))
-					or (not demoCancelled and readyToLeave and (done and doneKeyReady and (getAction(side, motif.vs_screen.done.action) or wantDone)))) then
+					or (not demoCancelled and readyToLeave and (not main.cpuSide[side] and ((not done and getAction(versusCmds(side), motif.vs_screen.order.done.action)) or wantSkip)))
+					or (not demoCancelled and readyToLeave and (done and doneKeyReady and (getAction(versusCmds(side), motif.vs_screen.done.action) or wantDone)))) then
 				main.f_screenClose('vs_screen', 'fight')
 				fadeOutStarted = true
 				wantSkip = false
@@ -4766,7 +4783,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 		-- frame transition
 		local cancelPressed = not escFlag and (
-			(demoCancelled and demoCancelled()) or (not demoCancelled and (esc() or getAction(-1, motif.vs_screen.cancel.action)))
+			(demoCancelled and demoCancelled()) or (not demoCancelled and (esc() or getAction(-1, ordering and motif.vs_screen.order.cancel.action or motif.vs_screen.cancel.action)))
 		)
 		if cancelPressed then
 			esc(false)
@@ -4790,6 +4807,31 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		refresh()
 	end
 	esc(escFlag) -- force Esc detection
+	if not escFlag and (t_orderSelect[1] or t_orderSelect[2]) then
+		-- MemberNo in match stats refers to fight order. Keep the persistent roster
+		-- in that same order for life/var carry-over and the defeated Turns prefix.
+		for side = 1, 2 do
+			local selected, portraits, cursors, commands = {}, {}, {}, {}
+			local coop = start.f_coopSide(side)
+			for slot, member in ipairs(start.t_orderRemap[side]) do
+				selected[slot] = start.p[side].t_selected[member]
+				portraits[slot] = start.p[side].t_selTemp[member]
+				cursors[slot] = start.p[side].t_cursor[member]
+				if coop then
+					-- Backtracking from Stage Select must keep each character's
+					-- selection controls attached to the same owner.
+					commands[slot] = start.p[side].t_selCmd[member]
+				end
+				start.t_orderRemap[side][slot] = slot
+			end
+			start.p[side].t_selected = selected
+			start.p[side].t_selTemp = portraits
+			start.p[side].t_cursor = cursors
+			if coop then
+				start.p[side].t_selCmd = commands
+			end
+		end
+	end
 	return not escFlag
 end
 
