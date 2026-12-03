@@ -2745,6 +2745,16 @@ Rotation around the X and Y axes, as in the Explod parameters of the same names.
 **focallength = *focallength* (float)**
 As in the Explod [projection](State-controllers-(changed).md#changed_explod_projection) and [focallength](State-controllers-(changed).md#changed_explod_focallength) parameters.
 
+**window = *x1*, *y1*, *x2*, *y2* (float, float, float, float)** (nightly build only)
+Forms a rectangle in the text's localcoord, outside of which the text is not drawn. With `textwrap`, lines wrap at the window's right edge. Defaults to the whole screen.
+
+**textwrap = *wrap_mode* (string)** (nightly build only)
+How lines wrap when they reach the right edge of the window, or of the screen if no window is set. `w` wraps between words, `c` wraps at any character, `n` (or `0`) disables wrapping. Defaults to no wrapping.
+
+**trans = *trans_type* (string)** (nightly build only)
+**alpha = *source*, *dest* (int, int)** (nightly build only)
+Transparency of the text, as in the [Trans](State-controllers-(changed).md#changed_trans) controller. Valid `trans` values: `default`, `none`, `add`, `add1`, `addalpha`, `sub` and `subadd`. `alpha` sets the source and destination alpha (0-255) and requires `trans` to be set.
+
 Accepts the [ShaderSet](State-controllers-(new).md#new_shaderset) parameters with the `shader.` prefix, for example `shader.name`. (nightly build only) <!-- inherit: shaderset prefix=shader. -->
 
 **Example:**
