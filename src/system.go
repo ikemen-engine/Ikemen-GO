@@ -35,8 +35,7 @@ const (
 
 // Tracks the ground-level camera view used to limit character movement on the Z axis.
 type zScreen struct {
-	ground        Camera
-	previous      bodyBounds // Visible standing bodies before this tick's movement.
+	ground        framingState
 	active, ready bool
 }
 
@@ -2607,6 +2606,7 @@ func (s *System) resetRound() {
 
 	stageSwap := s.handleStageSwap()
 
+	s.cam.framingHistory = framingHistory{}
 	s.cam.stageCamera = s.stage.stageCamera
 	s.cam.Init()
 	s.zScreen = zScreen{}
@@ -2908,7 +2908,7 @@ func (s *System) cueDraw() {
 }
 
 func (s *System) zScreenEnabled() bool {
-	return s.stage != nil && s.zEnabled() && s.cam.View == Fighting_View && s.cam.BaseScale() > 0
+	return s.stage != nil && s.zEnabled() && s.cam.View == Fighting_View
 }
 
 func (s *System) zScreenMargins() (top, bottom float32) {
@@ -2919,24 +2919,27 @@ func (s *System) zScreenMargins() (top, bottom float32) {
 func (s *System) zScreenBeginTick() {
 	s.zScreen.ready = false
 	if !s.zScreenEnabled() {
-		s.zScreen = zScreen{}
+		if s.zScreen.active {
+			s.zScreen = zScreen{}
+		}
 		return
 	}
+	g := s.groundView()
 	if !s.zScreen.active {
-		g := newCamera()
-		g.stageCamera = s.stage.stageCamera
-		g.Init()
-		g.Update(g.startzoom, g.Pos[0], g.Pos[1])
-		s.zScreen = zScreen{ground: *g, active: true}
+		g.Pos = [2]float32{float32(g.startx) * g.localscl, float32(g.starty) * g.localscl}
+		g.ywithoutbound = g.Pos[1]
+		g.zoomindelaytime = g.zoomindelay
+		g.skipSmoothing = true
+		g.updateScale(g.startzoom)
+		s.zScreen.active = true
 	}
+	scale := g.Scale / g.BaseScale()
+	tm, bm := s.zScreenMargins()
 	for _, c := range s.charList.runOrder {
 		c.zScreenOldZ, c.zScreenOldValid = c.pos[2]*c.localscl, true
 		c.zScreenOldVisible = false
 		if c.usesZScreenBound() {
-			g := &s.zScreen.ground
-			scale := g.Scale / g.BaseScale()
 			top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
-			tm, bm := s.zScreenMargins()
 			// A character already cropped at round start must not recenter the
 			// camera merely because containment is now the default.
 			c.zScreenOldVisible = (top-tm)*scale+g.GroundLevel()-g.Pos[1] >= -0.001 &&
@@ -2950,9 +2953,9 @@ func (s *System) zScreenStep() {
 	if !s.zScreenEnabled() || !s.zScreen.active {
 		return
 	}
-	g := &s.zScreen.ground
+	g := s.groundView()
 	g.ResetTracking()
-	s.zScreen.previous = bodyBounds{}
+	g.previous = &bodyBounds{}
 	for _, c := range s.charList.runOrder {
 		if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
 			pos := c.pos
@@ -2961,34 +2964,32 @@ func (s *System) zScreenStep() {
 			if c.usesZScreenBound() && c.zScreenOldVisible {
 				top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
 				g.bodyBounds.track(top, bottom, 0)
-				s.zScreen.previous.track(top, bottom, 0)
+				g.previous.track(top, bottom, 0)
 			}
 		}
 	}
-	x, y, scale := g.action(g.Pos[0], g.Pos[1], g.Scale/g.BaseScale(), s.supertime > 0 || s.pausetime > 0)
-	g.Update(scale, x, y)
+	x, y, scale := g.advance(g.Pos[0], g.Pos[1], g.Scale/g.BaseScale())
+	g.updateScale(scale)
 	// Limit camera travel in Z so positions visible before movement stay in view at the new zoom
-	intendedBodies := g.bodyBounds
-	g.bodyBounds = s.zScreen.previous
-	groundY := g.Pos[1]/scale - g.zwithoutbound*g.BaseScale()
-	if lo, hi, ok := g.zScreenCameraRange(scale, groundY); ok {
+	groundY := y/scale - g.zwithoutbound*g.BaseScale()
+	if lo, hi, ok := g.zScreenCameraRange(g.previous, scale, groundY); ok {
 		z := Clamp(g.zwithoutbound*g.BaseScale(), lo, hi) / g.BaseScale()
 		y += (z - g.zwithoutbound) * g.BaseScale() * scale
 		g.zwithoutbound = z
-		g.Update(scale, x, y)
 	}
-	g.bodyBounds = intendedBodies
+	g.Pos = [2]float32{x, y}
 	s.zScreen.ready = true
 	s.zScreenApply()
 }
 
 func (s *System) zScreenApply() bool {
-	if !s.zScreenEnabled() || !s.zScreen.active {
+	if !s.zScreen.ready || !s.zScreenEnabled() {
 		return false
 	}
+	minY, maxY := s.groundView().zScreenLimits()
 	changed := false
 	for _, c := range s.charList.runOrder {
-		changed = c.zScreenBound() || changed
+		changed = c.zScreenBound(minY, maxY) || changed
 	}
 	return changed
 }
@@ -3106,7 +3107,7 @@ func (s *System) action() {
 			s.cam.ResetTracking()
 			for _, c := range s.charList.runOrder {
 				if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
-					c.track(&s.cam, c.interPos)
+					c.track(s.cam.fightView(), c.interPos)
 				}
 			}
 		}
@@ -3154,7 +3155,8 @@ func (s *System) action() {
 
 	if s.tickNextFrame() {
 		for _, c := range s.charList.runOrder {
-			c.expireCustomBounds()
+			c.customBounds.X.expire()
+			c.customBounds.Z.expire()
 		}
 	}
 

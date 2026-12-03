@@ -2902,11 +2902,11 @@ func (p *Projectile) pauseStatus() bool {
 }
 
 // current owner's edges (or the creation time snapshot if the owner was destroyed)
-func (p *Projectile) effectiveEdges() (float32, float32) {
+func (p *Projectile) ownerBounds() *CustomBounds {
 	if owner := p.owner(); owner != nil {
-		return owner.effectiveEdges()
+		return &owner.customBounds
 	}
-	return p.customBounds.effective(sys.xmin, sys.xmax)
+	return &p.customBounds
 }
 
 func (p *Projectile) update() {
@@ -2924,7 +2924,9 @@ func (p *Projectile) update() {
 	if sys.tickFrame() && !p.pauseBool && p.hitpause == 0 {
 		// Check if timer has expired or boundaries were reached
 		if p.status == ProjActive {
-			edgeLeft, edgeRight := p.effectiveEdges()
+			bounds := p.ownerBounds()
+			edgeLeft, edgeRight := bounds.X.effective(sys.xmin, sys.xmax)
+			ztop, zbottom := bounds.depthLimits()
 			if p.removetime == 0 ||
 				p.removetime <= -2 && (p.anim == nil || p.anim.loopend) ||
 				p.pos[0] < (edgeLeft-sys.screenleft())/p.localscl-float32(p.edgebound) ||
@@ -2933,8 +2935,8 @@ func (p *Projectile) update() {
 				p.velocity[0]*p.facing > 0 && p.pos[0] > sys.cam.XMax/p.localscl+float32(p.stagebound) ||
 				p.velocity[1] > 0 && p.pos[1] > float32(p.heightbound[1]) ||
 				p.velocity[1] < 0 && p.pos[1] < float32(p.heightbound[0]) ||
-				p.pos[2] < (sys.zmin/p.localscl-float32(p.depthbound)) ||
-				p.pos[2] > (sys.zmax/p.localscl+float32(p.depthbound)) {
+				p.pos[2] < (ztop/p.localscl-float32(p.depthbound)) ||
+				p.pos[2] > (zbottom/p.localscl+float32(p.depthbound)) {
 				p.status = ProjRem
 			}
 		}
@@ -3789,25 +3791,29 @@ type ForceFeedbackParams struct {
 }
 
 type CustomBounds struct {
+	X, Z customBoundRange
+}
+
+type customBoundRange struct {
 	Enabled     bool
-	Left, Right float32
+	Min, Max    float32
 	Time        int32
 	CameraBound bool
 }
 
 // returns actual camera edges when no custom boundary is active.
 func (c *Char) effectiveEdges() (float32, float32) {
-	return c.customBounds.effective(sys.xmin, sys.xmax)
+	return c.customBounds.X.effective(sys.xmin, sys.xmax)
 }
 
-func (b CustomBounds) effective(cameraLeft, cameraRight float32) (float32, float32) {
+func (b customBoundRange) effective(cameraLeft, cameraRight float32) (float32, float32) {
 	if !b.Enabled {
 		return cameraLeft, cameraRight
 	}
 	if !b.CameraBound {
-		return b.Left, b.Right
+		return b.Min, b.Max
 	}
-	left, right := b.Left, b.Right
+	left, right := b.Min, b.Max
 	if cameraLeft > left {
 		left = cameraLeft
 	}
@@ -3815,21 +3821,35 @@ func (b CustomBounds) effective(cameraLeft, cameraRight float32) (float32, float
 		right = cameraRight
 	}
 	if left > right {
-		return b.Left, b.Right
+		return b.Min, b.Max
 	}
 	return left, right
 }
 
-func (c *Char) stepCustomBounds() {
-	if c.customBounds.Enabled && c.customBounds.Time > 0 {
-		c.customBounds.Time--
+func (b *customBoundRange) step() {
+	if b.Time > 0 {
+		b.Time--
 	}
 }
 
-func (c *Char) expireCustomBounds() {
-	if c.customBounds.Enabled && c.customBounds.Time == 0 {
-		c.customBounds = CustomBounds{}
+func (b *customBoundRange) expire() {
+	if b.Enabled && b.Time == 0 {
+		*b = customBoundRange{}
 	}
+}
+
+func (b customBoundRange) values(stageMin, stageMax float32) (float32, float32) {
+	if b.Enabled {
+		return b.Min, b.Max
+	}
+	return stageMin, stageMax
+}
+
+func (b *CustomBounds) depthLimits() (float32, float32) {
+	if !sys.zEnabled() {
+		return sys.zmin, sys.zmax
+	}
+	return b.Z.values(sys.zmin, sys.zmax)
 }
 
 func nativeStageEdges() (float32, float32) {
@@ -3843,8 +3863,8 @@ func nativeStageEdges() (float32, float32) {
 // without camera clipping or char localcoord scaling
 // With no active custom boundary it returns the native stage edges
 func (c *Char) customBoundValues() (float32, float32) {
-	if c.customBounds.Enabled {
-		return c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		return c.customBounds.X.Min, c.customBounds.X.Max
 	}
 	return nativeStageEdges()
 }
@@ -5855,7 +5875,8 @@ func (c *Char) botBoundBodyDist() float32 {
 }
 
 func (c *Char) botBoundDist() float32 {
-	return sys.zmax/c.localscl - c.pos[2]
+	_, bottom := c.customBounds.depthLimits()
+	return bottom/c.localscl - c.pos[2]
 }
 
 func (c *Char) canRecover() bool {
@@ -6148,10 +6169,10 @@ func (c *Char) jugglePoints(id int32) int32 {
 }
 
 func (c *Char) leftEdge() float32 {
-	if c.customBounds.Enabled {
+	if c.customBounds.X.Enabled {
 		cameraLeft := sys.cam.ScreenPos[0]
 		cameraRight := cameraLeft + c.gameWidth()*c.localscl
-		left, _ := c.customBounds.effective(cameraLeft, cameraRight)
+		left, _ := c.customBounds.X.effective(cameraLeft, cameraRight)
 		return left / c.localscl
 	}
 	return sys.cam.ScreenPos[0] / c.localscl
@@ -6542,10 +6563,10 @@ func (c *Char) reversalDefAttr(attr int32) bool {
 }
 
 func (c *Char) rightEdge() float32 {
-	if c.customBounds.Enabled {
+	if c.customBounds.X.Enabled {
 		cameraLeft := sys.cam.ScreenPos[0]
 		cameraRight := cameraLeft + c.gameWidth()*c.localscl
-		_, right := c.customBounds.effective(cameraLeft, cameraRight)
+		_, right := c.customBounds.X.effective(cameraLeft, cameraRight)
 		return right / c.localscl
 	}
 	return sys.cam.ScreenPos[0]/c.localscl + c.gameWidth()
@@ -6609,8 +6630,8 @@ func (c *Char) selfStatenoExist(stateno BytecodeValue) BytecodeValue {
 // If the stage is coded incorrectly we must check distance to "leftbound" or "rightbound"
 // https://github.com/ikemen-engine/Ikemen-GO/issues/1996
 func (c *Char) stageFrontEdgeDist() float32 {
-	if c.customBounds.Enabled {
-		left, right := c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		left, right := c.customBounds.X.Min, c.customBounds.X.Max
 		if c.facing < 0 {
 			return c.pos[0] - left/c.localscl
 		}
@@ -6630,8 +6651,8 @@ func (c *Char) stageFrontEdgeDist() float32 {
 }
 
 func (c *Char) stageBackEdgeDist() float32 {
-	if c.customBounds.Enabled {
-		left, right := c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		left, right := c.customBounds.X.Min, c.customBounds.X.Max
 		if c.facing < 0 {
 			return right/c.localscl - c.pos[0]
 		}
@@ -6821,7 +6842,8 @@ func (c *Char) topBoundBodyDist() float32 {
 }
 
 func (c *Char) topBoundDist() float32 {
-	return c.pos[2] - sys.zmin/c.localscl
+	top, _ := c.customBounds.depthLimits()
+	return c.pos[2] - top/c.localscl
 }
 
 func (c *Char) win() bool {
@@ -10206,7 +10228,7 @@ func (c *Char) checkCornerPush() (pushDist float32, pushMul float32) {
 		getterCornered := getterNextPos <= edgeLeft || getterNextPos >= edgeRight
 
 		if !getterCornered || !getter.csf(CSF_screenbound) ||
-			(!getter.customBounds.Enabled && !getter.trackableByCamera()) {
+			(!getter.customBounds.X.Enabled && !getter.trackableByCamera()) {
 			continue
 		}
 
@@ -10528,14 +10550,14 @@ func (c *Char) xScreenBound() {
 		return
 	}
 
-	if c.customBounds.Enabled || c.trackableByCamera() {
+	if c.customBounds.X.Enabled || c.trackableByCamera() {
 		min, max := c.widthEdge[0], -c.widthEdge[1]
 		if c.facing > 0 {
 			min, max = -max, -min
 		}
 		left, right := c.effectiveEdges()
 		lo, hi := min+left/c.localscl, max+right/c.localscl
-		if c.customBounds.Enabled && c.customBounds.CameraBound && lo > hi {
+		if c.customBounds.X.Enabled && c.customBounds.X.CameraBound && lo > hi {
 			// A body wider than the common area cannot fit at both ends
 			x = lo/2 + hi/2
 		} else {
@@ -10547,7 +10569,7 @@ func (c *Char) xScreenBound() {
 	// In Mugen 1.1, disabling screenbound allows going past these limits for "mugenversion = 1.1" chars
 	// Ikemen continues from there and makes it work that way for all characters
 	// https://github.com/ikemen-engine/Ikemen-GO/discussions/4051
-	if !c.customBounds.Enabled {
+	if !c.customBounds.X.Enabled {
 		x = Clamp(x, sys.stage.leftbound*sys.stage.localscl/c.localscl, sys.stage.rightbound*sys.stage.localscl/c.localscl)
 	}
 
@@ -10563,17 +10585,23 @@ func (c *Char) zDepthBound() {
 			c.setPosZ(posz, true)
 		}
 	}
-	c.zScreenBound()
+	if sys.zScreen.ready && sys.zScreenEnabled() {
+		c.zScreenBound(sys.groundView().zScreenLimits())
+	}
 }
 
 func (c *Char) clampDepth(localZ float32) float32 {
-	min := sys.zmin/c.localscl + c.depthEdge[0]
-	max := sys.zmax/c.localscl - c.depthEdge[1]
+	top, bottom := c.customBounds.depthLimits()
+	min := top/c.localscl + c.depthEdge[0]
+	max := bottom/c.localscl - c.depthEdge[1]
+	if min > max && c.customBounds.Z.Enabled && sys.zEnabled() {
+		return min/2 + max/2
+	}
 	return Clamp(localZ, min, max)
 }
 
 func (c *Char) usesZScreenBound() bool {
-	return c.csf(CSF_zscreenbound) && !c.csf(CSF_destroy) &&
+	return c.csf(CSF_zscreenbound) && (!c.customBounds.Z.Enabled || c.customBounds.Z.CameraBound) && !c.csf(CSF_destroy) &&
 		!c.scf(SCF_disabled) && !c.scf(SCF_standby) && c.localscl > 0 &&
 		IsFinite(c.pos[2]*c.localscl)
 }
@@ -10592,17 +10620,22 @@ func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
 func (c *Char) zScreenPreviousZ() float32 {
 	z := c.zScreenOldZ
 	if c.csf(CSF_depthbound) {
-		z = Clamp(z, sys.zmin+c.depthEdge[0]*c.localscl, sys.zmax-c.depthEdge[1]*c.localscl)
+		top, bottom := c.customBounds.depthLimits()
+		min, max := top+c.depthEdge[0]*c.localscl, bottom-c.depthEdge[1]*c.localscl
+		if min > max && c.customBounds.Z.Enabled && sys.zEnabled() {
+			return min/2 + max/2
+		}
+		z = Clamp(z, min, max)
 	}
 	return z
 }
 
-func (c *Char) zScreenBound() bool {
-	if !sys.zScreenEnabled() || !sys.zScreen.ready || !c.usesZScreenBound() || !c.zScreenOldValid {
+func (c *Char) zScreenBound(minY, maxY float32) bool {
+	if !c.zScreenOldValid || !c.usesZScreenBound() {
 		return false
 	}
 	oldZ := c.zScreenPreviousZ()
-	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, &sys.zScreen.ground) / c.localscl
+	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, minY, maxY) / c.localscl
 	if c.csf(CSF_depthbound) {
 		z = c.clampDepth(z)
 	}
@@ -10614,55 +10647,41 @@ func (c *Char) zScreenBound() bool {
 	return false
 }
 
-// Keep the part of the Z interval that stays inside the given screen edge
-func zScreenEdgeRange(lo, hi, atLo, atHi float32) (float32, float32, bool) {
-	if atLo < 0 && atHi < 0 {
-		return lo, hi, false
-	}
-	if atLo < 0 || atHi < 0 {
-		cross := lo + (hi-lo)*atLo/(atLo-atHi)
-		if atLo < 0 {
-			lo = cross
-		} else {
-			hi = cross
-		}
-	}
-	return lo, hi, true
-}
-
 // Limit a Z step to the part that fits between the screen margins
-func (c *Char) zScreenLimit(oldZ, nextZ float32, view *Camera) float32 {
-	if oldZ == nextZ {
+func (c *Char) zScreenLimit(oldZ, nextZ, minY, maxY float32) float32 {
+	if oldZ == nextZ || !IsFinite(oldZ) || !IsFinite(nextZ) {
 		return nextZ
 	}
-	scale := view.Scale / view.BaseScale()
-	if scale <= 0 || !IsFinite(oldZ) || !IsFinite(nextZ) {
+	top, bottom := c.zScreenBodyBounds(nextZ)
+	if top >= minY && bottom <= maxY {
 		return nextZ
 	}
-	topMargin, bottomMargin := sys.zScreenMargins()
-	minY := (view.Pos[1]-view.GroundLevel())/scale + topMargin
-	maxY := (view.Pos[1]+sys.gameHeight-view.GroundLevel())/scale - bottomMargin
-	if scale < view.zoomin {
-		// Keep the lower edge reachable when the camera zooms back in
-		_, bottomZ := view.zCameraOffsetBounds()
-		closeBottom := view.boundLo + bottomZ + (sys.gameHeight-view.groundLevelAt(view.zoomin))/view.zoomin
-		maxY = Min(maxY, closeBottom-bottomMargin)
-	}
+	oldTop, oldBottom := c.zScreenBodyBounds(oldZ)
 	lo, hi := Min(oldZ, nextZ), Max(oldZ, nextZ)
-	topA, bottomA := c.zScreenBodyBounds(lo)
-	topB, bottomB := c.zScreenBodyBounds(hi)
-	topLo, topHi, fitsTop := zScreenEdgeRange(lo, hi, topA-minY, topB-minY)
-	bottomLo, bottomHi, fitsBottom := zScreenEdgeRange(lo, hi, maxY-bottomA, maxY-bottomB)
-	start, end := Max(topLo, bottomLo), Min(topHi, bottomHi)
-	if fitsTop && fitsBottom && start <= end {
+	start, end := lo, hi
+	// Intersect the movement interval with each screen edge
+	clip := func(before, after float32) bool {
+		if oldZ > nextZ {
+			before, after = after, before
+		}
+		if before < 0 && after < 0 {
+			return false
+		}
+		if before < 0 || after < 0 {
+			cross := lo + (hi-lo)*before/(before-after)
+			if before < 0 {
+				start = Max(start, cross)
+			} else {
+				end = Min(end, cross)
+			}
+		}
+		return true
+	}
+	if clip(oldTop-minY, top-minY) && clip(maxY-oldBottom, maxY-bottom) && start <= end {
 		return Clamp(nextZ, start, end)
 	}
-	// Allow movement that does not increase screen overflow
-	zScreenOverflow := func(z float32) float32 {
-		top, bottom := c.zScreenBodyBounds(z)
-		return Max(0, minY-top) + Max(0, bottom-maxY)
-	}
-	if zScreenOverflow(nextZ) <= zScreenOverflow(oldZ) {
+	// If no part of the step fits, allow movement that does not increase overflow.
+	if Max(0, minY-top)+Max(0, bottom-maxY) <= Max(0, minY-oldTop)+Max(0, oldBottom-maxY) {
 		return nextZ
 	}
 	return oldZ
@@ -12742,7 +12761,8 @@ func (c *Char) actionPrepare() {
 			// Reset player pushing properties
 			c.pushPriority = 0
 			c.pushAffectTeam = 1
-			c.stepCustomBounds()
+			c.customBounds.X.step()
+			c.customBounds.Z.step()
 			// HitBy timers
 			// In Mugen this seems to happen at the end of each frame instead
 			for i := range c.hitby {
@@ -13203,7 +13223,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track(cam *Camera, pos [3]float32) {
+func (c *Char) track(cam fightFraming, pos [3]float32) {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13213,7 +13233,7 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	//	c.interPos[0] = Clamp(c.interPos[0], min+sys.xmin/c.localscl, max+sys.xmax/c.localscl)
 	//}
 
-	if sys.zScreenEnabled() && c.usesZScreenBound() && c.zScreenOldVisible {
+	if c.zScreenOldVisible && sys.zScreenEnabled() && c.usesZScreenBound() {
 		z := pos[2] * c.localscl
 		if !c.csf(CSF_movecamera_z) {
 			z = c.zScreenPreviousZ()
@@ -13255,7 +13275,8 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	}
 
 	// Y axis
-	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
+	moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
+	if moveY {
 		cam.highest = Min(pos[1]*c.localscl, cam.highest)
 		cam.lowest = Max(pos[1]*c.localscl, cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
@@ -13263,28 +13284,25 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
-	if c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0) {
+	moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
+	if moveZ {
 		cam.zfrontest = Min(pos[2]*c.localscl, cam.zfrontest)
 		cam.zbackest = Max(pos[2]*c.localscl, cam.zbackest)
 	}
-	if cam.ytensionenable && sys.zEnabled() {
-		moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
-		moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
-		if moveY || moveZ {
-			y, z := float32(0), float32(0)
-			if moveY {
-				y = pos[1] * c.localscl
-			}
-			if moveZ {
-				z = pos[2]
-			}
-			framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
-			if !moveZ {
-				// A Y-only tracker follows height relative to the existing Z camera.
-				framingY += cam.zwithoutbound
-			}
-			cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
+	if cam.ytensionenable && sys.zEnabled() && (moveY || moveZ) {
+		y, z := float32(0), float32(0)
+		if moveY {
+			y = pos[1] * c.localscl
 		}
+		if moveZ {
+			z = pos[2]
+		}
+		framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
+		if !moveZ {
+			// A Y-only tracker follows height relative to the existing Z camera.
+			framingY += cam.zwithoutbound
+		}
+		cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
 	}
 }
 
@@ -14523,7 +14541,7 @@ func (cl *CharList) update() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
 			c.update()
-			c.track(&sys.cam, c.interPos)
+			c.track(sys.cam.fightView(), c.interPos)
 		}
 	}
 }

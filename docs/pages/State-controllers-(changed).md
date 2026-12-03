@@ -1929,6 +1929,14 @@ reversal.guardflag.not = H
 
 ## <a name="changed_screenbound">ScreenBound parameters</a>
 
+### <a name="changed_screenbound_value">Value</a> (nightly build only)
+
+**value = *bound_x*, *bound_z* (boolean, boolean)**
+
+The first value controls whether the character is kept on screen in X. The optional second value controls containment in Z. If only one value is given, it applies to both axes. If the parameter is omitted, both flags default to 0.
+
+For example, `value = 0, 1` allows the character to leave through the sides while keeping its Z movement within the stage's [Z screen margins](Stage-features.md#new_bound_zscreentop). Use [DepthBound](State-controllers-(new).md#new_depthbound) to control the physical Z limits.
+
 ### <a name="changed_screenbound_stagebound">StageBound</a>
 
 Lets a character bypass leftbound and rightbound from stage.
@@ -2132,6 +2140,8 @@ The camera zoom factor as a float. Values greater than 1 zoom in, while values b
 ### <a name="changed_zoom_stagebound">StageBound</a>
 
 If set to 1, the zoom position is restricted to the stage boundaries. Defaults to 1.
+
+**Nightly build only:** On Z-axis stages, the vertical range available to the zoom includes the camera travel allowed by `zboundtop` and `zboundbot`.
 
 ### <a name="changed_zoom_time">Time</a>
 

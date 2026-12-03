@@ -5898,6 +5898,8 @@ end
 - `ctrl`
 - `customBoundLeft` (nightly build only)
 - `customBoundRight` (nightly build only)
+- `customBoundZTop` (nightly build only)
+- `customBoundZBottom` (nightly build only)
 - `debugMode`
 - `decisiveRound`
 - `defence`

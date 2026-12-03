@@ -7346,6 +7346,12 @@ func (c *CharCompiler) customBoundSet(is IniSection, sc *StateControllerBase) (S
 		if err := c.paramValue(is, sc, "right", customBoundSet_right, VT_Float, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "ztop", customBoundSet_ztop, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "zbottom", customBoundSet_zbottom, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "time", customBoundSet_time, VT_Int, 1, false); err != nil {
 			return err
 		}
