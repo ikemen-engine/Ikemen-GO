@@ -5380,7 +5380,6 @@ function start.f_sideSelect()
 						sndPlay(motif.Snd, sec.done.snd[1], sec.done.snd[2])
 						options.f_setupEditor(device)
 						start.f_sideSelectReset()
-						main.f_bgReset(motif.sideselectbgdef)
 						break
 					elseif device.side == 0 and inputDeviceAction(device.id, sec.setup.previous.action) then
 						cycleSetup(device, -1)
