@@ -814,7 +814,7 @@ end
 
 function main.f_materializeCharCell(row)
 	local ch = main.t_selChars[row]
-	if ch == nil or ch.playable ~= true or ch.char_ref == nil or ch.cell_data_ready then
+	if ch == nil or ch.playable ~= true or ch.char_ref == nil or ch.cell_data_ready or ch.cell_data_checked then
 		return ch and ch.cell_data_ready or false
 	end
 	local params = motif.select_info.portrait
@@ -841,15 +841,22 @@ function main.f_materializeCharCell(row)
 			animUpdate(a)
 			ch.cell_data = a
 			ch.cell_data_ready = true
+			ch.cell_data_checked = true
 			return true
 		end
 	end
+	ch.cell_data_checked = true
 	return false
+end
+
+-- True when the loaded character has no portrait for its select screen cell.
+function main.f_charCellMissing(ch)
+	return ch ~= nil and ch.cell_data_checked == true and not ch.cell_data_ready
 end
 
 function main.f_materializeStagePortrait(stageNo)
 	local st = main.t_selStages[stageNo]
-	if st == nil or st.anim_data_ready then
+	if st == nil or st.anim_data_ready or st.anim_data_checked then
 		return st and st.anim_data_ready or false
 	end
 	local function f_makeStageAnim(params, fieldName)
@@ -879,6 +886,7 @@ function main.f_materializeStagePortrait(stageNo)
 				animSetWindow(a, wnd[1], wnd[2], wnd[3], wnd[4])
 				animUpdate(a)
 				st[fieldName] = a
+				st.anim_data_found[fieldName] = true
 				return true
 			end
 		end
@@ -889,7 +897,14 @@ function main.f_materializeStagePortrait(stageNo)
 	local ok3 = f_makeStageAnim(motif.stage_select_info.portrait, "cell_data")
 	local ok4 = f_makeStageAnim(motif.stage_select_info.stage.portrait, "grid_anim_data")
 	st.anim_data_ready = ok1 or ok2 or ok3 or ok4
+	st.anim_data_checked = true
 	return st.anim_data_ready
+end
+
+-- True when the loaded stage has no portrait for fieldName.
+function main.f_stagePortraitMissing(stageNo, fieldName)
+	local st = main.t_selStages[stageNo]
+	return st ~= nil and st.anim_data_checked == true and not st.anim_data_found[fieldName]
 end
 
 function main.f_preloadTick(limit)
@@ -901,7 +916,7 @@ function main.f_preloadTick(limit)
 
 	for row, ch in ipairs(main.t_selChars) do
 		if n >= limit then break end
-		if ch.playable and ch.char_ref ~= nil and not ch.cell_data_ready then
+		if ch.playable and ch.char_ref ~= nil and not ch.cell_data_ready and not ch.cell_data_checked then
 			local state, err = getCharPreloadStatus(ch.char_ref)
 			local prev = main.preload.charState[ch.char_ref]
 			if state ~= prev then
@@ -923,7 +938,7 @@ function main.f_preloadTick(limit)
 	end
 	for stageNo, st in ipairs(main.t_selStages) do
 		if n >= limit then break end
-		if not st.anim_data_ready then
+		if not st.anim_data_ready and not st.anim_data_checked then
 			local state, err = getStagePreloadStatus(stageNo)
 			local prev = main.preload.stageState[stageNo]
 			if state ~= prev then
@@ -1562,6 +1577,7 @@ function main.f_addChar(line, playable, loading, slot)
 		-- cell data
 		main.t_selChars[row].cell_data = animNew(nil, '-1,0, 0,0, -1')
 		main.t_selChars[row].cell_data_ready = false
+		main.t_selChars[row].cell_data_checked = false
 		if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
 			main.f_syncCharPaletteData(main.t_selChars[row].char_ref)
 			main.f_materializeCharCell(row)
@@ -1631,6 +1647,8 @@ function main.f_addStage(file, line)
 	main.t_selStages[stageNo].cell_data = animNew(nil, '-1,0, 0,0, -1')
 	main.t_selStages[stageNo].grid_anim_data = animNew(nil, '-1,0, 0,0, -1')
 	main.t_selStages[stageNo].anim_data_ready = false
+	main.t_selStages[stageNo].anim_data_checked = false
+	main.t_selStages[stageNo].anim_data_found = {}
 	if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
 		main.f_materializeStagePortrait(stageNo)
 	end

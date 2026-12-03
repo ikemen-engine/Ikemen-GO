@@ -921,12 +921,17 @@ local function getPortraitDrawData(v, side, member, params, dataField)
 		if state == 'ready' then
 			data = start.f_animGet(v.ref, side, member, params, nil, true)
 			v[dataField] = data
+			if data == nil and hasPortraitAnim(params.missing) then
+				data = params.missing.AnimData
+				drawParams = params.missing
+			end
 		elseif hasPortraitAnim(params.loading) then
 			data = params.loading.AnimData
 			drawParams = params.loading
 		end
 	end
-	return data, drawParams, drawParams == params.loading
+	-- loading and missing art come from the screenpack, so they skip the portrait offset
+	return data, drawParams, drawParams == params.loading or drawParams == params.missing
 end
 
 local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
@@ -2864,9 +2869,11 @@ function start.f_gridDrawList(grid, art)
 
 				if a.portrait ~= nil then
 					local portrait = sec.portrait
-					-- loading portrait comes from system.sff, so don't apply the portrait resolution factor to it
+					-- loading and missing portraits come from system.sff, so don't apply the portrait resolution factor to them
 					if a.loading and hasPortraitAnim(portrait.loading) then
 						add(portrait.loading, portrait.loading.AnimData, 0, 0)
+					elseif a.missing and hasPortraitAnim(portrait.missing) then
+						add(portrait.missing, portrait.missing.AnimData, 0, 0)
 					else
 						local item = add(portrait, a.portrait, portrait.offset[1], portrait.offset[2])
 						-- apply cell scale override while preserving portrait resolution factor
@@ -2902,6 +2909,7 @@ local function charCellArt(cellIndex, t)
 	if a.filled and charData.char_ref ~= nil and charData.char ~= 'randomselect' then
 		a.portrait = charData.cell_data
 		a.loading = getCharPreloadStatus(charData.char_ref) ~= 'ready'
+		a.missing = not a.loading and main.f_charCellMissing(charData)
 		local charInfo = main.t_selChars[charData.char_ref + 1]
 		if charInfo then
 			local portraitScale = charInfo.portraitscale or 1
@@ -2998,15 +3006,22 @@ function start.f_drawStagePreview(stageSec, animField)
 	local stageRef = main.t_selectableStages[stageListNo]
 	local portrait = stageSec.portrait
 	local anim = main.t_selStages[stageRef][animField]
-	local loadingPortrait = false
-	if getStagePreloadStatus(stageRef) ~= 'ready' and hasPortraitAnim(portrait.loading) then
-		portrait = portrait.loading
+	-- loading and missing art come from the screenpack and are drawn at stage.pos
+	local screenpackArt = false
+	if getStagePreloadStatus(stageRef) ~= 'ready' then
+		if hasPortraitAnim(portrait.loading) then
+			portrait = portrait.loading
+			anim = portrait.AnimData
+			screenpackArt = true
+		end
+	elseif hasPortraitAnim(portrait.missing) and main.f_stagePortraitMissing(stageRef, animField) then
+		portrait = portrait.missing
 		anim = portrait.AnimData
-		loadingPortrait = true
+		screenpackArt = true
 	end
 	local x = stageSec.pos[1]
 	local y = stageSec.pos[2]
-	if not loadingPortrait then
+	if not screenpackArt then
 		x = x + portrait.offset[1]
 		y = y + portrait.offset[2]
 	end
@@ -4831,6 +4846,7 @@ local function stageCellArt(cell, t)
 		local st = main.t_selStages[ref]
 		a.portrait = st.cell_data
 		a.loading = getStagePreloadStatus(ref) ~= 'ready'
+		a.missing = not a.loading and main.f_stagePortraitMissing(ref, 'cell_data')
 		a.scale = st.portraitscale * motif.info.localcoord[1] / st.localcoord
 		a.slot = #t.group.available > 1
 	end
@@ -5458,16 +5474,23 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			-- draw stage portrait loaded from stage SFF
 			local portrait = motif.vs_screen.stage.portrait
 			local anim = main.t_selStages[selStageNo].vs_anim_data
-			local loadingPortrait = false
-			if getStagePreloadStatus(selStageNo) ~= 'ready' and hasPortraitAnim(portrait.loading) then
-				portrait = portrait.loading
+			-- loading and missing art come from the screenpack and are drawn at stage.pos
+			local screenpackArt = false
+			if getStagePreloadStatus(selStageNo) ~= 'ready' then
+				if hasPortraitAnim(portrait.loading) then
+					portrait = portrait.loading
+					anim = portrait.AnimData
+					screenpackArt = true
+				end
+			elseif hasPortraitAnim(portrait.missing) and main.f_stagePortraitMissing(selStageNo, 'vs_anim_data') then
+				portrait = portrait.missing
 				anim = portrait.AnimData
-				loadingPortrait = true
+				screenpackArt = true
 			end
 			if anim then
 				local x = motif.vs_screen.stage.pos[1]
 				local y = motif.vs_screen.stage.pos[2]
-				if not loadingPortrait then
+				if not screenpackArt then
 					x = x + portrait.offset[1]
 					y = y + portrait.offset[2]
 				end

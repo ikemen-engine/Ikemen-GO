@@ -496,6 +496,7 @@ type FaceProperties struct {
 	} `ini:"done"`
 	Random   AnimationProperties `ini:"random"`  // only used by [Select Info]
 	Loading  AnimationProperties `ini:"loading"` // only used by [Select Info] and [VS Screen]
+	Missing  AnimationProperties `ini:"missing"` // only used by [Select Info] and [VS Screen]
 	Slot     AnimationProperties `ini:"slot"`    // only used by [Select Info]
 	Velocity [2]float32          `ini:"velocity"`
 	MaxDist  [2]float32          `ini:"maxdist"`
@@ -892,6 +893,7 @@ type SelectStageProperties struct {
 		Bg                              AnimationProperties `ini:"bg"`
 		Random                          AnimationProperties `ini:"random"`
 		Loading                         AnimationProperties `ini:"loading"`
+		Missing                         AnimationProperties `ini:"missing"`
 		Slot                            AnimationProperties `ini:"slot"` // only used by [Stage Select Info]
 	} `ini:"portrait"`
 	Previous struct { // only used by [Select Info]
@@ -956,6 +958,7 @@ type SelectInfoProperties struct {
 	Portrait struct {
 		AnimationCharPreloadProperties `skipinit:"true"`
 		Loading                        AnimationProperties `ini:"loading"`
+		Missing                        AnimationProperties `ini:"missing"`
 	} `ini:"portrait"`
 	Title    TextMapProperties `ini:"title"`
 	Record   TextMapProperties `ini:"record"`
@@ -996,6 +999,7 @@ type StageSelectInfoProperties struct {
 	Portrait struct {
 		AnimationStagePreloadProperties `skipinit:"true"`
 		Loading                         AnimationProperties `ini:"loading"`
+		Missing                         AnimationProperties `ini:"missing"`
 	} `ini:"portrait"`
 	Stage SelectStageProperties `ini:"stage"`
 	Done  struct {
@@ -1051,6 +1055,7 @@ type VsScreenProperties struct {
 			AnimationStagePreloadProperties `skipinit:"true"`
 			Bg                              AnimationProperties `ini:"bg"`
 			Loading                         AnimationProperties `ini:"loading"`
+			Missing                         AnimationProperties `ini:"missing"`
 		} `ini:"portrait"`
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
 	} `ini:"stage"`
