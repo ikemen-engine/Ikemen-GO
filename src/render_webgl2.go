@@ -283,6 +283,8 @@ func (t *Texture_WebGL2) SetDataFromTexImageSource(source js.Value) {
 
 func (t *Texture_WebGL2) GetUV() [4]float32 { return t.uvst }
 
+func (t *Texture_WebGL2) GetFilter() bool { return t.filter }
+
 // WebGL keeps textures resident until deletion.
 func (t *Texture_WebGL2) MarkNonSwappable() {}
 
