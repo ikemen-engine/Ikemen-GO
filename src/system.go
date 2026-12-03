@@ -3155,7 +3155,8 @@ func (s *System) action() {
 
 	if s.tickNextFrame() {
 		for _, c := range s.charList.runOrder {
-			c.expireCustomBounds()
+			c.customBounds.X.expire()
+			c.customBounds.Z.expire()
 		}
 	}
 

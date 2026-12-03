@@ -1284,6 +1284,8 @@ const (
 	OC_ex3_bindid
 	OC_ex3_customboundleft
 	OC_ex3_customboundright
+	OC_ex3_customboundztop
+	OC_ex3_customboundzbottom
 )
 
 type StringPool struct {
@@ -4962,6 +4964,12 @@ func (be BytecodeExp) run_ex3(c *Char, i *int, oc *Char) {
 	case OC_ex3_customboundright:
 		_, right := c.customBoundValues()
 		sys.bcStack.PushF(right)
+	case OC_ex3_customboundztop:
+		top, _ := c.customBounds.Z.values(sys.zmin, sys.zmax)
+		sys.bcStack.PushF(top)
+	case OC_ex3_customboundzbottom:
+		_, bottom := c.customBounds.Z.values(sys.zmin, sys.zmax)
+		sys.bcStack.PushF(bottom)
 	default:
 		LogMessage("%v", be[*i-1])
 		c.panic("Invalid bytecode OpCode encountered")
@@ -13081,6 +13089,8 @@ const (
 	customBoundSet_redirectid
 	customBoundSet_camerabound
 	customBoundSet_postype
+	customBoundSet_ztop
+	customBoundSet_zbottom
 )
 
 func (sc customBoundSet) Run(c *Char, _ []int32) bool {
@@ -13089,19 +13099,24 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return false
 	}
 
+	type boundInput struct {
+		min, max       float32
+		hasMin, hasMax bool
+	}
+	var x, z boundInput
 	cameraBound := true
 	stageRelative := false
-	left, right := float32(0), float32(0)
-	hasLeft, hasRight := false, false
 	duration := int32(1)
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case customBoundSet_left:
-			left = exp[0].evalF(c)
-			hasLeft = true
+			x.min, x.hasMin = exp[0].evalF(c), true
 		case customBoundSet_right:
-			right = exp[0].evalF(c)
-			hasRight = true
+			x.max, x.hasMax = exp[0].evalF(c), true
+		case customBoundSet_ztop:
+			z.min, z.hasMin = exp[0].evalF(c), true
+		case customBoundSet_zbottom:
+			z.max, z.hasMax = exp[0].evalF(c), true
 		case customBoundSet_time:
 			duration = exp[0].evalI(c)
 		case customBoundSet_camerabound:
@@ -13112,35 +13127,53 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
+	bounds := crun.customBounds
+	setX, setZ := x.hasMin || x.hasMax, z.hasMin || z.hasMax
+	if !setX && !setZ {
+		// Refresh active axes. With no custom bounds, keep the original X default
+		setX, setZ = bounds.X.Enabled || !bounds.Z.Enabled, bounds.Z.Enabled
+	}
 	if duration == 0 {
-		crun.customBounds = CustomBounds{}
+		if setX {
+			bounds.X = customBoundRange{}
+		}
+		if setZ {
+			bounds.Z = customBoundRange{}
+		}
+		crun.customBounds = bounds
 		return false
 	}
-	if stageRelative {
-		stageLeft, stageRight := nativeStageEdges()
-		if hasLeft {
-			left += stageLeft
+	// Use the active bounds for omitted edges, or the stage bounds on first use
+	resolve := func(in boundInput, current customBoundRange, stageMin, stageMax float32) (customBoundRange, bool) {
+		current.Min, current.Max = current.values(stageMin, stageMax)
+		if in.hasMin {
+			current.Min = in.min
+			if stageRelative {
+				current.Min += stageMin
+			}
 		}
-		if hasRight {
-			right += stageRight
+		if in.hasMax {
+			current.Max = in.max
+			if stageRelative {
+				current.Max += stageMax
+			}
 		}
+		current.Enabled, current.Time, current.CameraBound = true, duration, cameraBound
+		return current, IsFinite(current.Min) && IsFinite(current.Max) && current.Min <= current.Max
 	}
-	currentLeft, currentRight := crun.customBoundValues()
-	if !hasLeft {
-		left = currentLeft
+	validX, validZ := true, true
+	if setX {
+		left, right := nativeStageEdges()
+		bounds.X, validX = resolve(x, bounds.X, left, right)
 	}
-	if !hasRight {
-		right = currentRight
+	if setZ {
+		bounds.Z, validZ = resolve(z, bounds.Z, sys.zmin, sys.zmax)
 	}
-
-	if duration < -1 ||
-		math.IsNaN(float64(left)) || math.IsNaN(float64(right)) ||
-		math.IsInf(float64(left), 0) || math.IsInf(float64(right), 0) ||
-		left > right {
-		sys.appendToConsole(c.warn() + "CustomBoundSet: invalid left/right/time")
+	if duration < -1 || !validX || !validZ {
+		sys.appendToConsole(c.warn() + "CustomBoundSet: invalid bounds or time")
 		return false
 	}
-	crun.customBounds = CustomBounds{Enabled: true, Left: left, Right: right, Time: duration, CameraBound: cameraBound}
+	crun.customBounds = bounds
 	return false
 }
 
