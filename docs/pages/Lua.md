@@ -1185,7 +1185,7 @@ Print debug information about an animation to the console.
 ### `animDraw`
 
 ```lua
-animDraw(anim, layer)
+animDraw(anim, layer, capture)
 ```
 
 Queue drawing of an animation on a render layer.
@@ -1196,6 +1196,13 @@ Queue drawing of an animation on a render layer.
 | --- | --- | --- | --- |
 | 1 | `anim` | `Anim` | Animation userdata. |
 | 2 | `layer`* | `int16` | Optional. Render layer index; if omitted, the animation's own `layerno` is used. |
+| 3 | `capture`* | `boolean` | Optional. Default: `false`. Return the drawn state, for `mouseOver`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `drawn` | `Anim\|nil` | The animation as drawn, when capture is `true`. |
 
 ### `animGetLength`
 
@@ -3337,7 +3344,7 @@ Delete a Button Setup. Devices using it switch to the first remaining setup of t
 inputDeviceAction(deviceId, action)
 ```
 
-Check whether a motif action was pressed on one device this frame, whether or not the device has a player yet. KEY: tokens only count for keyboard controllers.
+Check whether a motif action was pressed on one device this frame, whether or not the device has a player yet. KEY: tokens only count for keyboard controllers, MOUSE: tokens for the device that shows the hints.
 
 **Parameters**
 
@@ -3408,7 +3415,7 @@ Get the device whose buttons hints show, with its current side.
 inputGetGlyphPack(deviceId)
 ```
 
-Return the glyph pack a device currently uses.
+Return the glyph pack hints use for a device: `"mouse"` while the mouse is in use, else the device's own pack.
 
 **Parameters**
 
@@ -3916,6 +3923,20 @@ Select the Button Setup of a device. The choice is remembered per device.
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` if the device or setup is unknown. |
+
+### `inputSetGlyphDevice` (nightly build only)
+
+```lua
+inputSetGlyphDevice(deviceId)
+```
+
+Make a device the one hints show and the mouse acts for, as if it was used last.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
 
 ### `inputSetGlyphPack` (nightly build only)
 
@@ -4438,6 +4459,134 @@ Returns whether a motif value was inherited from another motif parameter.
 | Name | Type | Description |
 | --- | --- | --- |
 |  | `boolean` |  |
+
+### `mouseActive` (nightly build only)
+
+```lua
+mouseActive()
+```
+
+Whether the mouse was the last UI input used.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | active |
+
+### `mouseEnabled` (nightly build only)
+
+```lua
+mouseEnabled()
+```
+
+Whether local mouse input is enabled. Always false on Android and iOS.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | enabled |
+
+### `mouseMoved` (nightly build only)
+
+```lua
+mouseMoved()
+```
+
+Whether the pointer moved this frame, so menus can follow it.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | moved |
+
+### `mouseOver` (nightly build only)
+
+```lua
+mouseOver(target, arg2, arg3, arg4, arg5, arg6)
+```
+
+Check whether the pointer is over a UI element or rectangle. For a rectangle, all six numbers are required: `left, top, right, bottom, width, height`.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `target` | `Rect\|Anim\|TextSprite\|table\|number` | Element or `batchDraw` item, or the rectangle's left X coordinate. |
+| 2 | `arg2`* | `boolean\|float32` | Optional. Numbers: top Y coordinate. Anim/draw item: `true` ignores transparent pixels (default `false`). Rect: replacement left X; supply all four edges together, or omit them to use its current bounds. |
+| 3 | `arg3`* | `float32` | Optional. Numbers: right X coordinate, not width. Rect: replacement top Y. |
+| 4 | `arg4`* | `float32` | Optional. Numbers: bottom Y coordinate, not height. Rect: replacement right X. |
+| 5 | `arg5`* | `float32` | Optional. Numbers: drawing localcoord width, e.g. `1280`. Rect: replacement bottom Y. |
+| 6 | `arg6`* | `TextSprite\|float32` | Optional. Numbers: drawing localcoord height, e.g. `720`; no conversion to 320x240 is needed. Rect: a TextSprite whose window limits the hit area. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `inside` | `boolean` | `true` if the pointer is over the target. |
+
+### `mousePress` (nightly build only)
+
+```lua
+mousePress(players, action)
+```
+
+Trigger a menu action for this frame. The next `getAction` call with the same action tokens returns `true`.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number` | 1-based player slot, or `-1` for any slot. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+### `mouseSync` (nightly build only)
+
+```lua
+mouseSync(context, target, player, first)
+```
+
+Share what the mouse points at, so both netplay peers act on the same target. Outside netplay the local target is returned as is.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `context` | `string` | Name of the screen or list the target belongs to. |
+| 2 | `target` | `int` | Control ID from 1 to 16777215, or `0` when the pointer is over no control. |
+| 3 | `player`* | `int` | Optional. Default: `-1`. Player slot starting at 1, or `-1` for the current menu's players. |
+| 4 | `first`* | `int` | Optional. First visible entry on a grid page. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `target` | `int` | The shared target, or `0` for none. |
+| `moved` | `boolean` | `true` if the pointer moved this frame. |
+| `player` | `int` | 1-based player slot of the pointer, `-1` outside netplay, `0` for none. |
+
+### `mouseTake` (nightly build only)
+
+```lua
+mouseTake(action, player)
+```
+
+Check for a new mouse press and consume it so another control cannot use it.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `action` | `table` | Mouse inputs, e.g. `{'MOUSE:LEFT'}`, or a motif `.action` table. Other inputs are ignored. |
+| 2 | `player`* | `int` | Optional. Default: `-1`. Player returned by `mouseSync` or `main.f_mouseSync`; `-1` checks the current menu's players. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` if one of the listed mouse inputs was pressed this frame. |
 
 ### `netLoadingReady`
 

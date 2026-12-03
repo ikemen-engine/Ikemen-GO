@@ -37,7 +37,7 @@ Screenpacks made for 1.0 can be converted with the [screenpack updater](https://
 
 ## <a name="screenpack_actions">Actions</a>
 
-`.key` and `.keycode` parameters are replaced by `.action` parameters. An action lists virtual controller buttons (`A`, `B`, `X`, `Y`, `START`, `BACK`, `DP_U` and so on), keyboard keys as `KEY:<name>` and engine buttons as `BTN:<name>`. Each player's Battle Controls and Controller Mapping decide which physical input presses them.
+`.key` and `.keycode` parameters are replaced by `.action` parameters. An action lists virtual controller buttons (`A`, `B`, `X`, `Y`, `START`, `BACK`, `DP_U` and so on), keyboard keys as `KEY:<name>`, engine buttons as `BTN:<name>` and mouse buttons as `MOUSE:<name>`. Each player's Battle Controls and Controller Mapping decide which physical input presses them.
 In storyboards, `key.skip` and `key.cancel` become `skip.action` and `cancel.action`.
 
 The defaults now follow modern games: A confirms, B goes back, and the other buttons get their own jobs, such as pages, slots or deleting entries. M.U.G.E.N confirmed with any attack button, which leaves no free buttons for features it didn't have, and doesn't fit the Menu Controls screen, where each menu control is bound once. Because the defaults use virtual controls, a screenpack gets this layout without defining every action. The M.U.G.E.N behavior can still be set, with engine buttons that follow each player's Battle Controls, or with fixed controller buttons:
