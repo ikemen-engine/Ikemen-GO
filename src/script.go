@@ -2785,7 +2785,7 @@ func systemScriptInit(l *lua.LState) {
 				} else if sys.loader.state == LS_Cancel {
 					return nil
 				}
-				sys.await(sys.gameRenderSpeed())
+				sys.await(sys.gameRenderSpeed(), true)
 			}
 			// Frames run only part of the queued uploads, so finish them before the match starts
 			sys.runMainThreadTask()
@@ -5607,6 +5607,9 @@ func systemScriptInit(l *lua.LState) {
 			sys.motif.fadeOut.step()
 		} else if sys.motif.fadeIn.isActive() {
 			sys.motif.fadeIn.step()
+		}
+		if sys.motif.bezelActive() {
+			sys.motif.Bezel.AnimData.Update(false)
 		}
 		sys.stepCommandLists()
 		sys.uiFrameCounter++
