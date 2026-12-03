@@ -5160,6 +5160,20 @@ Set maximum round time (in ticks/counts).
 | --- | --- | --- | --- |
 | 1 | `time` | `int32` | Maximum round time. |
 
+### `setRunSide` (nightly build only)
+
+```lua
+setRunSide(side)
+```
+
+Set the side running the mode.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `side` | `int` | Team side (`1` or `2`). |
+
 ### `setTeamMode`
 
 ```lua
