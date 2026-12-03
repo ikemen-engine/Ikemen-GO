@@ -100,3 +100,4 @@ Removed functions:
 * `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
 * `options.f_keyCfg`, `options.f_keyCfgInit`, `options.f_keyCfgReset`, `options.f_keyDefault`, `options.f_setKeyConfig`: removed with Key Config.
 * `setLastInputController`: removed. Menus follow the device that pressed, see `inputGetMenuDevice`.
+* `colorFromHex` (menu.lua): removed. Color tags are handled when the text is drawn.

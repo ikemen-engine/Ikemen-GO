@@ -312,7 +312,7 @@ Because of this change and to maintain backward compatibility, Mugen characters 
 
 # <a name="gamepads">Gamepads</a>
 
-IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/gamecontrollerdb.txt`, updated with every build) get the standard layout (A/B/X/Y, Back/Start, LB/RB, sticks and triggers) automatically. Any other controller is read as a raw joystick and can be set up in game, without external tools.
+IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/gamecontrollerdb.txt`, rebuilt with every build from SDL3's built-in mappings plus the community SDL_GameControllerDB) get the standard layout (A/B/X/Y, Back/Start, LB/RB, sticks and triggers) automatically. Any other controller is read as a raw joystick and can be set up in game, without external tools.
 
 Controls are set in **Options → Input Settings**:
 

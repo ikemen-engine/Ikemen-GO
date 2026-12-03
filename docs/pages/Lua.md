@@ -3339,6 +3339,61 @@ List the keyboard controllers, connected gamepads and disconnected gamepads stil
 | --- | --- | --- |
 | `devices` | `table` | Array of tables with fields: `id` (only valid while the game runs), `name`, `kind` (`"keyboard"` or `"gamepad"`), `joy`, `keyboard` (keyboard controller ID), `setup`, `setupName`, `connected`, `participant` (1-based, `0` if none), `side` (`0`/`1`/`2`), `ready`, `order` (join order), `readyOrder` (confirmation order), `primary` (main device of its participant), `available` (any device of its participant is connected), `conflict` (keyboard keys overlap another player's keyboard controller), `preferredSide` (`0` any, `1`/`2` team side used when side select is skipped), `rumble` (rumble turned on for the device), `hasRumble` (a connected gamepad that can rumble), `raw` (a gamepad missing from the controller database, read as a raw joystick). |
 
+### `inputGetGlyphDevice` (nightly build only)
+
+```lua
+inputGetGlyphDevice()
+```
+
+Get the device whose buttons hints show, with its current side.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Runtime device ID, or zero if no device is available. |
+| `side` | `int` | Team side (0 unassigned, 1 left, 2 right). |
+
+### `inputGetGlyphPack` (nightly build only)
+
+```lua
+inputGetGlyphPack(deviceId)
+```
+
+Return the glyph pack a device currently uses.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId`* | `int` | Optional. Default: `0`. Device ID, or `0` for the device the UI shows glyphs for. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pack` | `string` | Glyph pack name, for example `"ps5"`, or an empty string without a device. |
+
+### `inputGetGlyphPacks` (nightly build only)
+
+```lua
+inputGetGlyphPacks(deviceId)
+```
+
+List the glyph packs that can be chosen for a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `packs` | `table` | Array of tables with `id`, `name`, `selected` and `automatic` (no pack chosen, so the device decides) fields. The first entry is always the automatic one, with no name. |
+
 ### `inputGetMapping` (nightly build only)
 
 ```lua
@@ -3412,6 +3467,26 @@ Get the first physical control held on a gamepad, before Controller Mapping, for
 | Name | Type | Description |
 | --- | --- | --- |
 | `control` | `string` | Control name (`A`, `DP_U`, `LS_X-`...), or a raw joystick input (`BUTTON3`, `HAT0_UP`, `AXIS1-`...) for a pad missing from the controller database. Empty if none. |
+
+### `inputGetPlayerDevice` (nightly build only)
+
+```lua
+inputGetPlayerDevice(player)
+```
+
+Return the local device for a gameplay/menu player slot.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Zero for remote players or unavailable devices. |
 
 ### `inputGetSetup` (nightly build only)
 
@@ -3565,6 +3640,26 @@ Create a Button Setup and select it for a device. Disk writes use the normal Opt
 | --- | --- | --- |
 | `setupId` | `string` | New setup ID, or an empty string if the name is empty. |
 
+### `inputPlayerDisconnected` (nightly build only)
+
+```lua
+inputPlayerDisconnected(player)
+```
+
+Report whether a player slot's device is assigned but disconnected.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `disconnected` | `boolean` | `true` only when the slot owns devices and none are connected. |
+
 ### `inputRenameDevice` (nightly build only)
 
 ```lua
@@ -3664,6 +3759,27 @@ Select the Button Setup of a device. The choice is remembered per device.
 | Name | Type | Description |
 | --- | --- | --- |
 | `success` | `boolean` | `false` if the device or setup is unknown. |
+
+### `inputSetGlyphPack` (nightly build only)
+
+```lua
+inputSetGlyphPack(deviceId, pack)
+```
+
+Choose the glyph pack of a device. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `pack` | `string` | Glyph pack name, or an empty string to detect it from the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
 
 ### `inputSetMenuFocus` (nightly build only)
 
@@ -5839,6 +5955,21 @@ Set friction applied to a text sprite's velocity each update.
 | 1 | `ts` | `TextSprite` | Text sprite userdata. |
 | 2 | `fx` | `float32` | X friction factor. |
 | 3 | `fy` | `float32` | Y friction factor. |
+
+### `textImgSetGlyphDevice` (nightly build only)
+
+```lua
+textImgSetGlyphDevice(ts, deviceId)
+```
+
+Select the device whose buttons <action:...>, <control:...> and <input:...> show in this text sprite.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `ts` | `TextSprite` | Text sprite userdata. |
+| 2 | `deviceId` | `int` | Runtime device ID; zero follows the last menu input. |
 
 ### `textImgSetLayerno`
 

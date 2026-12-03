@@ -2353,6 +2353,9 @@ func systemScriptInit(l *lua.LState) {
 		if !nilArg(l, 1) {
 			sys.esc = boolArg(l, 1)
 		}
+		if sys.esc && nilArg(l, 1) {
+			sys.noteKeyboardGlyphInput("ESCAPE")
+		}
 		l.Push(lua.LBool(sys.esc))
 		return 1
 	})
@@ -3345,6 +3348,7 @@ func systemScriptInit(l *lua.LState) {
 			s = KeyToString(sys.keyInput)
 		}
 		if nilArg(l, 1) {
+			sys.noteKeyboardGlyphInput(s)
 			l.Push(lua.LString(s))
 			//sys.keyInput = KeyUnknown
 			return 1
@@ -3353,6 +3357,9 @@ func systemScriptInit(l *lua.LState) {
 			l.Push(lua.LBool(false))
 			return 1
 		}
+		if s == strArg(l, 1) {
+			sys.noteKeyboardGlyphInput(s)
+		}
 		l.Push(lua.LBool(s == strArg(l, 1)))
 		return 1
 	})
@@ -3360,6 +3367,7 @@ func systemScriptInit(l *lua.LState) {
 		s := ""
 		if sys.keyInput != KeyUnknown {
 			s = sys.keyString
+			sys.noteKeyboardGlyphInput(KeyToString(sys.keyInput))
 		}
 		l.Push(lua.LString(s))
 		return 1
@@ -3592,6 +3600,10 @@ func systemScriptInit(l *lua.LState) {
 				break
 			}
 		}
+		// The device pressed last shows as active and gets the hints.
+		if pressed {
+			sys.noteGlyphInput(device.ID)
+		}
 		l.Push(lua.LBool(pressed))
 		return 1
 	})
@@ -3652,6 +3664,57 @@ func systemScriptInit(l *lua.LState) {
 				"hasRumble":   device.Joy >= 0 && device.Connected && input.HasRumble(device.Joy),
 				"raw":         device.Raw,
 			}))
+		}
+		l.Push(out)
+		return 1
+	})
+	luaRegister(l, "inputGetGlyphDevice", func(l *lua.LState) int {
+		id, side := 0, TS_None
+		if device := sys.glyphDevice(0); device != nil {
+			id = device.ID
+			if owner := sys.inputs.owner(id); owner >= 0 {
+				side = sys.inputs.Participants[owner].Side
+			}
+		}
+		if nc := sys.inputConnection(); nc != nil {
+			side = TeamSide(nc.locIn%2 + 1)
+		}
+		l.Push(lua.LNumber(id))
+		l.Push(lua.LNumber(side))
+		return 2
+	})
+	luaRegister(l, "inputGetGlyphPack", func(l *lua.LState) int {
+		id := 0
+		if !nilArg(l, 1) {
+			id = int(numArg(l, 1))
+		}
+		device := sys.glyphDevice(id)
+		if device == nil {
+			l.Push(lua.LString(""))
+			return 1
+		}
+		l.Push(lua.LString(input.GlyphPack(device, &sys.motif.ControllerGlyphs)))
+		return 1
+	})
+	luaRegister(l, "inputGetGlyphPacks", func(l *lua.LState) int {
+		out := l.NewTable()
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(out)
+			return 1
+		}
+		chosen := sys.cfg.controllerGlyphs(device)
+		add := func(id, name string, automatic bool) {
+			out.Append(toLValue(l, map[string]interface{}{
+				"id":        id,
+				"name":      name,
+				"selected":  id == chosen,
+				"automatic": automatic,
+			}))
+		}
+		add("", "", true)
+		for _, id := range sys.motif.glyphPacks(glyphDeviceType(device)) {
+			add(id, sys.motif.ControllerGlyphs.Controller[id].Label, false)
 		}
 		l.Push(out)
 		return 1
@@ -3718,6 +3781,10 @@ func systemScriptInit(l *lua.LState) {
 			}
 		}
 		l.Push(lua.LString(""))
+		return 1
+	})
+	luaRegister(l, "inputGetPlayerDevice", func(l *lua.LState) int {
+		l.Push(lua.LNumber(sys.playerGlyphDevice(int(numArg(l, 1)) - 1)))
 		return 1
 	})
 	luaRegister(l, "inputGetSetup", func(l *lua.LState) int {
@@ -3817,6 +3884,10 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LString(id))
 		return 1
 	})
+	luaRegister(l, "inputPlayerDisconnected", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.hintPlayerDisconnected(int(numArg(l, 1)) - 1)))
+		return 1
+	})
 	luaRegister(l, "inputRenameDevice", func(l *lua.LState) int {
 		device := sys.inputs.device(int(numArg(l, 1)))
 		name := strings.TrimSpace(strArg(l, 2))
@@ -3892,6 +3963,19 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "inputSetDeviceSetup", func(l *lua.LState) int {
 		l.Push(lua.LBool(sys.setDeviceSetup(int(numArg(l, 1)), strArg(l, 2))))
+		return 1
+	})
+	luaRegister(l, "inputSetGlyphPack", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		err := sys.cfg.rememberControllerGlyphs(device, strings.ToLower(strArg(l, 2)))
+		if err != nil {
+			LogMessage("Unable to remember controller glyphs: %v", err)
+		}
+		l.Push(lua.LBool(err == nil))
 		return 1
 	})
 	luaRegister(l, "inputSetMenuFocus", func(l *lua.LState) int {
@@ -6252,7 +6336,8 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "textImgNew", func(*lua.LState) int {
-		l.Push(newUserData(l, NewTextSprite()))
+		ts := NewTextSprite()
+		l.Push(newUserData(l, ts))
 		return 1
 	})
 	luaRegister(l, "textImgReset", func(*lua.LState) int {
@@ -6368,6 +6453,14 @@ func systemScriptInit(l *lua.LState) {
 		}
 		ts.friction[0] = float32(numArg(l, 2))
 		ts.friction[1] = float32(numArg(l, 3))
+		return 0
+	})
+	luaRegister(l, "textImgSetGlyphDevice", func(*lua.LState) int {
+		ts, ok := toUserData(l, 1).(*TextSprite)
+		if !ok {
+			userDataError(l, 1, ts)
+		}
+		ts.glyphDevice = int(numArg(l, 2))
 		return 0
 	})
 	luaRegister(l, "textImgSetLayerno", func(*lua.LState) int {
