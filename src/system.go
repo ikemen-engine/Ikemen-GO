@@ -6580,7 +6580,10 @@ func prefetchRoster(selectDef string) {
 				}
 			}
 		case strings.HasSuffix(section, "extrastages"):
-			add(s.stageReads, first, prefetchStage)
+			// A randomselect line is the stage grid's random cell
+			if !strings.EqualFold(first, "randomselect") {
+				add(s.stageReads, first, prefetchStage)
+			}
 		}
 	}
 	// Reads mostly wait for the disk, so more run at once than loadWorkerCount
