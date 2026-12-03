@@ -586,7 +586,10 @@ function menu.f_init(player, id)
 	-- Input rows follow the kind of device the pause owner plays with. Online, only shared
 	-- match actions, session setup edits and the mapping editors are available.
 	local kind = inputGetPlayerKind(menu.player)
-	local hidden = {keyboardmenu = kind ~= 'keyboard', controllermapping = kind ~= 'gamepad'}
+	local hidden = {
+		keyboardmenu = kind ~= 'keyboard', controllermapping = kind ~= 'gamepad',
+		orderselect = not start.f_canSelectOrder(), stageselect = not main.stageMenu,
+	}
 	local allowed = netPlay() and {back = true, commandlist = true, buttonsetup = true, keyboardmenu = true, controllermapping = true,
 		characterchange = true, rematch = true, orderselect = true, stageselect = true, exit = true}
 	local root = menu[menu.currentMenuId]
