@@ -80,6 +80,10 @@ Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), 
 
 The `[Title Info]` and `[Option Info]` `textinput.*` parameters are replaced by the `[Keyboard Info]` section, which draws every text prompt and the on-screen keyboard for controllers. `[Hiscore Info]` `timer.displaytime` is removed.
 
+## <a name="screenpack_movelist">Movelists</a>
+
+The pause menu movelist uses the common menu layout and inherits the `[Pause Menu]` settings unless `movelist.*` parameters override them. Its layout parameters move under `movelist.menu.*`, for example `movelist.pos` becomes `movelist.menu.pos`, `movelist.text.*` becomes `movelist.menu.item.*`, `movelist.arrow.up.*` becomes `movelist.menu.arrow.up.*` and `movelist.window.*` becomes `movelist.menu.window.*`. `movelist.glyphs.*` and `movelist.overlay.*` are removed.
+
 # <a name="select">Select.def Changes</a>
 
 Characters sharing a slot are no longer cycled with the slot's `next` and `previous` parameters. They use the `[Select Info]` `cell.slot.next.action` and `cell.slot.previous.action` actions.
