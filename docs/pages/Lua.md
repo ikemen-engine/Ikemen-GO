@@ -2800,27 +2800,6 @@ Get a joystick's GUID string.
 | --- | --- | --- |
 | `guid` | `string` | GUID string for the joystick, or an empty string if invalid. |
 
-### `getJoystickKey`
-
-```lua
-getJoystickKey(controllerIdx)
-```
-
-Poll joystick input and return the corresponding key string.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `controllerIdx`* | `int` | Optional. Joystick index (0-based). If omitted, listens on any joystick. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `keyName` | `string` | Engine key string for the pressed control (empty string if none). |
-| `joystickIndex` | `int` | 1-based joystick index that generated the input; `-1` if no input. |
-
 ### `getJoystickName`
 
 ```lua
@@ -3196,25 +3175,392 @@ Get the winning team side of the current or last match.
 | --- | --- | --- |
 | `teamSide` | `int32` | Winning team side (`1` or `2`), `0` for draw/undecided, or `-1` when unavailable. |
 
-### `isUIKeyAction`
+### `inputCycleSetup` (nightly build only)
 
 ```lua
-isUIKeyAction(action)
+inputCycleSetup(deviceId, direction)
 ```
 
-Check whether a UI action name is currently active.
+Switch a device to the previous or next Button Setup of its kind (keyboard or controller).
 
 **Parameters**
 
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `action` | `string` | UI action name. |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `direction` | `int` | `-1` for previous, `1` for next. |
 
 **Returns**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `active` | `boolean` | `true` if the action is currently active. |
+| `changed` | `boolean` | `true` if another setup was selected. |
+
+### `inputDeleteSetup` (nightly build only)
+
+```lua
+inputDeleteSetup(setupId)
+```
+
+Delete a Button Setup. Devices using it switch to the first remaining setup of their type. Disk writes use the normal Options save.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` for an unknown setup or the last setup of its type. |
+
+### `inputGetDevices` (nightly build only)
+
+```lua
+inputGetDevices()
+```
+
+List the keyboard controllers, connected gamepads and disconnected gamepads still used by a player.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `devices` | `table` | Array of tables with fields: `id` (only valid while the game runs), `name`, `kind` (`"keyboard"` or `"gamepad"`), `joy`, `keyboard` (keyboard controller ID), `setup`, `setupName`, `connected`, `participant` (1-based, `0` if none), `conflict` (keyboard keys overlap another player's keyboard controller), `rumble` (rumble turned on for the device), `hasRumble` (a connected gamepad that can rumble), `raw` (a gamepad missing from the controller database, read as a raw joystick). |
+
+### `inputGetMapping` (nightly build only)
+
+```lua
+inputGetMapping(deviceId)
+```
+
+Get the Controller Mapping of a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `mapping` | `table\|nil` | Physical input per virtual control (`DP_U`, ..., `RS`), `-` if unbound. |
+
+### `inputGetMappingDefaults` (nightly build only)
+
+```lua
+inputGetMappingDefaults(deviceId)
+```
+
+Get the shipped Controller Mapping of a device. Gamepads map controls to themselves, raw joysticks get a common DirectInput layout.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `mapping` | `table\|nil` | Same layout as `inputGetMapping`. |
+
+### `inputGetMenuDevice` (nightly build only)
+
+```lua
+inputGetMenuDevice()
+```
+
+Get the device that last operated a menu.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Runtime device ID. |
+
+### `inputGetPhysicalHeld` (nightly build only)
+
+```lua
+inputGetPhysicalHeld(deviceId)
+```
+
+Get the first physical control held on a gamepad, before Controller Mapping, for Controller Mapping capture.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `control` | `string` | Control name (`A`, `DP_U`, `LS_X-`...), or a raw joystick input (`BUTTON3`, `HAT0_UP`, `AXIS1-`...) for a pad missing from the controller database. Empty if none. |
+
+### `inputGetSetup` (nightly build only)
+
+```lua
+inputGetSetup(setupId)
+```
+
+Get a Button Setup.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Table with `id`, `name`, `type` (`"keyboard"` or `"controller"`) and one binding per engine button or combination (`up`, `a`, `xa`, ...), `-` if unbound. Controller setups bind virtual controls; keyboard setups bind keys and add the analog emulation keys (`LS_X-`, ..., `RT`). |
+
+### `inputGetSetupDefaults` (nightly build only)
+
+```lua
+inputGetSetupDefaults(setupId)
+```
+
+Get the shipped definition of a Button Setup. Custom setups use the first shipped setup of the same type.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Same layout as `inputGetSetup`, keeping the current name. |
+
+### `inputGetVirtualPressed` (nightly build only)
+
+```lua
+inputGetVirtualPressed(deviceId)
+```
+
+Get the virtual control newly pressed on a device this frame, for Button Setup capture.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` for every device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `control` | `string` | Virtual control name, or an empty string. |
+
+### `inputGetVirtualState` (nightly build only)
+
+```lua
+inputGetVirtualState(deviceId, mapping)
+```
+
+Virtual controller state of a device, for the Controller Mapping input test.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `mapping`* | `table` | Optional. Mapping to test instead of the saved one (an unsaved draft). |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `held` | `table` | `true` for every held virtual control (`DP_U`, ..., `RS`). |
+| `level` | `table` | How far each control is pushed, from 0 to 127. |
+
+### `inputIsSetupButton` (nightly build only)
+
+```lua
+inputIsSetupButton(name)
+```
+
+Check whether a name is an engine button or concatenated button names, such as xa or startmenu.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `name` | `string` | Button name. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `valid` | `boolean` | `true` if the name maps to engine buttons. |
+
+### `inputNewSetup` (nightly build only)
+
+```lua
+inputNewSetup(setup, copyName, deviceId)
+```
+
+Create a Button Setup and select it for a device. Disk writes use the normal Options save.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setup` | `table` | Setup table (`name` and engine button fields). |
+| 2 | `copyName` | `string` | Name used if `name` is already taken; `%s` is replaced by `name`. |
+| 3 | `deviceId`* | `int` | Optional. Device that switches to the new setup. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setupId` | `string` | New setup ID, or an empty string if the name is empty. |
+
+### `inputRenameDevice` (nightly build only)
+
+```lua
+inputRenameDevice(deviceId, name)
+```
+
+Rename a keyboard controller or gamepad. The name is saved with its Controller Mapping.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `name` | `string` | New name. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable or the name is empty. |
+
+### `inputRestoreDefaults` (nightly build only)
+
+```lua
+inputRestoreDefaults()
+```
+
+Restore every input setting to defaultConfig.ini: [Input] values and device choices, keyboard controllers and Button Setups, and drop gamepad mapping overrides. SDL mappings are separate.
+
+### `inputSaveMapping` (nightly build only)
+
+```lua
+inputSaveMapping(deviceId, mapping)
+```
+
+Update the Controller Mapping of a device. Options saving writes it to disk. Explicit defaults are saved too, so they override same-model fallback mappings.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `mapping` | `table` | Physical input per virtual control, as returned by `inputGetMapping`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable. Keys shared with another keyboard controller are allowed; side select keeps those players from joining together. |
+
+### `inputSaveSetup` (nightly build only)
+
+```lua
+inputSaveSetup(setupId, setup)
+```
+
+Update a Button Setup. Options saving writes it to disk.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+| 2 | `setup` | `table` | Setup table (`name` and engine button fields). |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` for an unknown setup or an empty name. |
+
+### `inputSetDeviceSetup` (nightly build only)
+
+```lua
+inputSetDeviceSetup(deviceId, setupId)
+```
+
+Select the Button Setup of a device. The choice is remembered per device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device or setup is unknown. |
+
+### `inputSetRumble` (nightly build only)
+
+```lua
+inputSetRumble(deviceId, enabled)
+```
+
+Turn rumble on or off for a device. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `enabled` | `boolean` | `true` to rumble. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
+
+### `inputSetupEditable` (nightly build only)
+
+```lua
+inputSetupEditable(setupId, deviceId)
+```
+
+Check whether a device may change a Button Setup in place: a custom setup no other device uses. Shipped setups and shared ones are copied before they are edited.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+| 2 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `owned` | `boolean` | `true` if the setup can be edited in place. |
 
 ### `jsonDecode`
 
@@ -4088,7 +4434,7 @@ Remap logical player input to another player slot.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `srcPlayer` | `int32` | Source player number (1-based). |
-| 2 | `dstPlayer` | `int32` | Destination player number (1-based). |
+| 2 | `dstPlayer` | `int32` | Local participant or synchronized input channel (1-based); 0 disables input. |
 
 ### `removeDizzy`
 
@@ -4533,22 +4879,6 @@ Set the number of credits.
 | --- | --- | --- | --- |
 | 1 | `credits` | `int32` | Credit count. |
 
-### `setDefaultConfig`
-
-```lua
-setDefaultConfig(configType, playerNo, enabled)
-```
-
-Apply default key or joystick bindings for a player.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `configType` | `string` | Configuration type: `"Keys"` or `"Joystick"`. |
-| 2 | `playerNo` | `int` | Player number (1-based). |
-| 3 | `enabled`* | `table` | Optional.<br>Optional table limiting which bindings are set. Can be either:<br>- an array-like table of binding names, or<br>- a map-like table `{bindingName = true, ...}`. |
-
 ### `setDizzyPoints`
 
 ```lua
@@ -4678,22 +5008,6 @@ Set which team is the home team.
 | --- | --- | --- | --- |
 | 1 | `teamSide` | `int` | Team side (`1` or `2`). |
 
-### `setKeyConfig`
-
-```lua
-setKeyConfig(playerNo, controllerId, mapping)
-```
-
-Configure keyboard or joystick bindings for a player.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `playerNo` | `int` | Player number (1-based). |
-| 2 | `controllerId` | `int` | Input config target selector: `-1` updates keyboard bindings, any value `>= 0` updates joystick bindings. |
-| 3 | `mapping` | `table` | Table mapping button indices (`1`–`14`) to key/button names (string). |
-
 ### `setLastInputController`
 
 ```lua
@@ -4780,14 +5094,6 @@ Enable/disable major motif elements.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `elements` | `table` | Table of boolean flags (keys are case-insensitive):<br>- `challenger` (boolean) challenger screen<br>- `continuescreen` (boolean) continue screen<br>- `demo` (boolean) demo/attract mode<br>- `dialogue` (boolean) dialogue system<br>- `hiscore` (boolean) hiscore screen<br>- `losescreen` (boolean) lose screen<br>- `vsscreen` (boolean) versus screen<br>- `vsmatchno` (boolean) versus screen match number<br>- `victoryscreen` (boolean) victory screen<br>- `winscreen` (boolean) win screen<br>- `menu` (boolean) main menu |
-
-### `setPlayers`
-
-```lua
-setPlayers()
-```
-
-Resize player input configuration data to match `config.Players`.
 
 ### `setPower`
 

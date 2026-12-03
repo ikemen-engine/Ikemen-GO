@@ -28,15 +28,26 @@ A map that was never set reads as int 0 instead of float 0.
 
 # <a name="screenpack">Screenpack Changes</a>
 
-Screenpacks made for 1.0 can be converted with the [screenpack updater](https://github.com/ikemen-engine/screenpack-updater/releases).
+Screenpacks made for 1.0 can be converted with the [screenpack updater](https://github.com/ikemen-engine/screenpack-updater/releases). For examples of the new parameters, see `data/system.base.def`, which lists every parameter with its default value, and `data/ikemen1/system.def`, the default screenpack.
 
 * `[Select Info]` `p1.swap.snd` and `p2.swap.snd` are renamed to `p1.slot.snd` and `p2.slot.snd`.
 * `[Option Info]` `menu.valuename.yes`, `menu.valuename.no`, `menu.valuename.enabled` and `menu.valuename.disabled` are replaced by `menu.valuename.on` and `menu.valuename.off`.
 * The default values no longer use the Elecbyte fonts. `[Files]` only declares `font0` (Open_Sans.def) and `font1` (default-3x5.def) by default, so a screenpack that used the default `font2` to `font9` has to declare them.
 
+## <a name="screenpack_input">Input menus</a>
+
+Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), Menu Controls (`keyboardmenu`) and Controller Mapping (`controllermapping`). See [Screenpack features](Screenpack-features.md#menus) for the new item names. Removed with them:
+* the `keyboard` and `gamepad` menu items;
+* `[Option Info]` `keymenu.*`, `menu.item.info.*`, `menu.item.value.conflict.*` and `menu.valuename.esc`, `menu.valuename.f` and `menu.valuename.page`;
+* `[Warning Info]` `text.keys`, `text.pad`, `text.reload` and `text.noreload`.
+
 # <a name="select">Select.def Changes</a>
 
 Characters sharing a slot are no longer cycled with the slot's `next` and `previous` parameters. They use the `[Select Info]` `cell.slot.next.key` and `cell.slot.previous.key` buttons.
+
+# <a name="config">Config Changes</a>
+
+`[Keys_P1]` to `[Keys_P4]` and `[Joystick_P1]` to `[Joystick_P4]` are no longer read from `config.ini`. Controls are saved per device in `[ControllerMapping_*]` and `[ButtonSetup_*]` sections. Set them again in Options → Input Settings.
 
 # <a name="lua">Lua Changes</a>
 
@@ -44,3 +55,7 @@ Some `start.lua` functions were renamed to follow the `f_` naming used by the ot
 * `start.loadPalettes` → `start.f_loadPalettes`
 * `start.stageShuffleBag` → `start.f_stageShuffleBag`
 * `start.updateDrawList` → `start.f_updateDrawList`
+
+Removed functions:
+* `getJoystickKey`, `isUIKeyAction`, `setDefaultConfig`, `setKeyConfig`, `setPlayers`: removed with Key Config. Input Settings use the `input*` functions.
+* `options.f_keyCfg`, `options.f_keyCfgInit`, `options.f_keyCfgReset`, `options.f_keyDefault`, `options.f_setKeyConfig`: removed with Key Config.
