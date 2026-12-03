@@ -4909,7 +4909,7 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 						for i := range gi.quotes {
 							if is[fmt.Sprintf("victory%v", i)] != "" {
 								victoryQuotes, _, _ := is.getText(fmt.Sprintf("victory%v", i))
-								gi.quotes[i] = decodeShiftJIS(victoryQuotes)
+								gi.quotes[i] = victoryQuotes
 							}
 						}
 					}

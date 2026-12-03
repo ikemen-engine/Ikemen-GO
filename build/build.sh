@@ -1032,10 +1032,8 @@ ensure_mobile_runtime_assets() {
 	# external/gamecontrollerdb.txt (referenced by the wrapper manifests)
 	local db="$REPO_ROOT/external/gamecontrollerdb.txt"
 	if [[ ! -f "$db" ]]; then
-		echo "==> Downloading SDL GameController DB..."
-		download_file \
-			"https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/refs/heads/master/gamecontrollerdb.txt" \
-			"$db"
+		echo "==> Generating SDL GameController DB..."
+		bash "$REPO_ROOT/build/gamecontrollerdb.sh" "$db"
 	fi
 
 	# data/system.base.def (referenced by the wrapper manifests)

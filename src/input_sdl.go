@@ -47,6 +47,112 @@ var StringToKeyLUT map[string]sdl.Keycode
 
 var input Input
 
+// Controller type used to pick glyph artwork. SDL knows common pads, the motif can match others by GUID or name.
+func (in *Input) GlyphPack(device *InputDevice, glyphs *ControllerGlyphsProperties) string {
+	if device == nil {
+		return "generic"
+	}
+	// A pack chosen for this device wins. An unknown name falls through to
+	// detection, which also covers a pack the current motif does not define.
+	if chosen := sys.cfg.controllerGlyphs(device); chosen != "" {
+		if set := glyphs.Controller[chosen]; set != nil && strings.EqualFold(set.Type, glyphDeviceType(device)) {
+			return chosen
+		}
+	}
+	if device.Joy < 0 {
+		return "keyboard"
+	}
+	if !in.IsJoystickPresent(device.Joy) {
+		return "generic"
+	}
+	if controller := glyphs.GUID[strings.ToLower(device.GUID)]; controller != "" {
+		return strings.ToLower(controller)
+	}
+	// Longest matching name wins, so "switch 2" beats "switch". Map order is
+	// random, so equal-length patterns are decided alphabetically.
+	name := strings.ToLower(in.GetJoystickName(device.Joy))
+	match, controller := "", ""
+	for pattern, candidate := range glyphs.Name {
+		if pattern == "" || !strings.Contains(name, strings.ToLower(pattern)) {
+			continue
+		}
+		if len(pattern) > len(match) || (len(pattern) == len(match) && pattern < match) {
+			match, controller = pattern, candidate
+		}
+	}
+	if controller != "" {
+		return strings.ToLower(controller)
+	}
+	if in.IsRawJoystick(device.Joy) {
+		return "generic"
+	}
+	switch in.controllers[device.Joy].Type() {
+	case sdl.CONTROLLER_TYPE_XBOX360:
+		return "xbox360"
+	case sdl.CONTROLLER_TYPE_XBOXONE:
+		return "xbox"
+	case sdl.CONTROLLER_TYPE_PS3:
+		return "ps3"
+	case sdl.CONTROLLER_TYPE_PS4:
+		return "ps4"
+	case sdl.CONTROLLER_TYPE_PS5:
+		return "ps5"
+	case sdl.CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+		return "switch"
+	}
+	return "generic"
+}
+
+// Face button layout of a pad: abxy, bayx (Nintendo), axby (GameCube) or sony.
+// Follows SDL3's SDL_UpdateGamepadFaceStyle.
+func (in *Input) FaceStyle(joy int) string {
+	if joy < 0 || joy >= len(in.controllers) || in.controllers[joy] == nil {
+		return "abxy"
+	}
+	gc := in.controllers[joy]
+	mapping := gc.Mapping()
+	if i := strings.Index(mapping, "face:"); i >= 0 {
+		style, _, _ := strings.Cut(mapping[i+len("face:"):], ",")
+		switch style {
+		case "abxy", "axby", "bayx", "sony":
+			return style
+		}
+	}
+	id := uint32(gc.Vendor())<<16 | uint32(gc.Product())
+	// Joy-Con values of SDL_GameControllerType, which go-sdl2 has no names for.
+	const joyconLeft, joyconRight, joyconPair = sdl.GameControllerType(11), sdl.GameControllerType(12), sdl.GameControllerType(13)
+	switch {
+	// GameCube adapter, and Switch pads shaped like a GameCube pad (PDP Fight Pad Pro, Core (Plus) Wired)
+	case strings.Contains(mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS"),
+		id == 0x057e0337 || id == 0x0e6f0185 || id == 0x20d6a711:
+		return "axby"
+	case strings.Contains(mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS"),
+		gc.Type() == sdl.CONTROLLER_TYPE_NINTENDO_SWITCH_PRO,
+		gc.Type() == joyconLeft, gc.Type() == joyconRight, gc.Type() == joyconPair:
+		return "bayx"
+	case gc.Type() == sdl.CONTROLLER_TYPE_PS3, gc.Type() == sdl.CONTROLLER_TYPE_PS4,
+		gc.Type() == sdl.CONTROLLER_TYPE_PS5:
+		return "sony"
+	}
+	return "abxy"
+}
+
+// Label printed on a face button. SDL reports them by position (A is the bottom button).
+// Follows SDL3's SDL_GetGamepadButtonLabel, which can replace this after the migration.
+func FaceLabel(style, token string) string {
+	var labels map[string]string
+	switch style {
+	case "axby":
+		labels = map[string]string{"B": "X", "X": "B"}
+	case "bayx":
+		labels = map[string]string{"A": "B", "B": "A", "X": "Y", "Y": "X"}
+	}
+	if label, ok := labels[token]; ok {
+		return label
+	}
+	return token
+}
+
 func initLUTs() {
 	KeyToStringLUT = map[sdl.Keycode]string{
 		sdl.K_RETURN:       "RETURN",
@@ -217,8 +323,20 @@ func (input *Input) UpdateGamepadMappings(path string) {
 		LogMessage("%v", err)
 		return
 	}
-	lines := strings.Split(string(b), "\n")
-	for _, line := range lines {
+	// SDL_GameControllerAddMapping ignores the platform field. Another platform's line
+	// for the same GUID would replace this platform's mapping and its hints.
+	platform := sdl.GetPlatform()
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if i := strings.Index(line, "platform:"); i >= 0 {
+			p, _, _ := strings.Cut(line[i+len("platform:"):], ",")
+			if !strings.EqualFold(p, platform) {
+				continue
+			}
+		}
 		sdl.GameControllerAddMapping(line)
 	}
 }

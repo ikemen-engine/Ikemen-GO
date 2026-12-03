@@ -210,6 +210,7 @@ New game modes can be added via external modules. In [this repository](https://g
 * `keyboardmenu`: Menu Controls (reserved submenu) (nightly build only)
 * `controllermapping`: Controller Mapping (reserved submenu) (nightly build only)
 * `preferredside`: Preferred Side (nightly build only)
+* `glyphs`: Glyphs (reserved submenu; auto-populated with glyph packs) (nightly build only)
 * `vibration`: Vibration (nightly build only)
 * `inputdefault`: Restore Default
 * `players`: Max Players
