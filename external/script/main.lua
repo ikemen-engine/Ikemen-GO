@@ -32,12 +32,14 @@ function main.f_fileWrite(path, str, mode)
 	file:close()
 end
 
--- returns value depending on button pressed (a = 1; a + start = 7 etc.)
+-- Palette of the button pressed this frame: the Nth button of [Select Info]
+-- palette.action picks palette N, plus 6 while palette.shift is held. 0 if none.
 function main.f_btnPalNo(p)
-	local s = 0
-	if commandGetState(p, '/s') then s = 6 end
-	for i, k in ipairs({'a', 'b', 'c', 'x', 'y', 'z'}) do
-		if commandGetState(p, k) then return i + s end
+	local sec = motif.select_info.palette
+	for i, token in ipairs(sec.action) do
+		if getActionTime(p, token) == 1 then
+			return getActionTime(p, sec.shift.action) > 0 and i + 6 or i
+		end
 	end
 	return 0
 end
@@ -1093,7 +1095,7 @@ local function leaveMenu(nextScreen)
 	main.f_screenClose(main.group, nextScreen)
 	while fadeActive() do
 		draw()
-		if esc() or getInput(-1, sec.menu.cancel.key) then
+		if esc() or getAction(-1, sec.menu.cancel.action) then
 			fadeSkip()
 		end
 	end
@@ -1133,7 +1135,7 @@ function main.f_warning(text, sec, background, overlay, titleData, textData, can
 	resetKey()
 	esc(false)
 	local function drawFrame()
-		if esc() or getInput(-1, sec.menu.cancel.key) then
+		if esc() or getAction(-1, sec.menu.cancel.action) then
 			esc(false)
 			sndPlay(motif.Snd, cancel_snd[1], cancel_snd[2])
 			resetKey()
@@ -1143,7 +1145,7 @@ function main.f_warning(text, sec, background, overlay, titleData, textData, can
 		local value = nil
 		if getValue ~= nil then
 			value = getValue()
-		elseif getKey() ~= '' or getInput(-1, {'U', 'D', 'L', 'R', 'a', 'b', 'c', 'x', 'y', 'z', 's', 'd', 'w', 'm'}) then
+		elseif getAction(-1, sec.menu.done.action) then
 			value = true
 		end
 		if value ~= nil then
@@ -1189,18 +1191,18 @@ function main.f_drawInput(textData, text, sec, background, overlay, defaultInput
 	local input = defaultInput or ''
 	resetKey()
 	local function drawFrame()
-		if esc() or getKey(sec.textinput.confirm.keycode) then
+		if esc() or getAction(-1, sec.textinput.confirm.action) then
 			if esc() then
 				input = ''
 			end
 			resetKey()
 			resetTokenGuard()
 			return true, input
-		elseif getKey(sec.textinput.trim.keycode) then
+		elseif getAction(-1, sec.textinput.trim.action) then
 			input = input:sub(2)
-		elseif getKey(sec.textinput.truncate.keycode) then
+		elseif getAction(-1, sec.textinput.truncate.action) then
 			input = input:sub(1, -2)
-		elseif getKey(sec.textinput.paste.keycode) then
+		elseif getAction(-1, sec.textinput.paste.action) then
 			input = input .. getClipboardString()
 		else
 			input = input .. getKeyText()
@@ -1878,9 +1880,6 @@ function main.f_hiscore(mode, place)
 		refresh()
 	end
 end
-
--- Engine button commands for main.f_btnPalNo (palette pick with a or start + a)
-for _, k in ipairs({'a', 'b', 'c', 'x', 'y', 'z', '/s'}) do commandAdd(k, k) end
 
 -- Load additional scripts
 start = require('external.script.start')
@@ -2819,7 +2818,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			end
 			-- While fading, ignore normal menu inputs, but still allow ESC / menu-cancel to skip the fade.
 			if fadeActive() then
-				if esc() or getInput(-1, motif[main.group].menu.cancel.key) then
+				if esc() or getAction(-1, motif[main.group].menu.cancel.action) then
 					fadeSkip()
 				end
 			elseif main.menu.f ~= nil then
@@ -2851,10 +2850,10 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					demoFrameCounter = 0
 					introWaitCycles = 0
 				end
-				local cancelInputTime = getInputTime(-1, motif[main.group].menu.cancel.key)
-				if esc() or cancelInputTime > 0 then
-					-- Only a fresh press (or Esc) backs out or moves to Exit.
-					local fresh = esc() or cancelInputTime == 1
+				-- Only a fresh press (or Esc) backs out or moves to Exit. It also picks the player whose hold is read.
+				local fresh = esc() or getAction(-1, motif[main.group].menu.cancel.action)
+				local cancelInputTime = getActionTime(-1, motif[main.group].menu.cancel.action)
+				if fresh or cancelInputTime > 0 then
 					if fresh then
 						if not bool_main then
 							sndPlay(motif.Snd, motif[main.group].cancel.snd[1], motif[main.group].cancel.snd[2])
@@ -2880,20 +2879,20 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					if fresh and (not bool_main or esc()) then
 						break
 					end
-				elseif not netPlay() and bool_f1 and (getKey(motif.infobox.keycode) or gameOption('Config.FirstRun')) then
+				elseif not netPlay() and bool_f1 and (getAction(-1, motif.infobox.action) or gameOption('Config.FirstRun')) then
 					showInfoBox(motif[main.group], motif[main.background])
-				elseif not netPlay() and motif.attract_mode.enabled and getKey(motif.attract_mode.options.keycode) then
+				elseif not netPlay() and motif.attract_mode.enabled and getAction(-1, motif.attract_mode.options.action) then
 					main.f_default()
 					main.menu.f = main.t_itemname.options()
 					sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 					resetKey()
-				elseif bool_del and getKey(motif[main.group].menu.item.delete.keycode) then
+				elseif bool_del and getAction(-1, motif[main.group].menu.item.delete.action) then
 					tbl.items = main.f_deleteIP(item, t)
-				elseif bool_del and getKey(motif[main.group].menu.item.rename.keycode) then
+				elseif bool_del and getAction(-1, motif[main.group].menu.item.rename.action) then
 					tbl.items = main.f_editIP(item, t)
 				elseif main.f_hiscoreDisplay(t[item].itemname) then
 					demoFrameCounter = 0
-				elseif getInput(-1, motif[main.group].menu.done.key) then
+				elseif getAction(-1, motif[main.group].menu.done.action) then
 					demoFrameCounter = 0
 					local f = t[item].itemname
 					if f == 'back' then
@@ -3209,7 +3208,7 @@ function main.f_replay()
 		main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replaybgdef, false)
 		cursorPosY, moveTxt, item = main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replay_info.cursor)
 		if fadeActive() then
-			if esc() or getInput(-1, motif.replay_info.menu.cancel.key) then
+			if esc() or getAction(-1, motif.replay_info.menu.cancel.action) then
 				fadeSkip()
 			end
 		elseif closing then
@@ -3217,20 +3216,20 @@ function main.f_replay()
 				main.f_returnToMenu()
 			end
 			break
-		elseif esc() or getInput(-1, motif.replay_info.menu.cancel.key) or (t[item].itemname == 'back' and getInput(-1, motif.replay_info.menu.done.key)) then
+		elseif esc() or getAction(-1, motif.replay_info.menu.cancel.action) or (t[item].itemname == 'back' and getAction(-1, motif.replay_info.menu.done.action)) then
 			sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
 			main.f_screenClose('replay_info', returnScreen)
 			closing = true
-		elseif getKey(motif.replay_info.menu.item.delete.keycode) then
+		elseif getAction(-1, motif.replay_info.menu.item.delete.action) then
 			t, item = main.f_deleteReplay(item, t)
 			local visibleItems = motif.replay_info.menu.window.visibleitems
 			if visibleItems == nil or visibleItems <= 0 then
 				visibleItems = #t
 			end
 			cursorPosY = math.max(1, math.min(cursorPosY, item, visibleItems))
-		elseif getKey(motif.replay_info.menu.item.rename.keycode) then
+		elseif getAction(-1, motif.replay_info.menu.item.rename.action) then
 			t, item = main.f_renameReplay(item, t)
-		elseif getInput(-1, motif.replay_info.menu.done.key) then
+		elseif getAction(-1, motif.replay_info.menu.done.action) then
 			sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 			if enterReplay(t[item].itemname) and synchronize() then
 				main.replayActive = true
@@ -3250,7 +3249,7 @@ function main.f_connect(server, str)
 	leaveMenu()
 	enterNetPlay(server)
 	while not connected() do
-		if esc() or getInput(-1, motif.title_info.menu.cancel.key) then
+		if esc() or getAction(-1, motif.title_info.menu.cancel.action) then
 			sndPlay(motif.Snd, motif.title_info.cancel.snd[1], motif.title_info.cancel.snd[2])
 			exitNetPlay()
 			return false
@@ -3379,7 +3378,7 @@ function main.f_hiscoreDisplay(itemname)
 	if not motif.hiscore_info.enabled or stats.modes == nil or stats.modes[mode] == nil or stats.modes[mode].ranking == nil then
 		return false
 	end
-	if not getInput(-1, motif[main.group].menu.hiscore.key) then
+	if not getAction(-1, motif[main.group].menu.hiscore.action) then
 		return false
 	end
 	sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
@@ -3444,15 +3443,15 @@ function main.f_startScreen(nextScreen)
 			-- draw fadein / fadeout
 			local openInfoBox = false
 			if not action and not fadeActive() then
-				local pressed = (not attract or getCredits() ~= 0) and getInput(-1, screen.press.key)
-				if attract and getKey(motif.attract_mode.options.keycode) then
+				local pressed = (not attract or getCredits() ~= 0) and getAction(-1, screen.press.action)
+				if attract and getAction(-1, motif.attract_mode.options.action) then
 					local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
 					sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
 					resetKey()
 					action = 'options'
 					main.f_screenClose('start_screen', 'option_info')
-				elseif not attract and not netPlay() and (gameOption('Config.FirstRun') or getKey(motif.infobox.keycode)
-						or getInputTime(-1, motif.title_info.menu.cancel.key) == 31) then
+				elseif not attract and not netPlay() and (gameOption('Config.FirstRun') or getAction(-1, motif.infobox.action)
+						or getActionTime(-1, motif.title_info.menu.cancel.action) == 31) then
 					openInfoBox = true
 					frame = fadeInTime
 				elseif pressed or (canTimeout and not timerActive and frame >= fadeInTime + screen.time) then
@@ -3624,7 +3623,7 @@ function main.f_demoCancelled()
 	elseif motif.attract_mode.enabled then
 		return getCredits() > 0
 	end
-	return getInput(-1, motif.demo_mode.cancel.key)
+	return getAction(-1, motif.demo_mode.cancel.action)
 end
 
 function main.f_demoStart()
@@ -3801,9 +3800,9 @@ function main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, sec, cursorParams, 
 	local moveDir = 0
 	if forcedDir ~= nil then
 		moveDir = forcedDir
-	elseif getInput(-1, m.next.key) then
+	elseif getAction(-1, m.next.action) then
 		moveDir = 1
-	elseif getInput(-1, m.previous.key) then
+	elseif getAction(-1, m.previous.action) then
 		moveDir = -1
 	end
 	if moveDir == 1 then

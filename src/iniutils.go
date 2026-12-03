@@ -693,11 +693,6 @@ func setFieldValue(fieldVal reflect.Value, value interface{}, defTag string, key
 	}
 	trimmedValue := strings.TrimSpace(strVal)
 
-	// Normalize legacy key syntax: replace & separator with commas
-	if strings.HasSuffix(strings.ToLower(keyPath), ".key") {
-		trimmedValue = strings.ReplaceAll(trimmedValue, "&", ",")
-	}
-
 	// Unwrap pointer
 	if fieldVal.Kind() == reflect.Ptr {
 		if fieldVal.IsNil() {
