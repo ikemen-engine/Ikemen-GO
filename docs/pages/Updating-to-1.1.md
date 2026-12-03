@@ -60,7 +60,7 @@ These actions also change their name:
 | `[Dialogue Info]` `skip.key` | `done.action` |
 | `[Victory Screen]` `skip.key` | `done.action` |
 | `[Win Screen]`, `[Survival Results Screen]` and `[Time Attack Results Screen]` `cancel.key` | `done.action` |
-| `[VS Screen]` `skip.key` | `skip.action` |
+| `[VS Screen]` `skip.key` | `order.done.action` |
 | `[Hiscore Info]` `cancel.key` | removed, its buttons are in `done.action` |
 
 `[Select Info]` `paletteselect` is renamed to `palette.select`. In its button modes, the Nth button listed in `palette.action` picks palette N, and holding `palette.shift.action` adds 6.
@@ -71,6 +71,10 @@ Key Config and Joystick Config are replaced by Battle Controls (`buttonsetup`), 
 * the `keyboard` and `gamepad` menu items;
 * `[Option Info]` `keymenu.*`, `menu.item.info.*`, `menu.item.value.conflict.*` and `menu.valuename.esc`, `menu.valuename.f` and `menu.valuename.page`;
 * `[Warning Info]` `text.keys`, `text.pad`, `text.reload` and `text.noreload`.
+
+## <a name="screenpack_order">Order Select</a>
+
+`[VS Screen]` order select parameters use the `order.` prefix: `orderselect.enabled` becomes `order.enabled`, `done.time` becomes `order.done.time` and `timer.*` becomes `order.timer.*`.
 
 # <a name="select">Select.def Changes</a>
 
