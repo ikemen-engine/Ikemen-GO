@@ -453,6 +453,16 @@ func (c *Config) initStruct() {
 	//applyDefaultsToValue(reflect.ValueOf(c).Elem())
 }
 
+// The renderer this platform uses for a RenderMode value. Platforms without it fall back to their own.
+func supportedRenderMode(mode string) string {
+	renderer, _ := selectRenderer(mode)
+	name := renderer.GetName()
+	if strings.HasPrefix(name, "Vulkan 1.3") {
+		name = "Vulkan 1.3"
+	}
+	return name
+}
+
 // Normalize values
 func (c *Config) normalize() {
 	c.SetValueUpdate("Config.Players", int(Clamp(int32(c.Config.Players), 1, int32(MaxSimul)*2)))
@@ -499,11 +509,7 @@ func (c *Config) normalize() {
 	c.SetValueUpdate("Sound.FocusLossVolume", int(Clamp(int32(c.Sound.FocusLossVolume), 0, 100)))
 	c.SetValueUpdate("Sound.WavChannels", Clamp(c.Sound.WavChannels, 1, 256))
 
-	renderer, _ := selectRenderer(c.Video.RenderMode)
-	renderMode := renderer.GetName()
-	if strings.HasPrefix(renderMode, "Vulkan 1.3") {
-		renderMode = "Vulkan 1.3"
-	}
+	renderMode := supportedRenderMode(c.Video.RenderMode)
 	if c.Video.RenderMode != renderMode {
 		c.SetValueUpdate("Video.RenderMode", renderMode)
 	}

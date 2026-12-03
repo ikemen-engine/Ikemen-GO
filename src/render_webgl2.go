@@ -634,8 +634,10 @@ func (r *Renderer_WebGL2) Init() {
 
 	glDebug = sys.cfg.Video.RendererDebugMode
 
-	// Cap the configured MSAA sample count to the hardware limit.
 	maxModelTextureDim = int32(glGetParameterInt(gl_MAX_TEXTURE_SIZE))
+	glMaxTargetSize = min(maxModelTextureDim, int32(glGetParameterInt(gl_MAX_RENDERBUFFER_SIZE)))
+
+	// Cap the configured MSAA sample count to the hardware limit.
 	maxSamples := int32(glGetParameterInt(gl_MAX_SAMPLES))
 	if sys.msaa > maxSamples {
 		sys.cfg.SetValueUpdate("Video.MSAA", maxSamples)
@@ -708,114 +710,26 @@ func (r *Renderer_WebGL2) Init() {
 	}
 
 	// The last pass always scales the result to the canvas.
-	r.postShaderSelect = make([]*ShaderProgram_WebGL2, 0, len(sys.cfg.Video.ExternalShaders)+1)
-	for i, name := range sys.cfg.Video.ExternalShaders {
-		if sys.externalShaders[1][i] == nil {
-			continue
-		}
-		shader, err := r.newShaderProgram(string(sys.externalShaders[0][i]), string(sys.externalShaders[1][i]), name)
-		if err != nil {
-			LogMessage("Skipping WebGL2 shader %v", err)
-			continue
-		}
-		r.postShaderSelect = append(r.postShaderSelect, shader)
-	}
 	identShader, err := r.newShaderProgram(identVertShader, identFragShader, "Identity Postprocess")
 	chk(err)
-	r.postShaderSelect = append(r.postShaderSelect, identShader)
-
-	glBindVertexArray(r.postVAO)
-	glBindBuffer(gl_ARRAY_BUFFER, r.postVertBuffer)
-	for _, shader := range r.postShaderSelect {
-		shader.RegisterAttributes("VertCoord")
-		shader.RegisterUniforms("Texture", "TextureSize", "CurrentTime")
-		if loc := shader.attributes["VertCoord"]; loc >= 0 {
-			glEnableVertexAttribArray(uint32(loc))
-			glVertexAttribPointer(uint32(loc), 2, gl_FLOAT, false, 0, 0)
-		}
-	}
-	glBindVertexArray(0)
-	glBindBuffer(gl_ARRAY_BUFFER, 0)
+	r.registerPostShader(identShader)
+	r.postShaderSelect = []*ShaderProgram_WebGL2{identShader}
+	sys.checkStartupShaders(r.ReloadPostShaders(sys.externalShaders))
 
 	r.SetActiveTexture0()
 
-	if sys.msaa == 0 {
-		// create a texture for r.fbo
-		r.fbo_texture = glGenTexture()
-
-		glBindTexture(gl_TEXTURE_2D, r.fbo_texture)
-
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MAG_FILTER, gl_NEAREST)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MIN_FILTER, gl_NEAREST)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_S, gl_CLAMP_TO_EDGE)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_T, gl_CLAMP_TO_EDGE)
-
-		// Don't change this from gl.RGBA.
-		// It breaks mixing between subtractive and additive.
-		glTexImage2D(
-			gl_TEXTURE_2D,
-			0,
-			gl_RGBA,
-			sys.scrrect[2],
-			sys.scrrect[3],
-			gl_RGBA,
-			gl_UNSIGNED_BYTE,
-			nil,
-		)
-	}
-
-	// The final pass draws to the canvas. Earlier passes alternate between at most two targets.
-	targets := min(2, len(r.postShaderSelect)-1)
-	r.fbo_pp = make([]uint32, targets)
-	r.fbo_pp_texture = make([]*Texture_WebGL2, targets)
-	for i := range r.fbo_pp {
-		tex := r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, false)
-		tex.SetData(nil)
-		r.fbo_pp_texture[i] = tex
-		r.fbo_pp[i] = glGenFramebuffer()
-		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[i])
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, tex.handle, 0)
-	}
-
-	// done with the FBO textures, unbind
-	glBindTexture(gl_TEXTURE_2D, 0)
-
-	r.rbo_depth = glGenRenderbuffer()
-	glBindRenderbuffer(gl_RENDERBUFFER, r.rbo_depth)
-	if sys.msaa > 0 {
-		glRenderbufferStorageMultisample(gl_RENDERBUFFER, sys.msaa, gl_DEPTH_COMPONENT24, sys.scrrect[2], sys.scrrect[3])
-	} else {
-		glRenderbufferStorage(gl_RENDERBUFFER, gl_DEPTH_COMPONENT24, sys.scrrect[2], sys.scrrect[3])
-	}
-
-	if sys.msaa > 0 {
-		// WebGL2 has no multisampled textures; the MSAA color target is a
-		// renderbuffer, resolved to fbo_f_texture with BlitFramebuffer.
-		r.rbo_color = glGenRenderbuffer()
-		glBindRenderbuffer(gl_RENDERBUFFER, r.rbo_color)
-		glRenderbufferStorageMultisample(gl_RENDERBUFFER, sys.msaa, gl_RGBA8, sys.scrrect[2], sys.scrrect[3])
-
-		r.fbo_f_texture = r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, false)
-		r.fbo_f_texture.SetData(nil)
-	}
-	glBindRenderbuffer(gl_RENDERBUFFER, 0)
-
-	// create an FBO for our r.fbo
 	r.fbo = glGenFramebuffer()
-	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
-
-	if sys.msaa > 0 {
-		glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_RENDERBUFFER, r.rbo_color)
-		glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_DEPTH_ATTACHMENT, gl_RENDERBUFFER, r.rbo_depth)
-		if status := glCheckFramebufferStatus(gl_FRAMEBUFFER); status != gl_FRAMEBUFFER_COMPLETE {
-			LogMessage("Framebuffer creation failed: 0x%x", status)
+	r.fbo_texture = glGenTexture()
+	r.rbo_depth = glGenRenderbuffer()
+	width, height := sys.scrrect[2], sys.scrrect[3]
+	if err := r.ResizeRenderTargets(width, height, sys.msaa); err != nil {
+		if sys.msaa == 0 {
+			chk(err)
 		}
-		r.fbo_f = glGenFramebuffer()
-		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_f)
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_f_texture.handle, 0)
-	} else {
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_texture, 0)
-		glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_DEPTH_ATTACHMENT, gl_RENDERBUFFER, r.rbo_depth)
+		LogMessage("WebGL2 could not start with %dx MSAA: %v", sys.msaa, err)
+		sys.msaa = 0
+		chk(r.ResizeRenderTargets(width, height, 0))
+		sys.cfg.SetValueUpdate("Video.MSAA", int32(0))
 	}
 
 	// create an FBO for our model stuff (no shadow FBO on WebGL2)
@@ -826,6 +740,172 @@ func (r *Renderer_WebGL2) Init() {
 	glBindFramebuffer(gl_FRAMEBUFFER, 0)
 
 	r.InitStateCache()
+}
+
+func (r *Renderer_WebGL2) registerPostShader(shader *ShaderProgram_WebGL2) {
+	shader.RegisterAttributes("VertCoord")
+	shader.RegisterUniforms("Texture", "TextureSize", "CurrentTime")
+	glBindVertexArray(r.postVAO)
+	glBindBuffer(gl_ARRAY_BUFFER, r.postVertBuffer)
+	if loc := shader.attributes["VertCoord"]; loc >= 0 {
+		glEnableVertexAttribArray(uint32(loc))
+		glVertexAttribPointer(uint32(loc), 2, gl_FLOAT, false, 0, 0)
+	}
+	glBindVertexArray(0)
+	glBindBuffer(gl_ARRAY_BUFFER, 0)
+}
+
+// Creates the post-processing targets the shader chain needs. The final pass draws to
+// the canvas, and earlier passes alternate between at most two targets.
+func (r *Renderer_WebGL2) ensurePostTargets(width, height int32) {
+	for len(r.fbo_pp) < min(2, len(r.postShaderSelect)-1) {
+		tex := r.generateTexture(width, height, 32, false)
+		tex.SetData(nil)
+		fbo := glGenFramebuffer()
+		glBindFramebuffer(gl_FRAMEBUFFER, fbo)
+		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, tex.handle, 0)
+		r.fbo_pp = append(r.fbo_pp, fbo)
+		r.fbo_pp_texture = append(r.fbo_pp_texture, tex)
+	}
+	glBindFramebuffer(gl_FRAMEBUFFER, 0)
+	glBindTexture(gl_TEXTURE_2D, 0)
+}
+
+// Reallocates the screen-sized render targets. Game textures, shaders and the context are kept.
+func (r *Renderer_WebGL2) ResizeRenderTargets(width, height, samples int32) error {
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("invalid rendering resolution %dx%d", width, height)
+	}
+	// WebGL can leave the old framebuffer complete after rejecting an oversized texture.
+	if width > glMaxTargetSize || height > glMaxTargetSize {
+		return fmt.Errorf("rendering resolution %dx%d exceeds the WebGL limit of %d per side", width, height, glMaxTargetSize)
+	}
+	if maxSamples := int32(glGetParameterInt(gl_MAX_SAMPLES)); samples > maxSamples {
+		return fmt.Errorf("MSAA %d exceeds the device limit of %d", samples, maxSamples)
+	}
+	if samples < 0 || samples&(samples-1) != 0 || samples == 1 || samples > 32 {
+		return fmt.Errorf("unsupported MSAA sample count %d", samples)
+	}
+	r.Await()
+	glBindFramebuffer(gl_FRAMEBUFFER, 0)
+	r.SetActiveTexture0()
+
+	glBindRenderbuffer(gl_RENDERBUFFER, r.rbo_depth)
+	if samples > 0 {
+		glRenderbufferStorageMultisample(gl_RENDERBUFFER, samples, gl_DEPTH_COMPONENT24, width, height)
+	} else {
+		glRenderbufferStorage(gl_RENDERBUFFER, gl_DEPTH_COMPONENT24, width, height)
+	}
+	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
+	if samples > 0 {
+		// WebGL2 has no multisampled textures; the MSAA color target is a
+		// renderbuffer, resolved to fbo_f_texture with BlitFramebuffer.
+		if r.rbo_color == 0 {
+			r.rbo_color = glGenRenderbuffer()
+		}
+		glBindRenderbuffer(gl_RENDERBUFFER, r.rbo_color)
+		glRenderbufferStorageMultisample(gl_RENDERBUFFER, samples, gl_RGBA8, width, height)
+		glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_RENDERBUFFER, r.rbo_color)
+	} else {
+		glBindTexture(gl_TEXTURE_2D, r.fbo_texture)
+		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MAG_FILTER, gl_NEAREST)
+		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MIN_FILTER, gl_NEAREST)
+		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_S, gl_CLAMP_TO_EDGE)
+		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_T, gl_CLAMP_TO_EDGE)
+		// Don't change this from gl.RGBA.
+		// It breaks mixing between subtractive and additive.
+		glTexImage2D(gl_TEXTURE_2D, 0, gl_RGBA, width, height, gl_RGBA, gl_UNSIGNED_BYTE, nil)
+		glBindTexture(gl_TEXTURE_2D, 0)
+		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_texture, 0)
+	}
+	glBindRenderbuffer(gl_RENDERBUFFER, 0)
+	glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_DEPTH_ATTACHMENT, gl_RENDERBUFFER, r.rbo_depth)
+	if status := glCheckFramebufferStatus(gl_FRAMEBUFFER); status != gl_FRAMEBUFFER_COMPLETE {
+		glBindFramebuffer(gl_FRAMEBUFFER, 0)
+		return fmt.Errorf("framebuffer incomplete: 0x%x", status)
+	}
+
+	if samples > 0 {
+		if r.fbo_f_texture == nil {
+			r.fbo_f_texture = r.generateTexture(width, height, 32, false)
+			r.fbo_f = glGenFramebuffer()
+		}
+		r.fbo_f_texture.width, r.fbo_f_texture.height = width, height
+		r.fbo_f_texture.SetData(nil)
+		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_f)
+		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_f_texture.handle, 0)
+	}
+	for _, tex := range r.fbo_pp_texture {
+		tex.width, tex.height = width, height
+		tex.SetData(nil)
+	}
+	r.ensurePostTargets(width, height)
+	// Resize the grab texture in place; other code keeps a pointer to it.
+	if r.grabTexture != nil {
+		r.grabTexture.width, r.grabTexture.height = width, height
+		r.grabTexture.SetData(nil)
+		if samples > 0 && r.grabFbo == 0 {
+			r.grabFbo = glGenFramebuffer()
+			glBindFramebuffer(gl_FRAMEBUFFER, r.grabFbo)
+			glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.grabTexture.handle, 0)
+		}
+	}
+	glBindTexture(gl_TEXTURE_2D, 0)
+	glBindFramebuffer(gl_FRAMEBUFFER, 0)
+	return nil
+}
+
+// Replaces the post-processing shaders. Nothing changes if one fails to compile.
+func (r *Renderer_WebGL2) ReloadPostShaders(src [][][]byte) error {
+	if len(src) == 0 {
+		src = [][][]byte{nil, nil}
+	}
+	if len(src) != 2 || len(src[0]) != len(src[1]) {
+		return fmt.Errorf("invalid post shader chain")
+	}
+	fresh := make([]*ShaderProgram_WebGL2, 0, len(src[0])+1)
+	for i := range src[0] {
+		p, err := r.newShaderProgram(string(src[0][i]), string(src[1][i]), fmt.Sprintf("Postprocess Shader #%d", i))
+		if err != nil {
+			for _, p := range fresh {
+				glDeleteProgram(p.program)
+			}
+			return fmt.Errorf("post shader %d: %w", i+1, err)
+		}
+		r.registerPostShader(p)
+		fresh = append(fresh, p)
+	}
+	// The identity shader stays as the last pass.
+	identity := r.postShaderSelect[len(r.postShaderSelect)-1]
+	for _, p := range r.postShaderSelect[:len(r.postShaderSelect)-1] {
+		glDeleteProgram(p.program)
+	}
+	r.postShaderSelect = append(fresh, identity)
+	if r.fbo != 0 {
+		r.ensurePostTargets(sys.scrrect[2], sys.scrrect[3])
+	}
+	// The cached program may have been deleted.
+	r.currentProgram = nil
+	r.ChangeProgram(0)
+	return nil
+}
+
+// Turns 3D model rendering on or off. Loaded models are kept. WebGL2 has no model shadows.
+func (r *Renderer_WebGL2) SetModelOptions(model, shadow bool) error {
+	if !model || r.modelShader != nil {
+		r.enableModel = model
+		return nil
+	}
+	if err := r.InitModelShader(); err != nil {
+		r.modelShader, r.panoramaToCubeMapShader, r.cubemapFilteringShader = nil, nil, nil
+		return err
+	}
+	if r.fbo_env == 0 {
+		r.fbo_env = glGenFramebuffer()
+	}
+	r.enableModel = true
+	r.ChangeProgram(0)
+	return nil
 }
 
 func (r *Renderer_WebGL2) Close() {

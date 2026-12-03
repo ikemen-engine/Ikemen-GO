@@ -70,6 +70,7 @@ const (
 	gl_RGBA32F                     = 0x8814
 	gl_DEPTH_COMPONENT24           = 0x81A6
 	gl_MAX_TEXTURE_SIZE            = 0x0D33
+	gl_MAX_RENDERBUFFER_SIZE       = 0x84E8
 	gl_VIEWPORT                    = 0x0BA2
 	gl_VERTEX_SHADER               = 0x8B31
 	gl_FRAGMENT_SHADER             = 0x8B30
@@ -108,6 +109,7 @@ var (
 	glF32        js.Value
 	glScratchCap int
 
+	glMaxTargetSize       int32
 	glHasColorBufferFloat bool
 	glDebug               bool
 )

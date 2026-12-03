@@ -207,6 +207,11 @@ func (w *Window) GetClipboardString() string {
 	return ""
 }
 
+// The page sizes the canvas, so there is no window to resize or frame.
+func (w *Window) ResizeWindowed(width, height int) {}
+
+func (w *Window) SetBordered(bordered bool) {}
+
 // The engine draws its own keyboard, and browsers place no IME window for a canvas.
 func (w *Window) SetTextInputRect(bounds [4]int32) {}
 
