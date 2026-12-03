@@ -2929,20 +2929,41 @@ Get the accumulated match time from completed rounds.
 | --- | --- | --- |
 | `time` | `int32` | Total round time accumulated in ticks. |
 
-### `getMovelist`
+### `getMenuPlayer` (nightly build only)
 
 ```lua
-getMovelist()
+getMenuPlayer()
 ```
 
-*[Redirectable](#functions_redirection)*
-Get the character's movelist text.
+Get the player who opened the pause or rematch menu.
 
 **Returns**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `movelist` | `string` | Movelist text. |
+| `playerNo` | `int` | 1-based player number, or 0 when no player owns the menu. |
+
+### `getMovelist`
+
+```lua
+getMovelist(page)
+```
+
+*[Redirectable](#functions_redirection)*
+Get a page of the character's current movelist.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `page`* | `int` | Optional. Default: `1`. Page number. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `movelist` | `string` | Movelist text, or an empty string if the page doesn't exist. |
+| `pages` | `int` | Number of pages in the current movelist. |
 
 ### `getRandom`
 

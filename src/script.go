@@ -3408,21 +3408,30 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LNumber(ti))
 		return 1
 	})
+	luaRegister(l, "getMenuPlayer", func(l *lua.LState) int {
+		l.Push(lua.LNumber(sys.menuPlayer))
+		return 1
+	})
 	luaRegister(l, "getMovelist", func(*lua.LState) int {
 		idx := int(sys.debugWC.movelist)
 		if idx < 0 {
 			idx = 0
 		}
-		if ml, ok := sys.debugWC.gi().movelists[idx]; ok {
-			l.Push(lua.LString(ml))
-			return 1
+		pages, ok := sys.debugWC.gi().movelists[idx]
+		if !ok {
+			pages = sys.debugWC.gi().movelists[0]
 		}
-		if ml, ok := sys.debugWC.gi().movelists[0]; ok {
-			l.Push(lua.LString(ml))
-			return 1
+		page := 1
+		if !nilArg(l, 1) {
+			page = int(numArg(l, 1))
 		}
-		l.Push(lua.LString(""))
-		return 1
+		text := ""
+		if page >= 1 && page <= len(pages) {
+			text = pages[page-1]
+		}
+		l.Push(lua.LString(text))
+		l.Push(lua.LNumber(len(pages)))
+		return 2
 	})
 	luaRegister(l, "getRandom", func(l *lua.LState) int {
 		l.Push(lua.LNumber(Random()))
