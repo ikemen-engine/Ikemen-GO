@@ -47,6 +47,61 @@ const (
 // SDL reads these when it opens the joystick subsystem.
 func initInputHints() {
 	sdl.SetHint(sdl.HINT_ACCELEROMETER_AS_JOYSTICK, "0")
+	// Face buttons by position on every pad, as in SDL3. Nintendo pads would otherwise swap A/B and X/Y.
+	sdl.SetHint(sdl.HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0")
+}
+
+// Glyph pack detected for a pad SDL recognizes, or generic.
+func (in *Input) controllerType(joy int) string {
+	switch in.controllers[joy].Type() {
+	case sdl.CONTROLLER_TYPE_XBOX360:
+		return "xbox360"
+	case sdl.CONTROLLER_TYPE_XBOXONE:
+		return "xbox"
+	case sdl.CONTROLLER_TYPE_PS3:
+		return "ps3"
+	case sdl.CONTROLLER_TYPE_PS4:
+		return "ps4"
+	case sdl.CONTROLLER_TYPE_PS5:
+		return "ps5"
+	case sdl.CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+		return "switch"
+	}
+	return "generic"
+}
+
+// Face button layout of a pad: abxy, bayx (Nintendo), axby (GameCube) or sony.
+// Follows SDL3's SDL_UpdateGamepadFaceStyle.
+func (in *Input) FaceStyle(joy int) string {
+	if joy < 0 || joy >= len(in.controllers) || in.controllers[joy] == nil {
+		return "abxy"
+	}
+	gc := in.controllers[joy]
+	mapping := gc.Mapping()
+	if i := strings.Index(mapping, "face:"); i >= 0 {
+		style, _, _ := strings.Cut(mapping[i+len("face:"):], ",")
+		switch style {
+		case "abxy", "axby", "bayx", "sony":
+			return style
+		}
+	}
+	id := uint32(gc.Vendor())<<16 | uint32(gc.Product())
+	// Joy-Con values of SDL_GameControllerType, which go-sdl2 has no names for.
+	const joyconLeft, joyconRight, joyconPair = sdl.GameControllerType(11), sdl.GameControllerType(12), sdl.GameControllerType(13)
+	switch {
+	// GameCube adapter, and Switch pads shaped like a GameCube pad (PDP Fight Pad Pro, Core (Plus) Wired)
+	case strings.Contains(mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS"),
+		id == 0x057e0337 || id == 0x0e6f0185 || id == 0x20d6a711:
+		return "axby"
+	case strings.Contains(mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS"),
+		gc.Type() == sdl.CONTROLLER_TYPE_NINTENDO_SWITCH_PRO,
+		gc.Type() == joyconLeft, gc.Type() == joyconRight, gc.Type() == joyconPair:
+		return "bayx"
+	case gc.Type() == sdl.CONTROLLER_TYPE_PS3, gc.Type() == sdl.CONTROLLER_TYPE_PS4,
+		gc.Type() == sdl.CONTROLLER_TYPE_PS5:
+		return "sony"
+	}
+	return "abxy"
 }
 
 func initPlatformInput() {
@@ -177,8 +232,20 @@ func (input *Input) UpdateGamepadMappings(path string) {
 		LogMessage("%v", err)
 		return
 	}
-	lines := strings.Split(string(b), "\n")
-	for _, line := range lines {
+	// SDL_GameControllerAddMapping ignores the platform field. Another platform's line
+	// for the same GUID would replace this platform's mapping and its hints.
+	platform := sdl.GetPlatform()
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if i := strings.Index(line, "platform:"); i >= 0 {
+			p, _, _ := strings.Cut(line[i+len("platform:"):], ",")
+			if !strings.EqualFold(p, platform) {
+				continue
+			}
+		}
 		sdl.GameControllerAddMapping(line)
 	}
 }

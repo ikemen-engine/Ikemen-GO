@@ -505,6 +505,75 @@ func (input *Input) GetJoystickGUID(joy int) string {
 	return joystickGUID(vendor, product, 0)
 }
 
+// USB IDs for glyph detection. Safari names most pads without IDs, so common ones are
+// recognized by the names Apple's GameController framework gives them.
+func (input *Input) glyphIDs(joy int) (vendor, product uint16) {
+	if vendor, product = input.vendorProduct(joy); vendor != 0 {
+		return
+	}
+	name := strings.ToLower(input.GetJoystickName(joy))
+	for _, known := range []struct {
+		name            string
+		vendor, product uint16
+	}{
+		{"dualsense", 0x054c, 0x0ce6},
+		{"dualshock 4", 0x054c, 0x09cc},
+		{"xbox", 0x045e, 0},
+		{"pro controller", 0x057e, 0x2009},
+		{"joy-con", 0x057e, 0},
+	} {
+		if strings.Contains(name, known.name) {
+			return known.vendor, known.product
+		}
+	}
+	return 0, 0
+}
+
+// Glyph pack for a pad the browser recognizes, or generic.
+func (input *Input) controllerType(joy int) string {
+	vendor, product := input.glyphIDs(joy)
+	switch vendor {
+	case 0x045e: // Microsoft
+		if product == 0x028e {
+			return "xbox360"
+		}
+		return "xbox"
+	case 0x054c: // Sony
+		switch product {
+		case 0x0268:
+			return "ps3"
+		case 0x05c4, 0x09cc:
+			return "ps4"
+		case 0x0ce6, 0x0df2:
+			return "ps5"
+		}
+	case 0x057e: // Nintendo
+		if product == 0x2009 {
+			return "switch"
+		}
+	}
+	return "generic"
+}
+
+// Face button layout of a pad: abxy, bayx (Nintendo), axby (GameCube) or sony.
+// The browser's standard mapping is positional, like SDL's, so this follows FaceStyle in input_sdl.go.
+func (input *Input) FaceStyle(joy int) string {
+	if !input.IsJoystickPresent(joy) || input.IsRawJoystick(joy) {
+		return "abxy"
+	}
+	vendor, product := input.glyphIDs(joy)
+	switch id := uint32(vendor)<<16 | uint32(product); {
+	// GameCube adapter, and Switch pads shaped like a GameCube pad (PDP Fight Pad Pro, Core (Plus) Wired)
+	case id == 0x057e0337 || id == 0x0e6f0185 || id == 0x20d6a711:
+		return "axby"
+	case vendor == 0x057e:
+		return "bayx"
+	case vendor == 0x054c:
+		return "sony"
+	}
+	return "abxy"
+}
+
 // SDL's GUID layout for a USB device: bus type, vendor, product and version.
 func joystickGUID(vendor, product, version uint16) string {
 	var guid [16]byte

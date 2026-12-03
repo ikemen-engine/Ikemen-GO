@@ -312,7 +312,7 @@ Because of this change and to maintain backward compatibility, Mugen characters 
 
 # <a name="gamepads">Gamepads</a>
 
-IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/gamecontrollerdb.txt`, updated with every build) get the standard layout (A/B/X/Y, Back/Start, LB/RB, sticks and triggers) automatically. Any other controller is read as a raw joystick and can be set up in game, without external tools.
+IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/gamecontrollerdb.txt`, rebuilt with every build from SDL3's built-in mappings plus the community SDL_GameControllerDB) get the standard layout (A/B/X/Y, Back/Start, LB/RB, sticks and triggers) automatically. Any other controller is read as a raw joystick and can be set up in game, without external tools.
 
 Controls are set in **Options → Input Settings**:
 
@@ -410,7 +410,7 @@ Which, with default screenpack and art resources distributed with the engine, is
 
 ![movelist](https://user-images.githubusercontent.com/8928195/97225259-b8724680-17d2-11eb-833d-0111c3bdce42.png)
 
-A `movelist.dat` file is a normal text file in which text can be mixed with image references (known as *glyphs*). Declared glyphs (by default prefixed with `_` and `^`, followed by uppercase letters or symbols) are swapped with appropriate images scaled to match the font height. Enclosing a portion of text between `<#hex_rgba></>` (where `hex_rgba` is an HTML-style RGBA hex color, such as `#ffffffff`) changes text color. Text alignment can be adjusted in each line via TAB key (none = left align, 1 TAB = text centered, 2 or more = right align). Other than that, the file's text is rendered exactly as-is.
+A `movelist.dat` file is a normal text file in which text can be mixed with image references (known as *glyphs*). Declared glyphs (by default prefixed with `_` and `^`, followed by uppercase letters or symbols) are swapped with appropriate images scaled to match the font height. Use `<color:RRGGBB>text</>` to change the text color, or `<color:RRGGBBAA>text</>` to also set its alpha. Text alignment can be adjusted in each line via TAB key (none = left align, 1 TAB = text centered, 2 or more = right align). Other than that, the file's text is rendered exactly as-is.
 
 Refer to *chars/kfm_zss/movelist.dat* for another example of movelist declaration.
 

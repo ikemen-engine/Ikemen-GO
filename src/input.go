@@ -243,6 +243,64 @@ func OnTextEntered(s string) {
 	sys.keyString = s
 }
 
+// Controller type used to pick glyph artwork. The backend knows common pads, the motif can match others by GUID or name.
+func (in *Input) GlyphPack(device *InputDevice, glyphs *ControllerGlyphsProperties) string {
+	if device == nil {
+		return "generic"
+	}
+	// A pack chosen for this device wins. An unknown name falls through to
+	// detection, which also covers a pack the current motif does not define.
+	if chosen := sys.cfg.controllerGlyphs(device); chosen != "" {
+		if set := glyphs.Controller[chosen]; set != nil && strings.EqualFold(set.Type, glyphDeviceType(device)) {
+			return chosen
+		}
+	}
+	if device.Joy < 0 {
+		return "keyboard"
+	}
+	if !in.IsJoystickPresent(device.Joy) {
+		return "generic"
+	}
+	if controller := glyphs.GUID[strings.ToLower(device.GUID)]; controller != "" {
+		return strings.ToLower(controller)
+	}
+	// Longest matching name wins, so "switch 2" beats "switch". Map order is
+	// random, so equal-length patterns are decided alphabetically.
+	name := strings.ToLower(in.GetJoystickName(device.Joy))
+	match, controller := "", ""
+	for pattern, candidate := range glyphs.Name {
+		if pattern == "" || !strings.Contains(name, strings.ToLower(pattern)) {
+			continue
+		}
+		if len(pattern) > len(match) || (len(pattern) == len(match) && pattern < match) {
+			match, controller = pattern, candidate
+		}
+	}
+	if controller != "" {
+		return strings.ToLower(controller)
+	}
+	if in.IsRawJoystick(device.Joy) {
+		return "generic"
+	}
+	return in.controllerType(device.Joy)
+}
+
+// Label printed on a face button. Backends report them by position (A is the bottom button).
+// Follows SDL3's SDL_GetGamepadButtonLabel, which can replace this after the migration.
+func FaceLabel(style, token string) string {
+	var labels map[string]string
+	switch style {
+	case "axby":
+		labels = map[string]string{"B": "X", "X": "B"}
+	case "bayx":
+		labels = map[string]string{"A": "B", "B": "A", "X": "Y", "Y": "X"}
+	}
+	if label, ok := labels[token]; ok {
+		return label
+	}
+	return token
+}
+
 // Whether the pad in this slot can rumble.
 func (input *Input) HasRumble(joy int) bool {
 	return input.IsJoystickPresent(joy) && input.controllerstate[joy].HasRumble
