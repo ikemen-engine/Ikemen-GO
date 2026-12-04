@@ -6318,12 +6318,21 @@ func systemScriptInit(l *lua.LState) {
 		// Find reference char
 		var nextChar *Char
 		if sys.debugDisplay {
+			// Cycle relative to the char currently shown
+			// A stored ID goes stale on hard reset or when the target is clamped
+			// https://github.com/ikemen-engine/Ikemen-GO/issues/4241
+			var curID int32 = -1
+			pn, hn := sys.debugRef[0], sys.debugRef[1]
+			if pn >= 0 && pn < len(sys.chars) && hn >= 0 && hn < len(sys.chars[pn]) &&
+				sys.chars[pn][hn] != nil {
+				curID = sys.chars[pn][hn].id
+			}
 			if reverse {
 				// Search backwards
 				for i := len(sorted) - 1; i >= 0; i-- {
 					c := sorted[i]
 					isEarlierPlayer := c.playerNo < sys.debugRef[0]
-					isSamePlayerLowerID := c.playerNo == sys.debugRef[0] && c.id < sys.debugLastID
+					isSamePlayerLowerID := c.playerNo == sys.debugRef[0] && c.id < curID
 					if isEarlierPlayer || isSamePlayerLowerID {
 						nextChar = c
 						break
@@ -6333,7 +6342,7 @@ func systemScriptInit(l *lua.LState) {
 				// Search for the first character that comes after the current one
 				for _, c := range sorted {
 					isLaterPlayer := c.playerNo > sys.debugRef[0]
-					isSamePlayerHigherID := c.playerNo == sys.debugRef[0] && c.id > sys.debugLastID
+					isSamePlayerHigherID := c.playerNo == sys.debugRef[0] && c.id > curID
 					if isLaterPlayer || isSamePlayerHigherID {
 						nextChar = c
 						break
@@ -6352,13 +6361,11 @@ func systemScriptInit(l *lua.LState) {
 		if nextChar != nil {
 			sys.debugRef[0] = nextChar.playerNo
 			sys.debugRef[1] = int(nextChar.helperIndex)
-			sys.debugLastID = nextChar.id
 			sys.debugDisplay = true
 		} else {
 			// If no "next" character exists in the remainder of the list, reset and close
 			sys.debugRef[0] = 0
 			sys.debugRef[1] = 0
-			sys.debugLastID = -1
 			sys.debugDisplay = false
 		}
 		return 0

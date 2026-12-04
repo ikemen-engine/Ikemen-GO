@@ -243,7 +243,6 @@ type System struct {
 	debugFont           *TextSprite
 	debugDisplay        bool
 	debugRef            [2]int // player number, helper index
-	debugLastID         int32
 	soundMixer          *beep.Mixer
 	videoMixer          *beep.Mixer
 	bgm                 Bgm
