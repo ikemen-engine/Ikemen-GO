@@ -86,6 +86,7 @@ type SystemStateVars struct {
 	roundNo                 int32
 	intro                   int32
 	lastHitter              [2]int
+	p2Backups               [2]int32 // Last player type char of each side to stop being a valid P2 by KO or state 5150
 	winTeam                 int
 	winType                 [2]WinType
 	winTrigger              [2]WinType
@@ -2600,6 +2601,7 @@ func (s *System) resetRound() {
 	s.winTrigger = [...]WinType{WT_Normal, WT_Normal}
 	s.effectiveLoss = [2]bool{false, false}
 	s.lastHitter = [2]int{-1, -1}
+	s.p2Backups = [2]int32{-1, -1}
 	s.slowtime = s.fightScreen.round.slow_time
 	s.winposetime = s.fightScreen.round.over_wintime
 	s.winwaittime = s.fightScreen.round.over_forcewintime

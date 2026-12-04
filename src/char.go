@@ -4010,7 +4010,6 @@ type Char struct {
 	hitdefTargetsBuffer []int32
 	enemyNearList       []int32    // Enemies retrieved by EnemyNear
 	p2EnemyList         []int32    // Enemies retrieved by P2, P4, P6 and P8
-	p2EnemyBackup       int32      // Backup of last valid P2 enemy
 	pos                 [3]float32 // The true position
 	interPos            [3]float32 // Interpolated position. For the visuals when game and logic speed are different
 	oldPos              [3]float32 // The previous position from where interpolation started
@@ -5449,6 +5448,14 @@ func (c *Char) setSCF(scf SystemCharFlag, on bool) {
 		c.releaseLinks()
 	}
 
+	// Track the last char of each side to drop out of the P2 list by KO or state 5150, so its enemies can still use it as P2
+	// Mugen seems to do something similar, but only for the sake of auto turning before win poses
+	// Other ways of leaving play (standby, disabled, side change) don't need tracking, since the P2 fallback rejects those players anyway
+	if on && scf&(SCF_ko|SCF_over_ko) != 0 && c.systemFlag&(SCF_ko|SCF_over_ko) == 0 &&
+		c.isPlayerType() && (c.teamside == 0 || c.teamside == 1) {
+		sys.p2Backups[c.teamside] = c.id
+	}
+
 	if on {
 		c.systemFlag |= scf
 	} else {
@@ -5456,7 +5463,7 @@ func (c *Char) setSCF(scf SystemCharFlag, on bool) {
 	}
 
 	// Clear enemy lists if changing flags that affect them
-	if c.isPlayerType() && scf&(SCF_disabled|SCF_over_ko|SCF_standby) != 0 {
+	if c.isPlayerType() && scf&(SCF_disabled|SCF_ko|SCF_over_ko|SCF_standby) != 0 {
 		sys.charList.enemyNearChanged = true
 	}
 }
@@ -5769,15 +5776,24 @@ func (c *Char) enemyNearTrigger(n int32) *Char {
 
 // Get the "P2" enemy reference
 func (c *Char) p2() *Char {
-	p := sys.charList.enemyNear(c, 0, true)
-
-	// Cache the last valid P2 enemy ID
-	// Mugen seems to do this for the sake of auto turning before win poses
-	if p != nil {
-		c.p2EnemyBackup = p.id
+	if p := sys.charList.enemyNear(c, 0, true); p != nil {
+		return p
 	}
 
-	return p
+	// If no enemy is a valid P2, fall back to the last enemy to be KO'd or enter state 5150
+	// This allows P2 to stay defined during typical win poses, unlike Mugen
+	// We used to make a backup of P2 here. Bad idea because Lua also calls this and that could desync replays with debug enabled
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/4236
+	if c.teamside == 0 || c.teamside == 1 {
+		if b := sys.playerID(sys.p2Backups[c.teamside^1]); b != nil {
+			// It may have since tagged out or changed sides, so check if it's still an enemy
+			if c.isEnemyOf(b) {
+				return b
+			}
+		}
+	}
+
+	return nil
 }
 
 func (c *Char) playerIDTrigger(id int32, log bool) *Char {
@@ -7112,15 +7128,7 @@ func (c *Char) updateFBFlip() {
 
 // Check if P2 enemy is behind the player and the player is allowed to face them
 func (c *Char) shouldFaceP2() bool {
-	// Face P2 normally
 	e := c.p2()
-
-	// If P2 was not found, fall back to the last valid one
-	// Maybe this should only happen during win poses?
-	if e == nil {
-		e = sys.playerID(c.p2EnemyBackup)
-	}
-
 	if e != nil && !e.asf(ASF_noturntarget) {
 		distX := c.rdDistX(e, c).ToF()
 		if sys.zEnabled() {
@@ -15638,9 +15646,10 @@ func (cl *CharList) enemyNear(c *Char, n int32, p2list bool) *Char {
 		}
 
 		if p2list {
-			// P2 checks for alive enemies even if they are player type helpers
-			// Checking for e.alive() here would be a bit more practical, but less consistent with Mugen and the rest of our code
-			if e.scf(SCF_standby) || e.scf(SCF_over_ko) {
+			// P2 skips defeated enemies right away, since it's meant to be the smart enemy redirect
+			// State 5150 is also skipped even if alive, for Mugen compatibility. Player type helpers are included
+			// https://github.com/ikemen-engine/Ikemen-GO/issues/2221
+			if e.scf(SCF_standby) || !e.alive() || e.scf(SCF_over_ko) {
 				continue
 			}
 		} else {
@@ -15654,6 +15663,8 @@ func (cl *CharList) enemyNear(c *Char, n int32, p2list bool) *Char {
 	}
 
 	// Sort by distance from c
+	// Mugen's P2 prefers the attacker's own targets while its movetype is A
+	// We use distance only, so a far away target doesn't override a nearby enemy
 	c.sortOthersByDistance(enemies, p2list)
 
 	// Update the cache
