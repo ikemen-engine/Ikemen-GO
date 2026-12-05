@@ -5107,23 +5107,36 @@ func (s *Select) StartPreloads() {
 		return
 	}
 	s.preloadStarted = true
+	var jobs []func() error
 	for i := range s.charlist {
 		if !s.charlist[i].deferPreload {
 			continue
 		}
 		s.charlist[i].deferPreload = false
-		if err := s.preloadCharAssets(i); err != nil {
-			panic(fmt.Errorf("failed to preload %v: %v", s.charlist[i].def, err))
-		}
+		jobs = append(jobs, func() error {
+			if err := s.preloadCharAssets(i); err != nil {
+				return fmt.Errorf("failed to preload %v: %v", s.charlist[i].def, err)
+			}
+			return nil
+		})
 	}
 	for i := range s.stagelist {
 		if !s.stagelist[i].deferPreload {
 			continue
 		}
 		s.stagelist[i].deferPreload = false
-		if err := s.preloadStageAssets(i + 1); err != nil {
-			panic(fmt.Errorf("failed to preload %v: %v", s.stagelist[i].def, err))
-		}
+		jobs = append(jobs, func() error {
+			if err := s.preloadStageAssets(i + 1); err != nil {
+				return fmt.Errorf("failed to preload %v: %v", s.stagelist[i].def, err)
+			}
+			return nil
+		})
+	}
+	// Workers load in parallel while this thread runs the texture uploads they queue
+	err := parallelFor(len(jobs), loadWorkerCount(), true, func(i int) error { return jobs[i]() })
+	sys.runMainThreadTask()
+	if err != nil {
+		panic(err)
 	}
 }
 

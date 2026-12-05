@@ -11,10 +11,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -2073,6 +2077,60 @@ func SafeGo(f func()) {
 		}()
 		f()
 	}()
+}
+
+// Loading runs on half the CPU threads (at most 12), leaving the rest for drawing
+func loadWorkerCount() int {
+	return int(Clamp(int32(runtime.NumCPU()/2), 1, 12))
+}
+
+// Runs a loop on several threads and returns the first error. On the main thread, it keeps running queued tasks
+func parallelFor(n, workers int, onMainThread bool, f func(i int) error) error {
+	var next atomic.Int64
+	var failed atomic.Bool
+	var errOnce sync.Once
+	var firstErr error
+	var wg sync.WaitGroup
+	for w := min(n, workers); w > 0; w-- {
+		wg.Add(1)
+		SafeGo(func() {
+			defer wg.Done()
+			for i := int(next.Add(1)) - 1; i < n && !failed.Load(); i = int(next.Add(1)) - 1 {
+				if err := f(i); err != nil {
+					errOnce.Do(func() { firstErr = err })
+					failed.Store(true)
+				}
+			}
+		})
+	}
+	if onMainThread {
+		waitOnMainThread(&wg)
+	} else {
+		wg.Wait()
+	}
+	return firstErr
+}
+
+// Waits on the main thread while still running queued tasks and keeping the window responding
+func waitOnMainThread(wg *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case task := <-sys.mainThreadTask:
+			task()
+		case <-tick.C:
+			// Otherwise Windows reports the game as not responding
+			sys.keepAlive()
+		}
+	}
 }
 
 // Simple aspect ratio calculator that casts the inputs itself
