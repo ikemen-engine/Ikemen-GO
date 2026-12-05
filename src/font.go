@@ -125,6 +125,7 @@ type Fnt struct {
 	lastPalBank int32
 	lastPalBase *uint32
 	paltexCache map[*uint32]Texture
+	spritePals  bool // glyphs are drawn with their own sprite palette instead of a bank palette
 }
 
 func newFnt() *Fnt {
@@ -467,9 +468,6 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 			if f.images[int32(sprite.Group)] == nil {
 				f.images[int32(sprite.Group)] = make(map[rune]*FntCharImage)
 			}
-			if pal_default == nil && sff.header.Version[0] == 1 {
-				pal_default = s.Pal
-			}
 			offsetX := uint16(s.Offset[0])
 			sizeX := uint16(s.Size[0])
 
@@ -481,6 +479,11 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 			fci.img[0] = *s
 			f.images[int32(sprite.Group)][rune(k[1])] = fci
 		}
+	}
+
+	// SFFv1 has no palette table, so Mugen draws every glyph with the palette of the first sprite in the file
+	if sff.header.Version[0] == 1 {
+		pal_default = sff.palList.Get(0)
 	}
 
 	// Load palettes
@@ -510,6 +513,8 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 		f.palettes = make([][256]uint32, 1)
 		copy(f.palettes[0][:], pal_default)
 	}
+	// In Mugen, sprite banks replace glyphs rather than palettes, so each glyph keeps its own palette
+	f.spritePals = f.BankType == "sprite"
 }
 
 // CharWidth returns the width that has a specified character
@@ -589,9 +594,11 @@ func (f *Fnt) drawChar(
 
 	// Only paletted sprites (<=8bpp) use palette mapping.
 	if spr.coldepth <= 8 {
-		// In case of mismatched color depth between bank palette and the sprite's own palette,
-		// Mugen 1.1 uses the latter, ignoring the bank
-		if len(f.palettes) != 0 && len(f.coldepth) > int(bank) &&
+		// The sprite's own palette is used for sprite bank fonts, and when its color
+		// depth mismatches the bank palette (Mugen 1.1 ignores the bank then)
+		if f.spritePals && len(f.images[bt][c].img[0].Pal) > 0 {
+			pal = f.images[bt][c].img[0].Pal
+		} else if len(f.palettes) != 0 && len(f.coldepth) > int(bank) &&
 			f.images[bt][c].img[0].coldepth != 32 &&
 			f.coldepth[bank] != f.images[bt][c].img[0].coldepth {
 			pal = f.images[bt][c].img[0].Pal[:] //palfx.getFxPal(f.images[bt][c].img[0].Pal[:], false)
