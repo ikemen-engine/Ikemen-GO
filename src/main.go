@@ -378,14 +378,21 @@ func handlePanic(r interface{}) {
 	version := fmt.Sprintf("Version: %s", Version)
 	buildTime := fmt.Sprintf("Build Time: %s", BuildTime)
 	platform := fmt.Sprintf("Platform: %s (%s)", runtime.GOOS, runtime.GOARCH)
-	render := gfx.GetName()
+	// The renderer doesn't exist yet when loading the config or the system script fails
+	render := "No renderer"
+	if gfx != nil {
+		render = gfx.GetName()
+	}
 
 	// Prepare stats
 	memory := fmt.Sprintf("RAM in Use: %v MB / OS Reserved: %v MB", mem.Alloc/1024/1024, mem.Sys/1024/1024)
 	threads := fmt.Sprintf("Active Goroutines: %d", runtime.NumGoroutine())
 
 	// Renderer debug info (GPU memory stats, etc.)
-	rendererDebug := gfx.DebugInfo()
+	rendererDebug := ""
+	if gfx != nil {
+		rendererDebug = gfx.DebugInfo()
+	}
 
 	// Identify the crash type
 	crashType := "Fatal runtime error" // Default for unsafe crashes
