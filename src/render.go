@@ -173,6 +173,11 @@ var vertexFontShader string
 var gfx Renderer
 var gfxFont FontRenderer
 
+// maxModelTextureDim is the device's maximum 2D texture dimension, or 0 when
+// unknown. Oversized model textures are scaled down to it, as Metal aborts the
+// process instead of failing when a texture is too large.
+var maxModelTextureDim int32
+
 // Pre-allocated CPU-side scratch buffers reused to avoid allocations in the render hot path
 var (
 	quadVertexScratch []float32

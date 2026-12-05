@@ -2195,6 +2195,7 @@ func (r *Renderer_VK) NewVulkanDevice(appInfo *vk.ApplicationInfo) error {
 		r.minUniformBufferOffsetAlignment = 16
 	}
 	r.maxImageArrayLayers = gpuProperties.Limits.MaxImageArrayLayers
+	maxModelTextureDim = int32(gpuProperties.Limits.MaxImageDimension2D)
 	maxSampleFlag := int32(gpuProperties.Limits.FramebufferColorSampleCounts & gpuProperties.Limits.FramebufferDepthSampleCounts)
 	maxSamples := 1
 	if maxSampleFlag&int32(vk.SampleCount64Bit) > 0 {
