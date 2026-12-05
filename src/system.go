@@ -5008,6 +5008,8 @@ type Select struct {
 	music              Music
 	gameParams         *GameParams
 	preloadStarted     bool
+	charReads          map[string]func() rosterFile
+	stageReads         map[string]func() rosterFile
 }
 
 func newSelect() *Select {
@@ -5031,6 +5033,7 @@ func (s *Select) StartPreloads() {
 		return
 	}
 	s.preloadStarted = true
+	s.charReads, s.stageReads = nil, nil
 	var jobs []func() error
 	for i := range s.charlist {
 		if !s.charlist[i].deferPreload {
@@ -5308,7 +5311,7 @@ func getDefaultDefPathInZip(zipFilePathOnDisk string) (path1 string, path2 strin
 // Returns the char DEF path a select.def or command line declaration
 // points to, or an empty path and the reason it was not found.
 func resolveCharDef(decl string) (defPath, reason string) {
-	decl = filepath.ToSlash(strings.TrimSpace(decl))
+	decl = strings.ReplaceAll(strings.TrimSpace(decl), "\\", "/")
 	isZipChar := strings.HasSuffix(strings.ToLower(decl), ".zip")
 
 	if isZipChar {
@@ -5372,9 +5375,133 @@ func resolveCharDef(decl string) (defPath, reason string) {
 	}
 }
 
+// A roster file read ahead of AddChar or AddStage. A failed read leaves path empty
+type rosterFile struct {
+	path, text string
+	cns        string   // The CNS named in the character's [Files]
+	size       []string // Its [Size] section
+}
+
+// Reads the files select.def lists in parallel, before the select screen registers them. Each file is read once, by whichever side gets to it first
+func prefetchRoster(selectDef string) {
+	s := &sys.sel
+	if s.preloadStarted {
+		return
+	}
+	s.charReads, s.stageReads = nil, nil
+	text, err := LoadText(selectDef)
+	if err != nil {
+		return
+	}
+	s.charReads = make(map[string]func() rosterFile)
+	s.stageReads = make(map[string]func() rosterFile)
+	var jobs []func() rosterFile
+	add := func(reads map[string]func() rosterFile, decl string, read func(string) rosterFile) {
+		decl = strings.ReplaceAll(decl, "\\", "/")
+		if reads[decl] == nil {
+			reads[decl] = sync.OnceValue(func() rosterFile { return read(decl) })
+			jobs = append(jobs, reads[decl])
+		}
+	}
+	section := ""
+	for _, line := range SplitAndTrim(NormalizeNewlines(text), "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+		if name, _ := SectionName(line); name != "" {
+			section = strings.TrimSpace(name)
+			continue
+		}
+		// Slot blocks list one entry per line, from "slot {" to "}"
+		if len(line) >= 4 && strings.EqualFold(line[:4], "slot") {
+			if rest := strings.TrimSpace(line[4:]); strings.HasPrefix(rest, "{") {
+				line = rest[1:]
+			}
+		}
+		line = strings.TrimSuffix(line, "}")
+		parts := strings.Split(line, ",")
+		first := strings.TrimSpace(parts[0])
+		if first == "" {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(section, "characters"):
+			switch strings.ToLower(first) {
+			case "randomselect", "dummyslot", "skipslot":
+				continue
+			}
+			add(s.charReads, first, prefetchChar)
+			// The character's own stage
+			if len(parts) > 1 {
+				if st := strings.TrimSpace(parts[1]); strings.HasSuffix(strings.ToLower(st), ".def") && !strings.Contains(st, "=") {
+					add(s.stageReads, st, prefetchStage)
+				}
+			}
+		case strings.HasSuffix(section, "extrastages"):
+			add(s.stageReads, first, prefetchStage)
+		}
+	}
+	// Reads mostly wait for the disk, so more run at once than loadWorkerCount
+	SafeGo(func() {
+		parallelFor(len(jobs), 16, false, func(i int) error {
+			jobs[i]()
+			jobs[i] = nil
+			return nil
+		})
+	})
+}
+
+func prefetchStage(decl string) rosterFile {
+	def, err := resolveStageDef(decl)
+	if err != nil {
+		return rosterFile{}
+	}
+	text, err := LoadText(def)
+	if err != nil {
+		return rosterFile{}
+	}
+	return rosterFile{path: def, text: text}
+}
+
+// Reads a character's .def and the part of its .cns that AddChar reads
+func prefetchChar(decl string) rosterFile {
+	def, _ := resolveCharDef(decl)
+	if def == "" {
+		return rosterFile{}
+	}
+	text, err := LoadText(def)
+	if err != nil {
+		return rosterFile{}
+	}
+	file := rosterFile{path: def, text: text}
+	lines, i := SplitAndTrim(text, "\n"), 0
+	for i < len(lines) {
+		is, name, _ := ReadIniSection(lines, &i)
+		if name == "files" {
+			file.cns = is["cns"]
+			file.size = readCharSize(def, file.cns)
+			break
+		}
+	}
+	return file
+}
+
+func readCharSize(def, cns string) []string {
+	if cns == "" {
+		return nil
+	}
+	var lines []string
+	if err := LoadFile(&cns, []string{def, "", "data/"}, "", func(filename string) error {
+		var err error
+		lines, err = LoadIniSection(filename, "size")
+		return err
+	}); err != nil {
+		return nil
+	}
+	return lines
+}
+
 // Returns the stage DEF path a select.def or command line declaration points to.
 func resolveStageDef(decl string) (string, error) {
-	decl = filepath.ToSlash(strings.TrimSpace(decl))
+	decl = strings.ReplaceAll(strings.TrimSpace(decl), "\\", "/")
 	isZipStage := strings.HasSuffix(strings.ToLower(decl), ".zip")
 
 	if isZipStage {
@@ -5483,8 +5610,7 @@ func (s *Select) AddChar(def string) *SelectChar {
 	sc := &s.charlist[len(s.charlist)-1]
 
 	parts := strings.Split(def, ",")
-	defPathFromSelect := strings.TrimSpace(parts[0])
-	defPathFromSelect = filepath.ToSlash(defPathFromSelect)
+	defPathFromSelect := strings.ReplaceAll(strings.TrimSpace(parts[0]), "\\", "/")
 
 	// Early exits for known keywords
 	if strings.ToLower(defPathFromSelect) == "randomselect" {
@@ -5513,25 +5639,28 @@ func (s *Select) AddChar(def string) *SelectChar {
 		sys.loadTime(tnow, tstr, false, false)
 	}()
 
-	finalDefPath, reason := resolveCharDef(defPathFromSelect)
-	if finalDefPath == "" {
-		return useDummy(reason)
+	var file rosterFile
+	if read := s.charReads[defPathFromSelect]; read != nil {
+		file = read()
+		delete(s.charReads, defPathFromSelect)
 	}
-
-	sc.def = finalDefPath
-	if sc.def == "" {
-		return useDummy("Empty DEF path")
-	}
-
-	charDefContent, err := LoadText(sc.def)
-	if err != nil {
-		// Intercept simple "file not found" errors so the message isn't too long
-		if os.IsNotExist(err) {
-			return useDummy("DEF not found")
+	if file.path == "" {
+		var reason string
+		file.path, reason = resolveCharDef(defPathFromSelect)
+		if file.path == "" {
+			return useDummy(reason)
 		}
-		// Print full message if it's an actual read error
-		return useDummy("DEF read error: " + err.Error())
+		var err error
+		file.text, err = LoadText(file.path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return useDummy("DEF not found")
+			}
+			return useDummy("DEF read error: " + err.Error())
+		}
 	}
+	sc.def = file.path
+	charDefContent := file.text
 
 	var cns_orig, sprite_orig, anim_orig string
 	var fnt_orig [10][2]string
@@ -5686,27 +5815,21 @@ func (s *Select) AddChar(def string) *SelectChar {
 		}
 	}
 
-	LoadFile(&cns_orig, []string{sc.def, "", "data/"}, "", func(filename string) error {
-		lines, err := LoadIniSection(filename, "size")
-		if err != nil {
-			return err
+	// Localized [Files] can select a different CNS from the one read ahead.
+	size := file.size
+	if size == nil || file.cns != cns_orig {
+		size = readCharSize(sc.def, cns_orig)
+	}
+	if len(size) > 0 {
+		idx := 0
+		is, _, _ := ReadIniSection(size, &idx)
+		if ok := is.ReadF32("xscale", &sc.cns_scale[0]); !ok {
+			sc.cns_scale[0] = 320 / float32(sc.localcoord[0])
 		}
-		lnidx := 0
-		for lnidx < len(lines) {
-			is, name, _ := ReadIniSection(lines, &lnidx)
-			switch name {
-			case "size":
-				if ok := is.ReadF32("xscale", &sc.cns_scale[0]); !ok {
-					sc.cns_scale[0] = 320 / float32(sc.localcoord[0])
-				}
-				if ok := is.ReadF32("yscale", &sc.cns_scale[1]); !ok {
-					sc.cns_scale[1] = 320 / float32(sc.localcoord[0])
-				}
-				return nil
-			}
+		if ok := is.ReadF32("yscale", &sc.cns_scale[1]); !ok {
+			sc.cns_scale[1] = 320 / float32(sc.localcoord[0])
 		}
-		return nil
-	})
+	}
 
 	// preload animations
 	if len(anim_orig) > 0 {
@@ -5743,29 +5866,30 @@ func (s *Select) AddStage(def string) (*SelectStage, error) {
 		sys.loadTime(tnow, tstr, false, false)
 	}()
 
-	defPathFromSelect := filepath.ToSlash(def)
+	defPathFromSelect := strings.ReplaceAll(def, "\\", "/")
 	tstr = fmt.Sprintf("Stage added: %v", defPathFromSelect)
 
-	finalDefPath, err := resolveStageDef(def)
-	if err != nil {
-		LogMessage("Failed to add stage. %v", err)
-		return nil, err
+	var file rosterFile
+	if read := s.stageReads[defPathFromSelect]; read != nil {
+		file = read()
+		delete(s.stageReads, defPathFromSelect)
 	}
-	def = finalDefPath
-
-	var lines []string
-	if err = LoadFile(&finalDefPath, nil, "", func(file string) error {
-		var str string
-		str, err = LoadText(file)
+	if file.path == "" {
+		var err error
+		file.path, err = resolveStageDef(def)
 		if err != nil {
-			return err
+			LogMessage("Failed to add stage. %v", err)
+			return nil, err
 		}
-		lines = SplitAndTrim(str, "\n")
-		return nil
-	}); err != nil {
-		LogMessage("Failed to add stage. File read error: %s: %v", finalDefPath, err)
-		return nil, err
+		file.text, err = LoadText(file.path)
+		if err != nil {
+			LogMessage("Failed to add stage. File read error: %s: %v", file.path, err)
+			return nil, err
+		}
 	}
+	finalDefPath := file.path
+	def = finalDefPath
+	lines := SplitAndTrim(file.text, "\n")
 
 	tstr = fmt.Sprintf("Stage added: %v", finalDefPath)
 

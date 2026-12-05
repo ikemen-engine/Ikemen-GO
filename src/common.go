@@ -631,6 +631,10 @@ func FileExist(filename string) string {
 		}
 		return filepath.ToSlash(filename)
 	}
+	// Windows file names ignore case already, so scanning the folder can't find anything else
+	if runtime.GOOS == "windows" {
+		return ""
+	}
 	var pattern string
 	for _, r := range filename {
 		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' {
