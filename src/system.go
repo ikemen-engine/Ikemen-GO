@@ -5445,6 +5445,86 @@ func resolveCharDef(decl string) (defPath, reason string) {
 	}
 }
 
+// Reads a select.def's character and stage files in parallel, so they're cached when loaded
+func prefetchRoster(selectDef string) {
+	text, err := LoadText(selectDef)
+	if err != nil {
+		return
+	}
+	var chars, stages []string
+	section := ""
+	for _, line := range SplitAndTrim(NormalizeNewlines(text), "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+		if name, _ := SectionName(line); name != "" {
+			section = strings.TrimSpace(name)
+			continue
+		}
+		parts := strings.Split(line, ",")
+		first := strings.TrimSpace(parts[0])
+		if first == "" {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(section, "characters"):
+			chars = append(chars, first)
+			// The character's own stage
+			if len(parts) > 1 {
+				if st := strings.TrimSpace(parts[1]); st != "" && !strings.Contains(st, "=") {
+					stages = append(stages, st)
+				}
+			}
+		case strings.HasSuffix(section, "extrastages"):
+			stages = append(stages, first)
+		}
+	}
+	jobs := make(chan func(), 64)
+	// Reads mostly wait for the disk, so more run at once than loadWorkerCount
+	for i := 0; i < 16; i++ {
+		SafeGo(func() {
+			for job := range jobs {
+				job()
+			}
+		})
+	}
+	SafeGo(func() {
+		for _, decl := range chars {
+			jobs <- func() { prefetchChar(decl) }
+		}
+		for _, decl := range stages {
+			jobs <- func() {
+				if def, err := resolveStageDef(decl); err == nil && def != "" {
+					LoadText(def)
+				}
+			}
+		}
+		close(jobs)
+	})
+}
+
+// Reads a character's .def and the part of its .cns that AddChar reads
+func prefetchChar(decl string) {
+	def, _ := resolveCharDef(decl)
+	if def == "" {
+		return
+	}
+	text, err := LoadText(def)
+	if err != nil {
+		return
+	}
+	lines, i := SplitAndTrim(text, "\n"), 0
+	for i < len(lines) {
+		is, name, _ := ReadIniSection(lines, &i)
+		if name == "files" {
+			cns := is["cns"]
+			LoadFile(&cns, []string{def, "", "data/"}, "", func(filename string) error {
+				_, err := LoadIniSection(filename, "size")
+				return err
+			})
+			return
+		}
+	}
+}
+
 // Returns the stage DEF path a select.def or command line declaration points to.
 func resolveStageDef(decl string) (string, error) {
 	decl = filepath.ToSlash(strings.TrimSpace(decl))
