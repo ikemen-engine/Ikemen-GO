@@ -102,7 +102,6 @@ type SystemStateVars struct {
 	tickCount               int
 	oldTickCount            int
 	tickCountF              float32
-	lastTick                float32
 	nextAddTime             float32
 	oldNextAddTime          float32
 	uiFrameCounter          int32
@@ -244,7 +243,6 @@ type System struct {
 	debugFont           *TextSprite
 	debugDisplay        bool
 	debugRef            [2]int // player number, helper index
-	debugLastID         int32
 	soundMixer          *beep.Mixer
 	videoMixer          *beep.Mixer
 	bgm                 Bgm
@@ -2717,21 +2715,18 @@ func (s *System) tickFrame() bool {
 // Where for instance the collision detections happen
 // Maybe tickFinalFrame() would be a better name
 func (s *System) tickNextFrame() bool {
-	return int(s.tickCountF+s.nextAddTime) > s.tickCount &&
+	return s.tickCountF+s.nextAddTime > float32(s.tickCount) &&
 		(!s.paused || s.frameStepFlag || s.oldTickCount >= s.tickCount)
 }
 
 // Returns interpolation progress between two tickFrame()'s
 // It divides the logical frame into fractions for the purpose of drawing position interpolation
+// Ticks run as soon as time passes the previous tick, so every frame sits between the last two ticks
+// At normal speed this is always 1
 func (s *System) tickInterpolation() float32 {
-	// Always synchronize here
-	// Because the final rendered frame for this logical frame should be 100% progress
-	if s.tickNextFrame() {
-		return 1
-	}
 	// Apply interpolation if enabled
 	if sys.cfg.Config.TickInterpolation {
-		progress := s.tickCountF - s.lastTick + s.nextAddTime
+		progress := s.tickCountF - float32(s.tickCount-1)
 		return Clamp(progress, 0, 1)
 	}
 	return 1
@@ -2747,14 +2742,13 @@ func (s *System) addFrameTime(t float32) bool {
 		return true
 	}
 	s.oldTickCount = s.tickCount
-	if int(s.tickCountF) > s.tickCount {
+	if s.tickCountF > float32(s.tickCount) {
 		s.tickCount++
 		return false
 	}
 	s.tickCountF += s.nextAddTime
-	if int(s.tickCountF) > s.tickCount {
+	if s.tickCountF > float32(s.tickCount) {
 		s.tickCount++
-		s.lastTick = s.tickCountF
 	}
 	s.oldNextAddTime = s.nextAddTime
 	s.nextAddTime = t
@@ -2763,7 +2757,7 @@ func (s *System) addFrameTime(t float32) bool {
 
 func (s *System) resetFrameTime() {
 	// oldTickCount is set to -1 so that tickFrame() returns true on the very first frame
-	s.tickCount, s.oldTickCount, s.tickCountF, s.lastTick = 0, -1, 0, 0
+	s.tickCount, s.oldTickCount, s.tickCountF = 0, -1, 0
 	s.nextAddTime, s.oldNextAddTime = 1, 1
 
 	s.redrawWait.nextTime = time.Now()
@@ -2792,15 +2786,15 @@ func (s *System) charUpdate() {
 	}
 }
 
-// Run collision detection for chars and projectiles
-func (s *System) globalCollision() {
+// Run hit detection for chars and projectiles
+func (s *System) globalHitDetection() {
 	for i := range s.projs {
 		for j, p := range s.projs[i] {
 			p.tradeDetection(i, j)
 		}
 	}
 
-	s.charList.collisionDetection()
+	s.charList.hitDetection()
 
 	// Clear temporary slices to release their pointers
 	s.hitDetectionSort = PointerSliceReset(s.hitDetectionSort)
@@ -2884,6 +2878,23 @@ func (s *System) clearSpriteData() {
 	// Reset afterimage tracker
 	for i := range s.afterImageCount {
 		s.afterImageCount[i] = 0
+	}
+}
+
+// Record afterimages for every object. Order doesn't matter since each afterimage is independent
+func (s *System) recordAfterImages() {
+	for i := range s.projs {
+		for _, p := range s.projs[i] {
+			p.recordAfterImage()
+		}
+	}
+	for _, c := range s.charList.runOrder {
+		c.recordAfterImage()
+	}
+	for i := range s.explods {
+		for _, e := range s.explods[i] {
+			e.recordAfterImage()
+		}
 	}
 }
 
@@ -3100,8 +3111,18 @@ func (s *System) action() {
 		s.fightScreen.step()
 	}
 
+	// Push chars apart in the same frame they move
+	// So the positions they interpolate between never overlap at slow game speeds
+	if s.tickFrame() {
+		s.charList.pushDetectionAll()
+	}
+
+	// Must run after push so drawing and the camera use resolved positions
+	s.charList.interpolatePosition()
+	s.charList.track()
+
 	if s.tickNextFrame() {
-		s.globalCollision() // This could perhaps happen during "tick frame" instead? Would need more testing
+		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
 		if s.zScreenApply() {
 			s.cam.ResetTracking()
@@ -3158,6 +3179,12 @@ func (s *System) action() {
 			c.customBounds.X.expire()
 			c.customBounds.Z.expire()
 		}
+	}
+
+	// Record afterimages once per tick, after everything has moved
+	// Recording while drawing would skip ticks that aren't drawn
+	if s.tickNextFrame() {
+		s.recordAfterImages()
 	}
 
 	// Adjust game speed
@@ -4483,7 +4510,7 @@ func (s *System) runMatch() (reload bool) {
 		s.cueDraw()
 		s.renderFrame()
 
-		// End the step only after drawing, so sprites and afterimages update like on a normal frame
+		// End the step only after drawing, so sprites update like on a normal frame
 		s.frameStepFlag = false
 
 		// Update system. Break if update returns false (engine shutdown).

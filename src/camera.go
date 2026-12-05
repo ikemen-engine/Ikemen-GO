@@ -743,6 +743,11 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 	newLeft, newRight := oldLeft, oldRight
 	logicScale := 60.0 / float32(sys.gameLogicSpeed())
 
+	// Char velocity is per logic tick, so scale it to one rendered frame
+	// Otherwise the camera outruns the chars during KO slowdown and moves in bursts
+	leftestvel := c.leftestvel * Min(sys.turbo, 1)
+	rightestvel := c.rightestvel * Min(sys.turbo, 1)
+
 	if c.skipSmoothing {
 		newLeft, newRight = targetLeft, targetRight
 	} else {
@@ -760,10 +765,10 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 			} else {
 				newLeft -= diff * logicScale * c.tensionvel
 			}
-			if newLeft-oldLeft > 0 && newLeft-oldLeft < c.rightestvel {
-				newLeft = Min(oldLeft+c.rightestvel, targetLeft)
-			} else if newLeft-oldLeft < 0 && newLeft-oldLeft > c.leftestvel {
-				newLeft = Max(oldLeft+c.leftestvel, targetLeft)
+			if newLeft-oldLeft > 0 && newLeft-oldLeft < rightestvel {
+				newLeft = Min(oldLeft+rightestvel, targetLeft)
+			} else if newLeft-oldLeft < 0 && newLeft-oldLeft > leftestvel {
+				newLeft = Max(oldLeft+leftestvel, targetLeft)
 			}
 
 			if Abs(diffRight) <= diff*logicScale*c.tensionvel {
@@ -773,10 +778,10 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 			} else {
 				newRight -= diff * logicScale * c.tensionvel
 			}
-			if newRight-oldRight > 0 && newRight-oldRight < c.rightestvel {
-				newRight = Min(oldRight+c.rightestvel, targetRight)
-			} else if newRight-oldRight < 0 && newRight-oldRight > c.leftestvel {
-				newRight = Max(oldRight+c.leftestvel, targetRight)
+			if newRight-oldRight > 0 && newRight-oldRight < rightestvel {
+				newRight = Min(oldRight+rightestvel, targetRight)
+			} else if newRight-oldRight < 0 && newRight-oldRight > leftestvel {
+				newRight = Max(oldRight+leftestvel, targetRight)
 			}
 		}
 	}

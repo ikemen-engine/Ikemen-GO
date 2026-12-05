@@ -557,7 +557,7 @@ dizzyPointsSet{value: 100}
 Changes a player's `GetHitVar` directly, without requiring a hit.
 
 **Supported parameters:**
-ID, airtype, animtype, attr, chainid, crouch.friction, ctrltime, damage, dizzypoints, down.recover, down.recovertime, fall, fall.damage, fall.envshake.ampl, fall.envshake.decay, fall.envshake.dir, fall.envshake.diradd, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.xvel, fall.yvel, fall.zvel, fallcount, groundtype, guardcount, guarded, guardpoints, hitcount, hitshaketime, hittime, playerid, playerno, projid, redlife, slidetime, stand.friction, teamside, xaccel, xvel, yaccel, yvel, zaccel, zvel
+ID, air.animtype, air.velocity.x, air.velocity.y, air.velocity.z, airguard.velocity.x, airguard.velocity.y, airguard.velocity.z, airtype, animtype, attr, chainid, crouch.friction, ctrltime, damage, dizzypoints, down.recover, down.recovertime, down.velocity.x, down.velocity.y, down.velocity.z, facing, fall, fall.animtype, fall.damage, fall.envshake.ampl, fall.envshake.decay, fall.envshake.dir, fall.envshake.diradd, fall.envshake.freq, fall.envshake.mul, fall.envshake.phase, fall.envshake.time, fall.kill, fall.recover, fall.recovertime, fall.time, fall.xvel, fall.yvel, fall.zvel, fallcount, ground.animtype, ground.velocity.x, ground.velocity.y, ground.velocity.z, groundtype, guard.velocity.x, guard.velocity.y, guard.velocity.z, guardcount, guarddamage, guarded, guardflag, guardko, guardpoints, guardpower, hit, hitcount, hitdamage, hitpower, hitshaketime, hittime, keepstate, kill, playerid, playerno, power, priority, projid, redlife, reversed, score, slidetime, sparkx, sparky, stand.friction, teamside, xaccel, xoff, xvel, xveladd, yaccel, yoff, yvel, yveladd, zaccel, zoff, zvel
 
 **Example:**
 ```ini
@@ -596,6 +596,32 @@ Set to nonzero to add Guard Break flag, or 0 to remove it.
 **Example:**
 ```go
 guardBreakSet{value: 1}
+```
+
+## <a name="new_guarddef">GuardDef</a> (nightly build only)
+
+Defines how a player should guard incoming attacks.
+When active, it replaces the default guarding mechanic for one frame.
+
+Note: Holding back can still start state 120 as usual. Use AssertSpecial flags such as `NoStandGuard` for a full override.
+
+**Required parameters:**
+none
+
+**Optional parameters:**
+
+**guardflag = *hit_flags* (string)**
+The player guards attacks whose HitDef `guardflag` contains any of these flags (H, L or A).
+If omitted, the player can't guard.
+
+**stateno = *state_no* (int)**
+The state the player goes to after guarding a hit.
+If omitted, the player guards without changing state.
+
+**Example:**
+```ini
+# Guard any attack level
+guardDef{guardflag: HLA; stateno: 150}
 ```
 
 ## <a name="new_guardpointsadd">GuardPointsAdd</a>

@@ -2572,7 +2572,7 @@ func (channel *GLTFAnimationChannel) parseAnimationPointer(m *Model, pointer str
 			switch components[3] {
 			case "lights":
 				index, _ := strconv.Atoi(components[4])
-				light := m.lights[index]
+				light := &m.lights[index]
 				switch components[5] {
 				case "color":
 					channel.target = &light.color

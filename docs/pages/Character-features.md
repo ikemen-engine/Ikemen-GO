@@ -209,6 +209,9 @@ The [Size] constants group accepts the following new constants.
 
 Defines the character's width and height while jumping. See `stand.sizebox`.
 
+**Nightly build only:**
+If omitted, it uses the legacy `air.back` and `air.front` widths and the height of `stand.sizebox`, shifted up by 25%.
+
 ### <a name="cns_size_attack_dist_width">attack.dist.width</a>
 
 Sets the default attack distance that can trigger an enemy's proximity guard in the x-axis. Takes two parameters: `front` and `back`.
@@ -226,9 +229,15 @@ Sets the default attack distance that can trigger an enemy's proximity guard in 
 
 Defines the character's width and height while crouching. See `stand.sizebox`.
 
+**Nightly build only:**
+If omitted, it is `stand.sizebox` with 75% of its height.
+
 ### <a name="cns_size_down_sizebox">down.sizebox</a>
 
 Defines the character's width and height while lying down. See `stand.sizebox`.
+
+**Nightly build only:**
+If omitted, it is `stand.sizebox` with 50% of its height.
 
 ### <a name="cns_size_proj_attack_dist_width">proj.attack.dist.width</a>
 

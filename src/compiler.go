@@ -78,6 +78,7 @@ func newCharCompiler() *CharCompiler {
 		"forcefeedback":      c.forceFeedback,
 		"gamemakeanim":       c.gameMakeAnim,
 		"gravity":            c.gravity,
+		"guarddef":           c.guardDef,
 		"helper":             c.helper,
 		"hitadd":             c.hitAdd,
 		"hitby":              c.hitBy,
@@ -2826,6 +2827,8 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_damage
 		case "guardcount":
 			opc = OC_ex_gethitvar_guardcount
+		case "hit":
+			opc = OC_ex_gethitvar_hit
 		case "hitcount":
 			opc = OC_ex_gethitvar_hitcount
 		case "fallcount":
@@ -2902,6 +2905,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_fall_envshake_mul
 		case "fall.envshake.dir":
 			opc = OC_ex_gethitvar_fall_envshake_dir
+		case "fall.envshake.diradd":
+			opc = OC_ex_gethitvar_fall_envshake_diradd
+		case "fall.envshake.decay":
+			opc = OC_ex_gethitvar_fall_envshake_decay
 		case "attr":
 			opc = OC_ex_gethitvar_attr
 			isFlag = 1
@@ -2915,6 +2922,8 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_playerno
 		case "redlife":
 			opc = OC_ex_gethitvar_redlife
+		case "reversed":
+			opc = OC_ex_gethitvar_reversed
 		case "score":
 			opc = OC_ex_gethitvar_score
 		case "hitdamage":

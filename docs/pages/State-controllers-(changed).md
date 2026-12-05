@@ -151,7 +151,11 @@ While asserted, the player's animation will be frozen on the current frame.
 
 #### <a name="changed_assertspecial_flag_autoguard">AutoGuard</a>
 
-While asserted, makes the player guard automatically, without need to press back direction. The player will also switch automatically between standing and crouching guard.
+While asserted, makes the player guard automatically, without need to press back direction.
+The player will also switch automatically between standing and crouching guard.
+
+**Nightly build only:**
+Has no effect while [GuardDef](State-controllers-(new).md#new_guarddef) is used.
 
 #### <a name="changed_assertspecial_flag_camerafreeze">CameraFreeze</a>
 
@@ -358,6 +362,9 @@ While asserted, makes the player code be processed after all other players.
 #### <a name="changed_assertspecial_flag_sizepushonly">SizePushOnly</a>
 
 In Ikemen, like Mugen, characters will push each other when both their size boxes (width * height) and their Clsn2 boxes overlap. Asserting this flag makes it so that only the size boxes are checked, as in most fighting games.
+
+**Nightly build only:**
+Clsn2 overlap is no longer necessary, so this flag disables the Clsn2 presence check instead.
 
 #### <a name="changed_assertspecial_flag_skipfightdisplay">SkipFightDisplay</a>
 
@@ -1310,9 +1317,9 @@ Defaults to -1 for Ikemen characters and 0.7 for Mugen characters.
 
 See `ground.cornerpush.velmul`.
 
-### <a name="changed_hitdef_guard_hittime">guard.hittime</a>
+### <a name="changed_hitdef_guard_ctrltime">guard.ctrltime</a> (nightly build only)
 
-If the character has `ikemenversion`, this value now defaults to `ground.hittime` as documented, as opposed to `ground.slidetime`.
+If the character has `ikemenversion`, `guard.ctrltime` defaults to `guard.hittime` instead of `guard.slidetime`, so control returns when the guard stun ends.
 
 ### <a name="changed_hitdef_guardpoints">guardpoints</a>
 
