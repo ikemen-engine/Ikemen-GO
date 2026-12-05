@@ -5991,12 +5991,12 @@ func (fs *FightScreen) setScale() {
 	fs.portraitScale = localW / float32(viewport43[2]) * calcScale
 }
 
-func readMotifFightFromDef(def string) string {
+func readMotifFightInfo(def string) (fight string, localcoord [2]int32) {
+	localcoord = [2]int32{320, 240}
 	if def == "" {
-		return ""
+		return
 	}
 	tmp := def
-	var fight string
 	// Use existing path resolution logic.
 	_ = LoadFile(&tmp, []string{tmp, "", "data/"}, "", func(filename string) error {
 		if filename == "" {
@@ -6006,38 +6006,41 @@ func readMotifFightFromDef(def string) string {
 		if err != nil {
 			return err
 		}
-		// Minimal parse: scan sections until [Files], then grab "fight".
+		// Minimal parse: scan sections until both [Info] and [Files] are read.
 		lines := SplitAndTrim(NormalizeNewlines(str), "\n")
 		i := 0
-		for i < len(lines) {
+		var infoFound, filesFound bool
+		for i < len(lines) && !(infoFound && filesFound) {
 			is, name, _ := ReadIniSection(lines, &i)
 			if len(name) == 0 {
 				break
 			}
-			if strings.EqualFold(name, "Files") {
+			if !infoFound && strings.EqualFold(name, "Info") {
+				infoFound = true
+				is.ReadI32("localcoord", &localcoord[0], &localcoord[1])
+			} else if !filesFound && strings.EqualFold(name, "Files") {
+				filesFound = true
 				if v, ok := is["fight"]; ok {
 					fight = strings.TrimSpace(v)
 				}
-				break
 			}
 		}
 		return nil
 	})
-	return fight
+	return
 }
 
 func (fs *FightScreen) resolvePath() {
+	var motifFight string
+	if sys.motif.Files.Fight == "" {
+		sys.motif.resolvePath()
+		motifFight, sys.motif.Info.Localcoord = readMotifFightInfo(sys.motif.Def)
+	}
 	var v string
 	if x, ok := sys.cmdFlags["-fight"]; ok {
 		v = x
-	} else {
-		// Prefer already-parsed value.
-		v = sys.motif.Files.Fight
-		// If motif.Files.Fight is not set yet, resolve motif path and read only the [Files] fight entry from sys.motif.Def.
-		if v == "" {
-			sys.motif.resolvePath()
-			v = readMotifFightFromDef(sys.motif.Def)
-		}
+	} else if v = sys.motif.Files.Fight; v == "" {
+		v = motifFight
 	}
 	v = filepath.ToSlash(v)
 	if v == "" {
