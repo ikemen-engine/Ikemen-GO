@@ -205,9 +205,15 @@ New game modes can be added via external modules. In [this repository](https://g
 * `audioducking`: Audio Ducking
 * `stereoeffects`: Stereo Effects
 * `panningrange`: Panning Range
-* `keyboard`: Key Config
-* `gamepad`: Joystick Config
-* `inputdefault`: Reset Key/Joystick settings
+* `device`: Device (nightly build only)
+* `buttonsetup`: Battle Controls (reserved submenu) (nightly build only)
+* `keyboardmenu`: Menu Controls (reserved submenu) (nightly build only)
+* `controllermapping`: Controller Mapping (reserved submenu) (nightly build only)
+* `preferredside`: Preferred Side (nightly build only)
+* `glyphs`: Glyphs (reserved submenu; auto-populated with glyph packs) (nightly build only)
+* `vibration`: Vibration (nightly build only)
+* `commanddisplay`: Command Display (nightly build only)
+* `inputdefault`: Restore Default
 * `players`: Max Players
 * `debugkeys`: Debug Keys
 * `debugmode`: Debug Mode
@@ -222,37 +228,47 @@ New game modes can be added via external modules. In [this repository](https://g
 * `savereturn`: Save and Return
 * `return`: Return Without Saving
 
-### Key menu
+### Battle Controls
+
+Items of the `buttonsetup` submenu (nightly build only):
+
+* `activesetup`: Use Setup
+* `configall`: Config All
+* `up`, `down`, `left`, `right`, `a`, `b`, `c`, `x`, `y`, `z`, `start`, `d`, `w`, `menu`: Engine buttons
+* Any combination of engine buttons, such as `xa` or `abc`: Button combination
+* `analogemulation`: Analog Emulation (submenu, hidden for gamepads)
+* `axislsyn`, `axislsyp`, `axislsxn`, `axislsxp`, `axisrsyn`, `axisrsyp`, `axisrsxn`, `axisrsxp`, `axislt`, `axisrt`: Keys for stick directions and triggers
+* `testsetup`: Test Battle Controls
+* `restoreprevious`: Restore Previous
+* `restoredefault`: Restore Default
+* `confirmexit`: Confirm and Exit
+
+### Menu Controls and Controller Mapping
+
+Items of the `keyboardmenu` and `controllermapping` submenus (nightly build only):
 
 * `configall`: Config All
-* `up`: Up
-* `down`: Down
-* `left`: Left
-* `right`: Right
-* `a`: A
-* `b`: B
-* `c`: C
-* `x`: X
-* `y`: Y
-* `z`: Z
-* `start`: Start
-* `d`: D
-* `w`: W
-* `menu`: Menu
-* `rumble`: Rumble
-* `back`: Back
-* `page`: Page
+* `vcdpu`, `vcdpd`, `vcdpl`, `vcdpr`: D-Pad directions
+* `vca`, `vcb`, `vcx`, `vcy`, `vcstart`, `vcback`, `vclb`, `vcrb`, `vclt`, `vcrt`, `vcls`, `vcrs`: Controller buttons
+* `vclsyn`, `vclsyp`, `vclsxn`, `vclsxp`, `vcrsyn`, `vcrsyp`, `vcrsxn`, `vcrsxp`: Stick directions
+* `testmapping`: Test Menu Controls / Test Controller Mapping
+* `restoreprevious`: Restore Previous
+* `restoredefault`: Restore Default
+* `confirmexit`: Confirm and Exit
 
 ### Pause menu
 
-* `keyboard`: Key Config
-* `gamepad`: Joystick Config
-* `inputdefault`: Reset Key/Joystick settings
+* `buttonsetup`: Battle Controls (nightly build only)
+* `keyboardmenu`: Menu Controls (nightly build only)
+* `controllermapping`: Controller Mapping (nightly build only)
 * `commandlist`: Movelists
 * `characterchange`: Back to select screen
 * `exit`: Back to main menu
 * `reset`: Round Reset
 * `reload`: Rematch
+* `rematch`: Rematch (nightly build only)
+* `orderselect`: Order Select (nightly build only)
+* `stageselect`: Stage Select (nightly build only)
 
 ### Training menu
 

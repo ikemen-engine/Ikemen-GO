@@ -32,12 +32,18 @@ function main.f_fileWrite(path, str, mode)
 	file:close()
 end
 
--- returns value depending on button pressed (a = 1; a + start = 7 etc.)
+-- Palette of the button pressed this frame: the Nth button of [Select Info]
+-- palette.action picks palette N, plus 6 while palette.shift is held. 0 if none.
 function main.f_btnPalNo(p)
-	local s = 0
-	if commandGetState(p, '/s') then s = 6 end
-	for i, k in ipairs({'a', 'b', 'c', 'x', 'y', 'z'}) do
-		if commandGetState(p, k) then return i + s end
+	local sec = motif.select_info.palette
+	for i, token in ipairs(sec.action) do
+		if getActionTime(p, token) == 1 then
+			-- A mouse button picks the first palette.
+			if token:upper():find('^MOUSE:') then
+				i = 1
+			end
+			return getActionTime(p, sec.shift.action) > 0 and i + 6 or i
+		end
 	end
 	return 0
 end
@@ -49,7 +55,7 @@ function main.f_restoreInput()
 	end
 	resetRemapInput()
 	-- Restore to the base mapping captured at the mode start.
-	for i = 1, gameOption('Config.Players') do
+	for i = 1, 8 do
 		local v = main.t_baseRemapInput[i] or i
 		if i ~= v then
 			remapInput(i, v)
@@ -60,7 +66,7 @@ end
 -- capture current remap state as the "base" mapping restored after each match
 function main.f_saveBaseRemapInput()
 	main.t_baseRemapInput = {}
-	for i = 1, gameOption('Config.Players') do
+	for i = 1, 8 do
 		main.t_baseRemapInput[i] = getRemapInput(i)
 	end
 end
@@ -259,8 +265,8 @@ function hook.stop(list, name)
 	hook.lists[list][name] = nil
 end
 
--- animDraw at specified coordinates
-function main.f_animPosDraw(a, x, y, f)
+-- animDraw at specified coordinates; capture returns the drawn state for mouseOver
+function main.f_animPosDraw(a, x, y, f, capture)
 	if a == nil then
 		return
 	end
@@ -271,8 +277,9 @@ function main.f_animPosDraw(a, x, y, f)
 	if f ~= nil then
 		animSetFacing(a, f)
 	end
-	animDraw(a)
+	local drawn = animDraw(a, nil, capture == true)
 	animUpdate(a)
+	return drawn
 end
 
 -- copy table content into new table
@@ -607,6 +614,10 @@ function main.f_loadingRefresh()
 end
 
 main.pauseMenuActive = false
+main.virtualControls = {'DP_U', 'DP_D', 'DP_L', 'DP_R', 'A', 'B', 'X', 'Y', 'START', 'BACK',
+	'LB', 'RB', 'LT', 'RT', 'LS_Y-', 'LS_Y+', 'LS_X-', 'LS_X+', 'RS_Y-', 'RS_Y+', 'RS_X-', 'RS_X+', 'LS', 'RS'}
+main.engineButtons = {'up', 'down', 'left', 'right', 'a', 'b', 'c', 'x', 'y', 'z', 'start', 'd', 'w', 'menu'}
+
 require('external.script.debug')
 
 loadDebugFont(gameOption('Debug.Font'), gameOption('Debug.FontScale'))
@@ -808,7 +819,7 @@ end
 
 function main.f_materializeCharCell(row)
 	local ch = main.t_selChars[row]
-	if ch == nil or ch.playable ~= true or ch.char_ref == nil or ch.cell_data_ready then
+	if ch == nil or ch.playable ~= true or ch.char_ref == nil or ch.cell_data_ready or ch.cell_data_checked then
 		return ch and ch.cell_data_ready or false
 	end
 	local params = motif.select_info.portrait
@@ -835,15 +846,22 @@ function main.f_materializeCharCell(row)
 			animUpdate(a)
 			ch.cell_data = a
 			ch.cell_data_ready = true
+			ch.cell_data_checked = true
 			return true
 		end
 	end
+	ch.cell_data_checked = true
 	return false
+end
+
+-- True when the loaded character has no portrait for its select screen cell.
+function main.f_charCellMissing(ch)
+	return ch ~= nil and ch.cell_data_checked == true and not ch.cell_data_ready
 end
 
 function main.f_materializeStagePortrait(stageNo)
 	local st = main.t_selStages[stageNo]
-	if st == nil or st.anim_data_ready then
+	if st == nil or st.anim_data_ready or st.anim_data_checked then
 		return st and st.anim_data_ready or false
 	end
 	local function f_makeStageAnim(params, fieldName)
@@ -873,6 +891,7 @@ function main.f_materializeStagePortrait(stageNo)
 				animSetWindow(a, wnd[1], wnd[2], wnd[3], wnd[4])
 				animUpdate(a)
 				st[fieldName] = a
+				st.anim_data_found[fieldName] = true
 				return true
 			end
 		end
@@ -880,8 +899,17 @@ function main.f_materializeStagePortrait(stageNo)
 	end
 	local ok1 = f_makeStageAnim(motif.select_info.stage.portrait, "anim_data")
 	local ok2 = f_makeStageAnim(motif.vs_screen.stage.portrait, "vs_anim_data")
-	st.anim_data_ready = ok1 or ok2
+	local ok3 = f_makeStageAnim(motif.stage_select_info.portrait, "cell_data")
+	local ok4 = f_makeStageAnim(motif.stage_select_info.stage.portrait, "grid_anim_data")
+	st.anim_data_ready = ok1 or ok2 or ok3 or ok4
+	st.anim_data_checked = true
 	return st.anim_data_ready
+end
+
+-- True when the loaded stage has no portrait for fieldName.
+function main.f_stagePortraitMissing(stageNo, fieldName)
+	local st = main.t_selStages[stageNo]
+	return st ~= nil and st.anim_data_checked == true and not st.anim_data_found[fieldName]
 end
 
 function main.f_preloadTick(limit)
@@ -893,7 +921,7 @@ function main.f_preloadTick(limit)
 
 	for row, ch in ipairs(main.t_selChars) do
 		if n >= limit then break end
-		if ch.playable and ch.char_ref ~= nil and not ch.cell_data_ready then
+		if ch.playable and ch.char_ref ~= nil and not ch.cell_data_ready and not ch.cell_data_checked then
 			local state, err = getCharPreloadStatus(ch.char_ref)
 			local prev = main.preload.charState[ch.char_ref]
 			if state ~= prev then
@@ -915,7 +943,7 @@ function main.f_preloadTick(limit)
 	end
 	for stageNo, st in ipairs(main.t_selStages) do
 		if n >= limit then break end
-		if not st.anim_data_ready then
+		if not st.anim_data_ready and not st.anim_data_checked then
 			local state, err = getStagePreloadStatus(stageNo)
 			local prev = main.preload.stageState[stageNo]
 			if state ~= prev then
@@ -1177,6 +1205,11 @@ function main.f_commandLine()
 	setTeamMode(2, t_teamMode[2], t_numChars[2])
 	if gameOption('Debug.DumpLuaTables') then main.f_printTable(t, 'debug/t_quickvs.txt') end
 	local t_params = {}
+	-- Quick versus has no side select, so assign inputs as if it were disabled:
+	-- one human per side, before remapInput below gives each character its side's controls.
+	if flags['-ip'] == nil then
+		inputAutoAssign(inputBegin(), 1, 1, true)
+	end
 	-- iterate over the table in -p order ascending
 	for _, v in main.f_sortKeys(t, function(t, a, b) return t[b].num > t[a].num end) do
 		local charRef = main.f_findCharRef(v.character)
@@ -1214,7 +1247,16 @@ function main.f_commandLine()
 	end
 	hook.run("main.f_commandLine", t, flags, t_teamMode, t_numChars, t_matchWins, t_params)
 	if flags['-ip'] ~= nil then
+		-- Connecting resets menu routing. Preserve the match's input choices,
+		-- including shared Tag controls, explicit overrides and hook changes.
+		local remap = {}
+		for _, v in ipairs(t) do
+			remap[v.num] = getRemapInput(v.num)
+		end
 		enterNetPlay(flags['-ip'])
+		for pn, input in pairs(remap) do
+			remapInput(pn, input)
+		end
 		while not connected() do
 			if esc() then
 				exitNetPlay()
@@ -1278,31 +1320,44 @@ local function showSessionWarning()
 end
 
 -- warning display
-function main.f_warning(text, sec, background, overlay, titleData, textData, cancel_snd, done_snd)
+function main.f_warning(text, sec, background, overlay, titleData, textData, cancel_snd, done_snd, getValue, frameOnly, hintContext)
 	local overlay = overlay or motif.warning_info.overlay.RectData
 	local titleData = titleData or motif.warning_info.title.TextSpriteData
 	local textData = textData or motif.warning_info.text.TextSpriteData
 	local cancel_snd = cancel_snd or motif.warning_info.cancel.snd
 	local done_snd = done_snd or motif.warning_info.done.snd
-	local ret
 	textImgReset(textData)
 	textImgSetText(textData, text)
 	resetKey()
 	esc(false)
-	while true do
-		if esc() or getInput(-1, sec.menu.cancel.key) then
+	local function drawFrame()
+		if esc() or getAction(-1, sec.menu.cancel.action) then
 			esc(false)
 			sndPlay(motif.Snd, cancel_snd[1], cancel_snd[2])
-			ret = false
-			break
-		elseif getKey() ~= '' or getInput(-1, {'U', 'D', 'L', 'R', 'a', 'b', 'c', 'x', 'y', 'z', 's', 'd', 'w', 'm'}) then
-			sndPlay(motif.Snd, done_snd[1], done_snd[2])
 			resetKey()
-			ret = true
-			break
+			resetTokenGuard()
+			return true, false
+		end
+		local value = nil
+		if getValue ~= nil then
+			value = getValue()
+		elseif getAction(-1, sec.menu.done.action) then
+			value = true
+		end
+		if value ~= nil then
+			if value == false then
+				sndPlay(motif.Snd, cancel_snd[1], cancel_snd[2])
+			else
+				sndPlay(motif.Snd, done_snd[1], done_snd[2])
+			end
+			resetKey()
+			resetTokenGuard()
+			return true, value
 		end
 		-- draw clearcolor
-		clearColor(background.bgclearcolor[1], background.bgclearcolor[2], background.bgclearcolor[3])
+		if not frameOnly then
+			clearColor(background.bgclearcolor[1], background.bgclearcolor[2], background.bgclearcolor[3])
+		end
 		-- draw layerno = 0 backgrounds
 		bgDraw(background.BGDef, 0)
 		-- draw overlay
@@ -1311,58 +1366,76 @@ function main.f_warning(text, sec, background, overlay, titleData, textData, can
 		textImgDraw(titleData)
 		-- draw text
 		textImgDraw(textData)
+		-- the infobox reuses this screen, and capture mode waits for a button
+		local hint, hint2 = motif.warning_info.hint, motif.warning_info.hint2
+		if textData == motif.infobox.text.TextSpriteData then
+			hint, hint2 = motif.infobox.hint, motif.infobox.hint2
+		end
+		local context = 'default'
+		if hintContext ~= nil then
+			context = hintContext
+		elseif getValue ~= nil then
+			context = 'capture'
+		end
+		main.f_hintDraw(hint, context, nil, nil, nil, {
+			['menu.done'] = sec.menu.done.action,
+			['menu.cancel'] = sec.menu.cancel.action,
+		})
+		main.f_hintDraw(hint2, context)
 		-- draw layerno = 1 backgrounds
 		bgDraw(background.BGDef, 1)
 		-- tick preload
 		main.f_preloadTick(2)
-		-- end loop
+		return false
+	end
+	-- A pause screen supplies its own frame and background clear.
+	if frameOnly then
+		return drawFrame
+	end
+	while true do
+		local finished, value = drawFrame()
+		if finished then
+			return value
+		end
 		refresh()
 	end
-	resetTokenGuard()
-	return ret
 end
 
-function main.f_drawInput(textData, text, sec, background, overlay, defaultInput)
-	local input = defaultInput or ''
-	resetKey()
-	while true do
-		if esc() then
-			input = ''
-			break
+function main.f_inputSound(accepted)
+	local sound = accepted and motif.keyboard_info.done.snd or motif.keyboard_info.cancel.snd
+	sndPlay(motif.Snd, sound[1], sound[2])
+end
+
+-- The engine owns text editing and draws the same keyboard over Lua and native screens.
+function main.f_drawInput(text, defaultInput, frameOnly)
+	textInputStart(text, defaultInput or '')
+	if not frameOnly and not gameRunning() then
+		bgReset(motif.keyboardbgdef.BGDef)
+	end
+	local function drawFrame()
+		local finished, value, accepted = textInputPoll()
+		if finished then
+			resetKey()
+			resetTokenGuard()
+			return true, accepted and value or '', accepted
 		end
-		if getKey(sec.textinput.confirm.keycode) then
-			break
-		elseif getKey(sec.textinput.trim.keycode) then
-			input = input:sub(2)
-		elseif getKey(sec.textinput.truncate.keycode) then
-			input = input:sub(1, -2)
-		elseif getKey(sec.textinput.paste.keycode) then
-			input = input .. getClipboardString()
-		else
-			input = input .. getKeyText()
+		-- Standalone keyboard screens draw their own background outside a match.
+		-- Popups (frameOnly) overlay another screen, and a match keeps its own scene.
+		if not frameOnly and not gameRunning() then
+			local bg = motif.keyboardbgdef
+			clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
+			bgDraw(bg.BGDef, 0)
+			bgDraw(bg.BGDef, 1)
 		end
-		resetKey()
-		-- draw clearcolor
-		clearColor(background.bgclearcolor[1], background.bgclearcolor[2], background.bgclearcolor[3])
-		-- draw layerno = 0 backgrounds
-		bgDraw(background.BGDef, 0)
-		-- draw overlay
-		rectDraw(overlay)
-		-- draw text
-		textImgReset(textData)
-		textImgSetText(textData, text)
-		textImgAddText(textData, '\\n\\n' .. input)
-		textImgDraw(textData)
-		-- draw layerno = 1 backgrounds
-		bgDraw(background.BGDef, 1)
-		-- tick preload
 		main.f_preloadTick(2)
-		-- end loop
+		return false
+	end
+	if frameOnly then return drawFrame end
+	while true do
+		local finished, value = drawFrame()
+		if finished then return value end
 		refresh()
 	end
-	resetKey()
-	resetTokenGuard()
-	return input
 end
 
 -- add characters and stages using select.def
@@ -1414,6 +1487,14 @@ local function addOrderChar(mode, order, ref)
 		main.t_orderChars[mode][order] = {}
 	end
 	table.insert(main.t_orderChars[mode][order], ref)
+end
+
+local function setLockParams(group, row, entry, unlock)
+	entry.hidden = entry.hidden == 1 and 1 or 0
+	if unlock ~= '' then
+		entry.locked = true
+		main.t_unlockLua[group][row] = unlock
+	end
 end
 
 function main.f_addChar(line, playable, loading, slot)
@@ -1473,9 +1554,7 @@ function main.f_addChar(line, playable, loading, slot)
 			main.f_charParam(main.t_selChars[row], c)
 		end
 	end
-	if main.t_selChars[row].hidden == nil then
-		main.t_selChars[row].hidden = 0
-	end
+	setLockParams('chars', row, main.t_selChars[row], unlock)
 	if main.t_selChars[row].char ~= nil then
 		main.t_selChars[row].char_ref = main.t_charDef[main.t_selChars[row].char:lower()]
 	end
@@ -1500,13 +1579,10 @@ function main.f_addChar(line, playable, loading, slot)
 			table.insert(main.t_bonusChars, row - 1)
 		end
 		-- unlock
-		if unlock ~= '' then
-			-- main.t_selChars[row].unlock = unlock
-			main.t_unlockLua.chars[row] = unlock
-		end
 		-- cell data
 		main.t_selChars[row].cell_data = animNew(nil, '-1,0, 0,0, -1')
 		main.t_selChars[row].cell_data_ready = false
+		main.t_selChars[row].cell_data_checked = false
 		if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
 			main.f_syncCharPaletteData(main.t_selChars[row].char_ref)
 			main.f_materializeCharCell(row)
@@ -1537,7 +1613,7 @@ function main.f_addChar(line, playable, loading, slot)
 	return valid
 end
 
-function main.f_addStage(file, hidden, line)
+function main.f_addStage(file, line)
 	file = file:gsub('\\', '/')
 	if file:match('/$') then
 		return
@@ -1571,12 +1647,13 @@ function main.f_addStage(file, hidden, line)
 		end
 	end
 	-- anim data
-	if hidden ~= nil and hidden ~= 0 then
-		main.t_selStages[stageNo].hidden = hidden
-	end
 	main.t_selStages[stageNo].anim_data = animNew(nil, '-1,0, 0,0, -1')
 	main.t_selStages[stageNo].vs_anim_data = animNew(nil, '-1,0, 0,0, -1')
+	main.t_selStages[stageNo].cell_data = animNew(nil, '-1,0, 0,0, -1')
+	main.t_selStages[stageNo].grid_anim_data = animNew(nil, '-1,0, 0,0, -1')
 	main.t_selStages[stageNo].anim_data_ready = false
+	main.t_selStages[stageNo].anim_data_checked = false
+	main.t_selStages[stageNo].anim_data_found = {}
 	if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
 		main.f_materializeStagePortrait(stageNo)
 	end
@@ -1587,10 +1664,8 @@ end
 -- random and arcade pools keep every stage reference individually
 function main.f_addStageEntry(line, stageSlot)
 	local unlock = ''
-	local hidden = 0
 	line = line:gsub(',%s*unlock%s*=%s*(.-)%s*$', function(m1)
 		unlock = (m1 or ''):match('^%s*(.-)%s*$')
-		hidden = 1
 		return ''
 	end)
 	local row
@@ -1598,7 +1673,7 @@ function main.f_addStageEntry(line, stageSlot)
 		c = c:match('^%s*(.-)%s*$')
 		if i == 1 then
 			if c == '' then return end
-			row = main.f_addStage(c, hidden, line)
+			row = main.f_addStage(c, line)
 			if row == nil then return end
 			table.insert(main.t_includeStage[1], row)
 			table.insert(main.t_includeStage[2], row)
@@ -1621,9 +1696,7 @@ function main.f_addStageEntry(line, stageSlot)
 		main.t_orderStages[1] = main.t_orderStages[1] or {}
 		table.insert(main.t_orderStages[1], row)
 	end
-	if unlock ~= '' then
-		main.t_unlockLua.stages[row] = unlock
-	end
+	setLockParams('stages', row, st, unlock)
 	if stageSlot == nil then
 		table.insert(main.t_stageSlots, {stages = {}, slot = 1})
 		stageSlot = #main.t_stageSlots
@@ -1644,6 +1717,7 @@ end
 
 main.t_includeStage = {{}, {}} -- includestage = 1, includestage = -1
 main.t_stageSlots = {}
+main.t_stageGrid = {}
 main.t_orderChars = {default = {}}
 main.t_orderStages = {}
 main.t_bonusChars = {}
@@ -1657,6 +1731,7 @@ local section = 0
 local row = 0
 local slot = false
 local stageSlot
+local stageSlotCell = false
 local csCell = 0
 local content = main.f_fileRead(motif.files.select)
 content = content:gsub('([^\r\n;]*)%s*;[^\r\n]*', '%1')
@@ -1770,10 +1845,21 @@ for line in content:gmatch('[^\r\n]+') do
 			csCell = csCell + 1
 		end
 	elseif section == 2 then -- [ExtraStages]
+		-- Each entry or slot block takes the next grid cell, after cells marked to skip.
+		if stageSlot == nil then
+			local ssi = motif.stage_select_info
+			while true do
+				local n = #main.t_stageGrid
+				local cellCfg = ssi.cell[(n % ssi.columns) .. '-' .. math.floor(n / ssi.columns)]
+				if cellCfg == nil or not cellCfg.skip then break end
+				table.insert(main.t_stageGrid, {skip = 1})
+			end
+		end
 		local slotStart = lineCase:match('^%s*slot%s*{%s*()')
 		if slotStart ~= nil then
 			table.insert(main.t_stageSlots, {stages = {}, slot = 1})
 			stageSlot = #main.t_stageSlots
+			stageSlotCell = false
 			line = line:sub(slotStart)
 		end
 		local slotEnd = false
@@ -1785,11 +1871,20 @@ for line in content:gmatch('[^\r\n]+') do
 			end
 			-- One stage per line, the trailing comma is optional.
 			line = line:gsub(',%s*$', '')
-			if line:match('%S') then
-				main.f_addStageEntry(line, stageSlot)
+			-- The slot takes a cell once it has a valid stage that isn't excluded.
+			local stageNo = line:match('%S') and main.f_addStageEntry(line, stageSlot) or nil
+			if stageNo ~= nil and main.t_selStages[stageNo].exclude ~= 1 and not stageSlotCell then
+				table.insert(main.t_stageGrid, {group = stageSlot})
+				stageSlotCell = true
 			end
+		elseif lineCase:match('^%s*randomselect%s*$') then
+			table.insert(main.t_stageGrid, {random = true})
 		elseif line:match('%S') then
-			main.f_addStageEntry(line)
+			-- Lines that aren't valid stages, or are excluded, take no cell.
+			local stageNo = main.f_addStageEntry(line)
+			if stageNo ~= nil and main.t_selStages[stageNo].exclude ~= 1 then
+				table.insert(main.t_stageGrid, {group = main.t_selStages[stageNo].stageSlot})
+			end
 		end
 		if slotEnd then stageSlot = nil end
 	elseif section == 3 then -- [Options]
@@ -1857,7 +1952,7 @@ for i = 1, #main.t_selChars do
 	end
 end
 
--- (Re)build list of characters allowed to be randomly selected. Must be called after any unlock/hidden state changes.
+-- (Re)build list of characters allowed to be randomly selected. Must be called after any unlock state changes.
 main.t_randomChars = {}
 function main.f_updateRandomChars()
 	local t = {}
@@ -1867,7 +1962,7 @@ function main.f_updateRandomChars()
 		if ch ~= nil and ch.name ~= nil then
 			-- generate table with characters allowed to be randomly selected
 			if ch.playable
-				and (ch.hidden == nil or ch.hidden <= 1)
+				and not ch.locked
 				and (ch.exclude == nil or ch.exclude == 0) then
 				table.insert(t, i - 1)
 			end
@@ -1896,24 +1991,21 @@ function main.f_updateSelectableStages()
 		group.available = {}
 	end
 	main.t_selectableStages = {}
-	main.t_selectableStageSlots = {}
-	local seen = {}
+	-- stage ref -> stage menu position
+	main.t_selectableStageNo = {}
 	for _, v in ipairs(main.t_includeStage[2]) do
 		local st = main.t_selStages[v]
-		if st.hidden == nil or st.hidden == 0 then
+		-- Locked, hidden and excluded stages stay off the stage menu and the random pool.
+		if not st.locked and st.hidden ~= 1 and st.exclude ~= 1 then
 			table.insert(main.t_selectableStages, v)
+			main.t_selectableStageNo[v] = #main.t_selectableStages
 			-- Stages supplied by character parameters or the default fallback
 			-- have no explicit menu group
 			if st.stageSlot == nil then
 				table.insert(main.t_stageSlots, {stages = {v}, available = {}, slot = 1})
 				st.stageSlot = #main.t_stageSlots
 			end
-			local group = main.t_stageSlots[st.stageSlot]
-			table.insert(group.available, v)
-			if not seen[st.stageSlot] then
-				seen[st.stageSlot] = true
-				table.insert(main.t_selectableStageSlots, group)
-			end
+			table.insert(main.t_stageSlots[st.stageSlot].available, v)
 		end
 	end
 	for i, group in ipairs(main.t_stageSlots) do
@@ -1948,13 +2040,26 @@ if main.t_selOptions.survivalmaxmatches == nil then main.t_selOptions.survivalma
 
 hook.run("main.selectDef.defaults", main.t_selOptions)
 
+-- applies a text change to everything except inline glyph tags, which are case sensitive
+function main.f_textTransform(text, transform)
+	local parts = {}
+	local pos = 1
+	for first, tag, last in text:gmatch('()(<[^<>]+>)()') do
+		table.insert(parts, transform(text:sub(pos, first - 1)))
+		table.insert(parts, tag)
+		pos = last
+	end
+	table.insert(parts, transform(text:sub(pos)))
+	return table.concat(parts)
+end
+
 -- uppercase title
 function main.f_itemnameUpper(title, uppercase)
 	if title == nil then
 		return ''
 	end
 	if uppercase then
-		return title:upper()
+		return main.f_textTransform(title, string.upper)
 	end
 	return title
 end
@@ -1962,15 +2067,34 @@ end
 -- returns table storing menu window coordinates
 function main.f_menuWindow(t, offset)
 	local offset = offset or {0, 0}
+	local right = motif.info.localcoord[1]
+	if t.window.width ~= nil and t.window.width > 0 then
+		right = t.pos[1] + offset[1] + t.window.width
+	end
 	if t.window.visibleitems > 0 and (t.window.margins.y[1] ~= 0 or t.window.margins.y[2] ~= 0) then
 		return {
 			0,
 			math.max(0, t.pos[2] + offset[2] - t.window.margins.y[1]),
-			motif.info.localcoord[1],
+			right,
 			t.pos[2] + offset[2] + (t.window.visibleitems - 1) * t.item.spacing[2] + t.window.margins.y[2]
 		}
 	end
-	return {0, 0, motif.info.localcoord[1], motif.info.localcoord[2]}
+	return {0, 0, right, motif.info.localcoord[2]}
+end
+
+-- Apply the same clipping window to every menu text state.
+function main.f_menuWindowSet(m, clipBackgrounds)
+	local w = main.f_menuWindow(m)
+	for _, props in ipairs({m.item, m.item.active, m.item.selected, m.item.selected.active, m.item.value, m.item.value.active}) do
+		textImgSetWindow(props.TextSpriteData, w[1], w[2], w[3], w[4])
+	end
+	if clipBackgrounds then
+		for _, bg in ipairs({m.item.bg, m.item.active.bg}) do
+			for _, props in pairs(bg) do
+				animSetWindow(props.AnimData, w[1], w[2], w[3], w[4])
+			end
+		end
+	end
 end
 
 function main.f_storyboard(path)
@@ -2003,8 +2127,6 @@ function main.f_hiscore(mode, place)
 		refresh()
 	end
 end
-
-setPlayers()
 
 -- Load additional scripts
 start = require('external.script.start')
@@ -2059,6 +2181,15 @@ local function isValidIp(address)
 end
 
 function main.f_default()
+	main.runSide, main.opponentSide = 1, 2
+	main.sideSelectDone = false
+	main.sideDevices = {{}, {}}
+	main.lockedSelection = {}
+	main.lockedTeamMode = false
+	setRunSide(1)
+	if start.challenger == 0 then
+		inputResetForMenus()
+	end
 	main.aiRamp = false -- if AI ramping should be active
 	main.charparam = { -- which select.def charparam should be used
 		ai = false,
@@ -2071,6 +2202,7 @@ function main.f_default()
 	}
 	main.coop = false -- if mode should be recognized as coop
 	main.cpuSide = {false, true} -- which side is controlled by CPU
+	main.dummySide = false -- if the CPU side is a dummy without AI that a second controller can drive
 	main.dropDefeated = false -- if defeated turns members should be skipped in the next match
 	main.elimination = false -- if single lose should stop further lua execution
 	main.exitSelect = false -- if "clearing" the mode (matchno == -1) should go back to main menu
@@ -2125,6 +2257,8 @@ function main.f_default()
 	main.quickContinue = false -- if by default continuing should skip player selection
 	main.rankingCondition = false -- if winning (clearing) whole mode is needed for rankings to be saved
 	main.resetScore = false -- if loosing should set score for the next match to lose count
+	main.versusCpu = false -- if one human side is enough in versus, the CPU takes the other
+	main.versusRematch = false -- if versus stats and the rematch menu should follow the victory screen
 	main.rotationChars = false -- flags modes where gameOption('Arcade.AI.SurvivalColor') should be used instead of gameOption('Arcade.AI.RandomColor')
 	main.roundTime = gameOption('Options.Time') -- sets round time
 	main.selectMenu = {true, false} -- which team side should be allowed to select players
@@ -2193,6 +2327,8 @@ main.t_itemname = {
 			textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.arcade)
 			main.teamarcade = false
 		else -- teamarcade
+			-- Optional co-op: Single remains available when only one player joins.
+			main.coop = start.challenger == 0
 			main.teamMenu[1].simul = true
 			main.teamMenu[1].single = true
 			main.teamMenu[1].tag = true
@@ -2205,8 +2341,6 @@ main.t_itemname = {
 			main.teamarcade = true
 		end
 		main.f_setCredits()
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('arcade')
 		hook.run("main.t_itemname", t, item)
 		if start.challenger == 0 then
@@ -2227,8 +2361,6 @@ main.t_itemname = {
 		main.teamMenu[1].single = true
 		main.teamMenu[2].single = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.bonus)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('bonus')
 		hook.run("main.t_itemname", t, item)
 		return start.f_selectMode
@@ -2242,6 +2374,7 @@ main.t_itemname = {
 	['freebattle'] = function(t, item)
 		-- main.fightscreen.p1score = true
 		-- main.fightscreen.p2ailevel = true
+		main.coop = true -- Optional co-op: Single remains available when only one player joins.
 		main.motif.vsscreen = true
 		main.motif.victoryscreen = true
 		main.orderSelect[1] = true
@@ -2256,9 +2389,8 @@ main.t_itemname = {
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
 		main.teamMenu[2].turns = true
+		main.versusRematch = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.freebattle)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('freebattle')
 		hook.run("main.t_itemname", t, item)
 		return start.f_selectMode
@@ -2266,32 +2398,17 @@ main.t_itemname = {
 	-- JOIN (NEW ADDRESS)
 	['joinadd'] = function(t, item)
 		sndPlay(motif.Snd, motif[main.group].cursor.move.snd[1], motif[main.group].cursor.move.snd[2])
-		local name = main.f_drawInput(
-			motif[main.group].textinput.TextSpriteData,
-			motif[main.group].textinput.text.name,
-			motif[main.group],
-			motif[main.background],
-			motif[main.group].textinput.overlay.RectData
-		)
+		local name = main.f_drawInput(motif[main.group].textinput.text.name)
+		main.f_inputSound(name ~= '')
 		if name ~= '' then
-			sndPlay(motif.Snd, motif[main.group].cursor.move.snd[1], motif[main.group].cursor.move.snd[2])
-			local address = main.f_drawInput(
-				motif[main.group].textinput.TextSpriteData,
-				motif[main.group].textinput.text.address,
-				motif[main.group],
-				motif[main.background],
-				motif[main.group].textinput.overlay.RectData
-			)
-			if isValidIp(address) then
-				sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
+			local address = main.f_drawInput(motif[main.group].textinput.text.address)
+			local valid = isValidIp(address)
+			main.f_inputSound(valid)
+			if valid then
 				modifyGameOption('Netplay.IP.' .. name, address)
 				table.insert(t, #t, {itemname = 'ip_' .. name, displayname = name})
 				saveGameOption(getCommandLineValue("-config"))
-			else
-				sndPlay(motif.Snd, motif[main.group].cancel.snd[1], motif[main.group].cancel.snd[2])
 			end
-		else
-			sndPlay(motif.Snd, motif[main.group].cancel.snd[1], motif[main.group].cancel.snd[2])
 		end
 		hook.run("main.t_itemname", t, item)
 		return t
@@ -2319,7 +2436,8 @@ main.t_itemname = {
 		main.matchWins.tag = {1, 1}
 		main.numSimul = {2, 2}
 		main.numTag = {2, 2}
-		main.pauseMenu = false
+		main.orderSelect[1] = true
+		main.orderSelect[2] = true
 		main.persistLife = true
 		main.persistMusic = true
 		main.persistRounds = true
@@ -2328,6 +2446,7 @@ main.t_itemname = {
 		main.storyboard.gameover = true
 		main.teamMenu[1].simul = true
 		main.teamMenu[1].tag = true
+		main.teamMenu[1].turns = true
 		main.teamMenu[2].simul = true
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
@@ -2360,7 +2479,8 @@ main.t_itemname = {
 		main.motif.winscreen = true
 		main.numSimul = {2, 2}
 		main.numTag = {2, 2}
-		main.pauseMenu = false
+		main.orderSelect[1] = true
+		main.orderSelect[2] = true
 		main.resetScore = true
 		main.stageOrder = true
 		main.storyboard.credits = true
@@ -2369,6 +2489,7 @@ main.t_itemname = {
 		main.storyboard.intro = true
 		main.teamMenu[1].simul = true
 		main.teamMenu[1].tag = true
+		main.teamMenu[1].turns = true
 		main.teamMenu[2].simul = true
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
@@ -2388,7 +2509,6 @@ main.t_itemname = {
 		main.motif.victoryscreen = true
 		main.orderSelect[1] = true
 		main.orderSelect[2] = true
-		main.pauseMenu = false
 		main.selectMenu[2] = true
 		main.stageMenu = true
 		main.teamMenu[1].simul = true
@@ -2399,6 +2519,7 @@ main.t_itemname = {
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
 		main.teamMenu[2].turns = true
+		main.versusRematch = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.netplayversus)
 		setGameMode('netplayversus')
 		setHomeTeam(1)
@@ -2466,8 +2587,6 @@ main.t_itemname = {
 				break
 			end
 		end
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode(t[item].itemname)
 		hook.run("main.t_itemname", t, item)
 		return start.f_selectMode
@@ -2480,6 +2599,7 @@ main.t_itemname = {
 		main.charparam.single = true
 		main.charparam.stage = true
 		main.charparam.time = true
+		main.coop = true -- Optional co-op: Single remains available when only one player joins.
 		main.dropDefeated = true
 		main.elimination = true
 		main.exitSelect = true
@@ -2511,8 +2631,6 @@ main.t_itemname = {
 		main.teamMenu[2].tag = true
 		main.teamMenu[2].turns = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.survival)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('survival')
 		hook.run("main.t_itemname", t, item)
 		return start.f_selectMode
@@ -2540,6 +2658,8 @@ main.t_itemname = {
 		main.matchWins.tag = {1, 1}
 		main.numSimul = {2, math.min(4, gameOption('Config.Players'))}
 		main.numTag = {2, math.min(4, gameOption('Config.Players'))}
+		main.orderSelect[1] = true
+		main.orderSelect[2] = true
 		main.persistLife = true
 		main.persistMusic = true
 		main.persistRounds = true
@@ -2549,6 +2669,7 @@ main.t_itemname = {
 		main.storyboard.gameover = true
 		main.teamMenu[1].simul = true
 		main.teamMenu[1].tag = true
+		main.teamMenu[1].turns = true
 		main.teamMenu[2].simul = true
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
@@ -2581,6 +2702,8 @@ main.t_itemname = {
 		main.motif.winscreen = true
 		main.numSimul = {2, math.min(4, gameOption('Config.Players'))}
 		main.numTag = {2, math.min(4, gameOption('Config.Players'))}
+		main.orderSelect[1] = true
+		main.orderSelect[2] = true
 		main.resetScore = true
 		main.stageOrder = true
 		main.storyboard.credits = true
@@ -2589,6 +2712,7 @@ main.t_itemname = {
 		main.storyboard.intro = true
 		main.teamMenu[1].simul = true
 		main.teamMenu[1].tag = true
+		main.teamMenu[1].turns = true
 		main.teamMenu[2].simul = true
 		main.teamMenu[2].single = true
 		main.teamMenu[2].tag = true
@@ -2608,6 +2732,7 @@ main.t_itemname = {
 		main.charparam.single = true
 		main.charparam.stage = true
 		main.charparam.time = true
+		main.coop = true -- Optional co-op: Single remains available when only one player joins.
 		main.exitSelect = true
 		-- main.fightscreen.p2ailevel = true
 		-- main.fightscreen.timer = true
@@ -2634,8 +2759,6 @@ main.t_itemname = {
 		main.teamMenu[2].turns = true
 		main.f_setCredits()
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.timeattack)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('timeattack')
 		hook.run("main.t_itemname", t, item)
 		return start.f_selectMode
@@ -2648,6 +2771,7 @@ main.t_itemname = {
 		end
 		-- main.fightscreen.p1score = true
 		-- main.fightscreen.p2ailevel = true
+		main.dummySide = true
 		main.roundTime = -1
 		main.selectMenu[2] = true
 		if gameOption('Config.TrainingStage') == '' then
@@ -2663,8 +2787,6 @@ main.t_itemname = {
 		main.matchWins.single = {0, 0}
 		main.matchWins.tag = {0, 0}
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.training)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('training')
 		setHomeTeam(1)
 		hook.run("main.t_itemname", t, item)
@@ -2686,6 +2808,8 @@ main.t_itemname = {
 			main.teamMenu[2].single = true
 			textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.versus)
 		else -- teamversus
+			-- Optional co-op: Single remains available on a side with one player.
+			main.coop = start.challenger == 0
 			main.teamMenu[1].simul = true
 			main.teamMenu[1].single = true
 			main.teamMenu[1].tag = true
@@ -2699,6 +2823,8 @@ main.t_itemname = {
 		if start.challenger > 0 then
 			setGameMode('challenger')
 		else
+			main.versusCpu = true
+			main.versusRematch = true
 			setGameMode('versus')
 		end
 		setHomeTeam(1)
@@ -2716,14 +2842,19 @@ main.t_itemname = {
 		-- main.fightscreen.p2wincount = true
 		main.motif.vsscreen = true
 		main.motif.victoryscreen = true
-		main.numSimul = {2, math.min(4, math.max(2, math.ceil(gameOption('Config.Players') / 2)))}
-		main.numTag = {2, math.min(4, math.max(2, math.ceil(gameOption('Config.Players') / 2)))}
+		main.numSimul = {1, math.min(4, gameOption('Config.Players') - 1)}
+		main.numTag = {1, math.min(4, gameOption('Config.Players') - 1)}
+		main.orderSelect[1] = true
+		main.orderSelect[2] = true
 		main.selectMenu[2] = true
 		main.stageMenu = true
 		main.teamMenu[1].simul = true
 		main.teamMenu[1].tag = true
+		main.teamMenu[1].turns = true
 		main.teamMenu[2].simul = true
 		main.teamMenu[2].tag = true
+		main.teamMenu[2].turns = true
+		main.versusRematch = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.versuscoop)
 		setGameMode('versuscoop')
 		setHomeTeam(1)
@@ -2748,8 +2879,6 @@ main.t_itemname = {
 		main.teamMenu[2].tag = true
 		main.teamMenu[2].turns = true
 		textImgSetText(motif.select_info.title.TextSpriteData, motif.select_info.title.text.watch)
-		remapInput(1, getLastInputController())
-		remapInput(getLastInputController(), 1)
 		setGameMode('watch')
 		setHomeTeam(1)
 		hook.run("main.t_itemname", t, item)
@@ -2766,19 +2895,13 @@ function main.f_editIP(item, t)
 	end
 	local name = t[item].itemname:gsub('^ip_', '')
 	sndPlay(motif.Snd, motif[main.group].cursor.move.snd[1], motif[main.group].cursor.move.snd[2])
-	local address = main.f_drawInput(
-		motif[main.group].textinput.TextSpriteData,
-		motif[main.group].textinput.text.address,
-		motif[main.group],
-		motif[main.background],
-		motif[main.group].textinput.overlay.RectData,
-		gameOption('Netplay.IP.' .. name)
-	)
-	if not isValidIp(address) then
-		sndPlay(motif.Snd, motif[main.group].cancel.snd[1], motif[main.group].cancel.snd[2])
+	local address = main.f_drawInput(motif[main.group].textinput.text.address,
+		gameOption('Netplay.IP.' .. name))
+	local valid = isValidIp(address)
+	main.f_inputSound(valid)
+	if not valid then
 		return t
 	end
-	sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 	modifyGameOption('Netplay.IP.' .. name, address)
 	saveGameOption(getCommandLineValue("-config"))
 	return t
@@ -2902,11 +3025,18 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			if tbl.reset then
 				tbl.reset = false
 			else
-				main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif[main.group], motif[main.background], false)
+				local hintContext = nil
+				if bool_del and t[item].itemname:match('^ip_') then
+					hintContext = 'delete'
+				elseif main.f_hiscoreMode(t[item].itemname) ~= nil then
+					hintContext = 'hiscore'
+				end
+				main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif[main.group], motif[main.background], false,
+					{hintContext = hintContext})
 			end
 			-- While fading, ignore normal menu inputs, but still allow ESC / menu-cancel to skip the fade.
 			if fadeActive() then
-				if esc() or getInput(-1, motif[main.group].menu.cancel.key) then
+				if esc() or getAction(-1, motif[main.group].menu.cancel.action) then
 					fadeSkip()
 				end
 			elseif main.menu.f ~= nil then
@@ -2927,10 +3057,10 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					demoFrameCounter = 0
 					introWaitCycles = 0
 				end
-				local cancelInputTime = getInputTime(-1, motif[main.group].menu.cancel.key)
-				if esc() or cancelInputTime > 0 then
-					-- Only a fresh press (or Esc) backs out or moves to Exit.
-					local fresh = esc() or cancelInputTime == 1
+				-- Only a fresh press (or Esc) backs out or moves to Exit. It also picks the player whose hold is read.
+				local fresh = esc() or getAction(-1, motif[main.group].menu.cancel.action)
+				local cancelInputTime = getActionTime(-1, motif[main.group].menu.cancel.action)
+				if fresh or cancelInputTime > 0 then
 					if fresh then
 						if not bool_main then
 							sndPlay(motif.Snd, motif[main.group].cancel.snd[1], motif[main.group].cancel.snd[2])
@@ -2963,7 +3093,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					if fresh and (not bool_main or esc()) then
 						break
 					end
-				elseif not netPlay() and bool_f1 and (getKey(motif.infobox.keycode) or gameOption('Config.FirstRun')) then
+				elseif not netPlay() and bool_f1 and (getAction(-1, motif.infobox.action) or gameOption('Config.FirstRun')) then
 					if gameOption('Config.FirstRun') then
 						modifyGameOption('Config.FirstRun', false)
 						options.f_saveCfg(false)
@@ -2976,19 +3106,19 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 						motif.infobox.title.TextSpriteData,
 						motif.infobox.text.TextSpriteData
 					)
-				elseif not netPlay() and motif.attract_mode.enabled and getKey(motif.attract_mode.options.keycode) then
+				elseif not netPlay() and motif.attract_mode.enabled and getAction(-1, motif.attract_mode.options.action) then
 					main.f_default()
 					main.menu.f = main.t_itemname.options()
 					sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 					fadeOutInit(motif[main.group].fadeout.FadeData)
 					resetKey()
-				elseif bool_del and getKey(motif[main.group].menu.item.delete.keycode) then
+				elseif bool_del and getAction(-1, motif[main.group].menu.item.delete.action) then
 					tbl.items = main.f_deleteIP(item, t)
-				elseif bool_del and getKey(motif[main.group].menu.item.rename.keycode) then
+				elseif bool_del and getAction(-1, motif[main.group].menu.item.rename.action) then
 					tbl.items = main.f_editIP(item, t)
 				elseif main.f_hiscoreDisplay(t[item].itemname) then
 					demoFrameCounter = 0
-				elseif getInput(-1, motif[main.group].menu.done.key) then
+				elseif getAction(-1, motif[main.group].menu.done.action) then
 					demoFrameCounter = 0
 					local f = t[item].itemname
 					if f == 'back' then
@@ -3089,7 +3219,6 @@ end
 function main.f_start()
 	main.menu = {title = main.f_itemnameUpper(motif[main.group].title.text, motif[main.group].menu.title.uppercase), submenu = {}, items = {}}
 	main.menu.loop = main.f_createMenu(main.menu, true, main.group == 'title_info', main.group == 'title_info', false)
-	local w = main.f_menuWindow(motif[main.group].menu)
 	local t_pos = {} -- for storing current main.menu table position
 	local t_skipGroup = {}
 	local lastNum = 0
@@ -3108,7 +3237,7 @@ function main.f_start()
 			elseif c == 'storymode' and #main.t_selStoryMode == 0 then -- skip story mode if there are no story arc declared
 				t_skipGroup[c] = true
 				break
-			elseif c == 'versuscoop' and gameOption('Config.Players') < 4 then -- skip versus coop if there are not enough players
+			elseif c == 'versuscoop' and gameOption('Config.Players') < 2 then -- skip versus coop if there are not enough players
 				t_skipGroup[c] = true
 				break
 			end
@@ -3181,18 +3310,7 @@ function main.f_start()
 			end
 		end
 	end
-	textImgSetWindow(motif[main.group].menu.item.selected.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif[main.group].menu.item.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif[main.group].menu.item.value.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif[main.group].menu.item.selected.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif[main.group].menu.item.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif[main.group].menu.item.value.TextSpriteData, w[1], w[2], w[3], w[4])
-	-- for _, v in pairs(motif[main.group].menu.item.bg) do
-	-- 	animSetWindow(v.AnimData, w[1], w[2], w[3], w[4])
-	-- end
-	-- for _, v in pairs(motif[main.group].menu.item.active.bg) do
-	-- 	animSetWindow(v.AnimData, w[1], w[2], w[3], w[4])
-	-- end
+	main.f_menuWindowSet(motif[main.group].menu)
 	if gameOption('Debug.DumpLuaTables') then main.f_printTable(main.menu, 'debug/t_mainMenu.txt') end
 end
 
@@ -3232,36 +3350,29 @@ function main.f_renameReplay(item, t)
 		return t, item
 	end
 	sndPlay(motif.Snd, motif.replay_info.cursor.move.snd[1], motif.replay_info.cursor.move.snd[2])
-	local newName = main.f_drawInput(
-		motif.title_info.textinput.TextSpriteData,
-		motif.title_info.textinput.text.replay,
-		motif.title_info,
-		motif.replaybgdef,
-		motif.title_info.textinput.overlay.RectData,
-		oldName
-	)
+	local newName = main.f_drawInput(motif.title_info.textinput.text.replay, oldName)
 	newName = (newName or ''):match('^%s*(.-)%s*$')
 	newName = newName:gsub('%.[Rr][Ee][Pp][Ll][Aa][Yy]$', '')
 	if newName == '' or newName == oldName then
-		sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
+		main.f_inputSound(false)
 		return t, item
 	end
 	if newName:match('[\\/:%*%?"<>|]') then
-		sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
+		main.f_inputSound(false)
 		return t, item
 	end
 	local newFile = oldPath .. newName .. '.' .. ext
 	if main.f_fileExists(newFile) then
-		sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
+		main.f_inputSound(false)
 		return t, item
 	end
 	local ok, err = os.rename(t[item].itemname, newFile)
 	if not ok then
 		print('Unable to rename replay: ' .. t[item].itemname .. ' -> ' .. newFile .. (err and ' (' .. tostring(err) .. ')' or ''))
-		sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
+		main.f_inputSound(false)
 		return t, item
 	end
-	sndPlay(motif.Snd, motif.replay_info.cursor.done.snd[1], motif.replay_info.cursor.done.snd[2])
+	main.f_inputSound(true)
 	t[item].itemname = newFile
 	t[item].displayname = newName
 	return t, item
@@ -3269,19 +3380,7 @@ end
 
 -- replay menu
 function main.f_replay()
-	local w = main.f_menuWindow(motif.replay_info.menu)
-	textImgSetWindow(motif.replay_info.menu.item.selected.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif.replay_info.menu.item.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif.replay_info.menu.item.value.active.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif.replay_info.menu.item.value.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif.replay_info.menu.item.selected.TextSpriteData, w[1], w[2], w[3], w[4])
-	textImgSetWindow(motif.replay_info.menu.item.TextSpriteData, w[1], w[2], w[3], w[4])
-	for _, v in pairs(motif.replay_info.menu.item.bg) do
-		animSetWindow(v.AnimData, w[1], w[2], w[3], w[4])
-	end
-	for _, v in pairs(motif.replay_info.menu.item.active.bg) do
-		animSetWindow(v.AnimData, w[1], w[2], w[3], w[4])
-	end
+	main.f_menuWindowSet(motif.replay_info.menu, true)
 	textImgReset(motif.replay_info.title.TextSpriteData)
 	textImgSetText(motif.replay_info.title.TextSpriteData, main.f_itemnameUpper(motif.replay_info.title.text, motif.replay_info.menu.title.uppercase))
 	local cursorPosY = 1
@@ -3302,7 +3401,13 @@ function main.f_replay()
 	playBgm({source = "motif.replay"})
 	main.close = false
 	while true do
-		main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replaybgdef, false)
+		local hintContext = nil
+		if t[item].itemname:lower():match('%.replay$') then
+			hintContext = 'replay'
+		end
+		main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replaybgdef, false, {
+			hintContext = hintContext,
+		})
 		cursorPosY, moveTxt, item = main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replay_info.cursor)
 		if main.close and not fadeActive() then
 			bgReset(motif[main.background].BGDef)
@@ -3310,20 +3415,20 @@ function main.f_replay()
 			playBgm({source = "motif.title", interrupt = true})
 			main.close = false
 			break
-		elseif esc() or getInput(-1, motif.replay_info.menu.cancel.key) or (t[item].itemname == 'back' and getInput(-1, motif.replay_info.menu.done.key)) then
+		elseif esc() or getAction(-1, motif.replay_info.menu.cancel.action) or (t[item].itemname == 'back' and getAction(-1, motif.replay_info.menu.done.action)) then
 			sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
 			fadeOutInit(motif.replay_info.fadeout.FadeData)
 			main.close = true
-		elseif getKey(motif.replay_info.menu.item.delete.keycode) then
+		elseif getAction(-1, motif.replay_info.menu.item.delete.action) then
 			t, item = main.f_deleteReplay(item, t)
 			local visibleItems = motif.replay_info.menu.window.visibleitems
 			if visibleItems == nil or visibleItems <= 0 then
 				visibleItems = #t
 			end
 			cursorPosY = math.max(1, math.min(cursorPosY, item, visibleItems))
-		elseif getKey(motif.replay_info.menu.item.rename.keycode) then
+		elseif getAction(-1, motif.replay_info.menu.item.rename.action) then
 			t, item = main.f_renameReplay(item, t)
-		elseif getInput(-1, motif.replay_info.menu.done.key) then
+		elseif getAction(-1, motif.replay_info.menu.done.action) then
 			main.f_waitForPreloads(true)
 			sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 			if enterReplay(t[item].itemname) and synchronize() then
@@ -3342,7 +3447,7 @@ end
 function main.f_connect(server, str)
 	enterNetPlay(server)
 	while not connected() do
-		if esc() or getInput(-1, motif.title_info.menu.cancel.key) then
+		if esc() or getAction(-1, motif.title_info.menu.cancel.action) then
 			sndPlay(motif.Snd, motif.title_info.cancel.snd[1], motif.title_info.cancel.snd[2])
 			exitNetPlay()
 			return false
@@ -3361,6 +3466,7 @@ function main.f_connect(server, str)
 		textImgReset(motif.title_info.connecting.TextSpriteData)
 		textImgSetText(motif.title_info.connecting.TextSpriteData, txt)
 		textImgDraw(motif.title_info.connecting.TextSpriteData)
+		main.f_hintDraw(motif.title_info.hint, 'connecting')
 		-- draw layerno = 1 backgrounds
 		bgDraw(motif[main.background].BGDef, 1)
 		refresh()
@@ -3369,10 +3475,19 @@ function main.f_connect(server, str)
 	return true
 end
 
+local rankedModes = {}
+
 -- asserts content unlock conditions
 function main.f_unlock(permanent)
 	local refreshRandom = false
 	local stats = jsonDecode(getCommandLineValue("-stats")) or {}
+	-- The title menu only needs to know which modes have a ranking.
+	rankedModes = {}
+	for mode, data in pairs(stats.modes or {}) do
+		if type(data) == 'table' and data.ranking ~= nil then
+			rankedModes[mode] = true
+		end
+	end
 	local env = setmetatable({stats = stats}, {__index = _G})
 	for group, t in pairs(main.t_unlockLua) do
 		local t_del = {}
@@ -3386,7 +3501,7 @@ function main.f_unlock(permanent)
 			local bool = func()
 			if type(bool) == 'boolean' then
 				if group == 'chars' then
-					if main.f_unlockChar(k, bool, false) then
+					if main.f_unlockChar(k, bool) then
 						refreshRandom = true
 					end
 				elseif group == 'stages' then
@@ -3416,48 +3531,39 @@ function main.f_unlock(permanent)
 	end
 end
 
--- unlock characters (select screen grid only)
-function main.f_unlockChar(num, bool, reset)
-	local changed = false
-	if bool then
-		if main.t_selChars[num].hidden ~= 0 then
-			main.t_selChars[num].hidden_default = main.t_selChars[num].hidden
-			main.t_selChars[num].hidden = 0
-			for k, v in pairs(main.t_selChars[num]) do
-				local mode = orderParamMode(k)
-				local order = tonumber(v)
-				if mode ~= nil and order ~= nil and order < 0 then
-					main.t_selChars[num][k] = 0 - order
-					addOrderChar(mode, main.t_selChars[num][k], main.t_selChars[num].char_ref)
-				end
-			end
-			start.t_grid[main.t_selChars[num].row][main.t_selChars[num].col].hidden = main.t_selChars[num].hidden
-			if reset then start.f_resetGrid() end
-			changed = true
-		end
-	elseif main.t_selChars[num].hidden_default == nil then
+-- Sets a character or stage as locked or unlocked. Returns true if that changed.
+local function setUnlocked(entry, bool)
+	if (entry.locked == true) == not bool then
 		return false
-	elseif main.t_selChars[num].hidden ~= main.t_selChars[num].hidden_default then
-		main.t_selChars[num].hidden = main.t_selChars[num].hidden_default
-		start.t_grid[main.t_selChars[num].row][main.t_selChars[num].col].hidden = main.t_selChars[num].hidden
-		if reset then start.f_resetGrid() end
-		changed = true
 	end
-	return changed
+	entry.locked = not bool
+	return true
 end
 
--- unlock stages (stage selection menu only)
-function main.f_unlockStage(num, bool)
+-- Locks or unlocks a character. Returns true if that changed.
+function main.f_unlockChar(num, bool)
+	local ch = main.t_selChars[num]
+	if not setUnlocked(ch, bool) then
+		return false
+	end
 	if bool then
-		if main.t_selStages[num].hidden ~= 0 then
-			main.t_selStages[num].hidden_default = main.t_selStages[num].hidden
-			main.t_selStages[num].hidden = 0
-			main.f_updateSelectableStages()
+		-- Negative order params become positive once the character is unlocked.
+		for k, v in pairs(ch) do
+			local mode = orderParamMode(k)
+			local order = tonumber(v)
+			if mode ~= nil and order ~= nil and order < 0 then
+				ch[k] = 0 - order
+				addOrderChar(mode, ch[k], ch.char_ref)
+			end
 		end
-	elseif main.t_selStages[num].hidden_default == nil then
-		return
-	elseif main.t_selStages[num].hidden ~= main.t_selStages[num].hidden_default then
-		main.t_selStages[num].hidden = main.t_selStages[num].hidden_default
+	end
+	start.f_gridBuild(start.charGrid)
+	return true
+end
+
+-- Locks or unlocks a stage.
+function main.f_unlockStage(num, bool)
+	if setUnlocked(main.t_selStages[num], bool) then
 		main.f_updateSelectableStages()
 	end
 end
@@ -3465,13 +3571,18 @@ end
 main.t_hiscoreMap = {
 	teamarcade = 'arcade',
 }
-function main.f_hiscoreDisplay(itemname)
-	local stats = jsonDecode(getCommandLineValue("-stats"))
+
+function main.f_hiscoreMode(itemname)
 	local mode = main.t_hiscoreMap[itemname] or itemname
-	if not motif.hiscore_info.enabled or stats.modes == nil or stats.modes[mode] == nil or stats.modes[mode].ranking == nil then
-		return false
+	if rankedModes[mode] and motif.hiscore_info.enabled and #motif[main.group].menu.hiscore.action > 0 then
+		return mode
 	end
-	if not getInput(-1, motif[main.group].menu.hiscore.key) then
+	return nil
+end
+
+function main.f_hiscoreDisplay(itemname)
+	local mode = main.f_hiscoreMode(itemname)
+	if mode == nil or not getAction(-1, motif[main.group].menu.hiscore.action) then
 		return false
 	end
 	sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
@@ -3552,7 +3663,7 @@ function main.f_attractStart()
 			creditsCnt = getCredits()
 		end
 		-- options
-		if motif.attract_mode.enabled and getKey(motif.attract_mode.options.keycode) then
+		if motif.attract_mode.enabled and getAction(-1, motif.attract_mode.options.action) then
 			main.f_default()
 			main.menu.f = main.t_itemname.options()
 			local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
@@ -3565,8 +3676,13 @@ function main.f_attractStart()
 		end
 		-- draw layerno = 1 backgrounds
 		bgDraw(motif.attractbgdef.BGDef, 1)
+		local hintContext = 'start'
+		if getCredits() == 0 then
+			hintContext = 'insert'
+		end
+		main.f_hintDraw(motif.attract_mode.hint, hintContext)
 		-- draw fadein / fadeout
-		if not fadeOutStarted and not fadeActive() and ((getCredits() ~= 0 and getInput(-1, motif.attract_mode.start.press.key)) or (not timerActive and counter >= motif.attract_mode.start.time)) then
+		if not fadeOutStarted and not fadeActive() and ((getCredits() ~= 0 and getAction(-1, motif.attract_mode.start.press.action)) or (not timerActive and counter >= motif.attract_mode.start.time)) then
 			if getCredits() ~= 0 then
 				sndPlay(motif.Snd, motif.attract_mode.start.done.snd[1], motif.attract_mode.start.done.snd[2])
 			end
@@ -3574,7 +3690,7 @@ function main.f_attractStart()
 			fadeOutStarted = true
 		end
 		-- frame transition
-		if esc() --[[or getInput(-1, motif.attract_mode.menu.cancel.key)]] then
+		if esc() --[[or getAction(-1, motif.attract_mode.menu.cancel.action)]] then
 			esc(false)
 			return false
 		end
@@ -3699,7 +3815,7 @@ function main.f_demoCancelled()
 	elseif motif.attract_mode.enabled then
 		return getCredits() > 0
 	end
-	return getInput(-1, motif.demo_mode.cancel.key)
+	return getAction(-1, motif.demo_mode.cancel.action)
 end
 
 function main.f_demoStart()
@@ -3721,6 +3837,7 @@ function main.f_demoStart()
 		picks[side] = {ref = ch}
 	end
 	start.f_setStage()
+	start.stageScreenRef = nil
 	local proceed = true
 	local previousPlayers
 	if demo.select.enabled or demo.vsscreen.enabled then
@@ -3730,6 +3847,15 @@ function main.f_demoStart()
 			main.selectMenu = {true, true}
 			start.f_selectReset(true, true)
 			proceed = start.f_demoSelect(picks, palState)
+		end
+	end
+	-- [Demo Mode] stagescreen.enabled walks the stage grid, here or after the select screen.
+	if proceed and demo.stagescreen.enabled then
+		if not demo.select.enabled then
+			proceed = start.f_stageScreen(true) == 'done'
+		end
+		if proceed and start.stageScreenRef ~= nil then
+			start.f_setStage(start.stageScreenRef, true)
 		end
 	end
 	if proceed then
@@ -3843,6 +3969,157 @@ local function f_tweenStep(val, target, factor)
 	return newVal
 end
 
+-- Mouse targets: a screen registers what can be clicked, records what the pointer is over and
+-- syncs once per frame. See main.f_menuMouse and start.f_selectMouse.
+local maxTargets = 2 ^ 24 - 1
+
+local function namePart(name)
+	return #name .. ':' .. name
+end
+
+function main.f_mouseContext(name, items)
+	local parts = {namePart(name)}
+	for _, item in ipairs(items) do
+		parts[#parts + 1] = namePart(item.paramname or item.itemname)
+	end
+	return table.concat(parts)
+end
+
+-- Clear this frame's targets while keeping the saved network IDs.
+function main.f_mouseReset(screen, context)
+	if screen == nil or screen.context ~= context then
+		screen = {context = context, wireContext = namePart(context), ids = {}, names = {}}
+	end
+	screen.targets, screen.hover, screen.priority = {}, nil, 0
+	screen.count, screen.changed = 0, false
+	return screen
+end
+
+-- Register targets on both peers, whether or not the local mouse is over them.
+function main.f_mouseAdd(screen, name, value)
+	assert(type(name) == 'string' and name ~= '' and value ~= nil, 'mouse target needs a name and value')
+	assert(screen.targets[name] == nil, 'duplicate mouse target: ' .. name)
+	screen.targets[name] = value
+	screen.count = screen.count + 1
+	screen.changed = screen.changed or screen.ids[name] == nil
+	return name
+end
+
+-- Higher priority wins. Later hits break ties.
+function main.f_mouseHit(screen, name, inside, priority)
+	priority = priority or 0
+	if inside and mouseActive() and (screen.hover == nil or priority >= screen.priority) then
+		screen.hover, screen.priority = name, priority
+	end
+end
+
+-- Sort names only when the target list changes, so both peers use the same IDs.
+function main.f_mouseSync(screen, player, first)
+	if screen.changed or screen.count ~= #screen.names then
+		assert(screen.count <= maxTargets, 'too many mouse targets')
+		screen.names, screen.ids = {}, {}
+		for name in pairs(screen.targets) do
+			screen.names[#screen.names + 1] = name
+		end
+		table.sort(screen.names)
+		local parts = {namePart(screen.context)}
+		for id, name in ipairs(screen.names) do
+			screen.ids[name] = id
+			parts[#parts + 1] = namePart(name)
+		end
+		screen.wireContext = table.concat(parts)
+	end
+	local id, moved, owner = mouseSync(screen.wireContext, screen.ids[screen.hover] or 0, player or -1, first)
+	return screen.targets[screen.names[id]], moved, owner
+end
+
+-- The row background under the pointer. The one drawn on top wins.
+function main.f_menuMouseBg(backgrounds)
+	local target = nil
+	for i = #backgrounds, 1, -1 do
+		local bg = backgrounds[i]
+		if (target == nil or bg.layerno > target.layerno) and mouseOver(bg.anim, bg.pixels ~= false) then
+			target = bg
+		end
+	end
+	return target and target.item
+end
+
+-- Modules add named targets to this screen before its single sync call.
+function main.f_menuMouse(t, item, sec)
+	if not mouseActive() and not netPlay() then return nil, 0 end
+	local data, m = sec.mouseData, sec.menu or sec
+	local ready = data ~= nil and data.items == t
+	local context = ready and data.context or main.f_mouseContext('menu', t)
+	local screen = main.f_mouseReset(sec.mouseScreen, context)
+	sec.mouseScreen = screen
+	local function rowName(index) return 'row:' .. index end
+	for i, row in ipairs(t) do
+		if not row.itemname:match('^spacer%d*$') then
+			main.f_mouseAdd(screen, rowName(i), {kind = 'row', item = i})
+		end
+	end
+	main.f_mouseAdd(screen, 'scroll:up', {kind = 'scroll', direction = -1})
+	main.f_mouseAdd(screen, 'scroll:down', {kind = 'scroll', direction = 1})
+	if ready then
+		for _, extra in ipairs(data.targets) do
+			assert(type(extra.item) == 'string' or type(extra.item) == 'number', 'mouse target item needs a string or number')
+			local name = 'extra:' .. type(extra.item) .. ':' .. tostring(extra.item)
+			if screen.targets[name] == nil then
+				main.f_mouseAdd(screen, name, {
+					kind = 'extra', item = extra.item, action = extra.action,
+					onClick = extra.onClick, click = extra.click,
+				})
+			end
+		end
+	end
+	if ready and mouseActive() then
+		for _, direction in ipairs({'down', 'up'}) do
+			main.f_mouseHit(screen, 'scroll:' .. direction, data[direction] and mouseOver(m.arrow[direction].AnimData), 5)
+		end
+		if screen.hover == nil then
+			for i = #t, 1, -1 do
+				local bounds = data.rows[i]
+				if bounds ~= nil and screen.targets[rowName(i)] ~= nil then
+					local inside = mouseOver(m.boxcursor.RectData,
+						bounds[1], bounds[2], bounds[3], bounds[4], m.item.TextSpriteData)
+					main.f_mouseHit(screen, rowName(i), inside, i == item and 4 or 3)
+				end
+			end
+		end
+		if screen.hover == nil then
+			local extra = main.f_menuMouseBg(data.targets)
+			if extra ~= nil then
+				main.f_mouseHit(screen, 'extra:' .. type(extra) .. ':' .. tostring(extra), true, 2)
+			end
+		end
+		if screen.hover == nil then
+			local background = main.f_menuMouseBg(data.backgrounds)
+			if background ~= nil and screen.targets[rowName(background)] ~= nil then
+				main.f_mouseHit(screen, rowName(background), true, 1)
+			end
+		end
+	end
+	hook.run('main.menu.mouse', screen, t, sec, ready and data or nil)
+	local target, moved, player = main.f_mouseSync(screen)
+	if player == 0 or not ready then return nil, 0 end
+	for _, wheel in ipairs({{m.previous.action, -1}, {m.next.action, 1}}) do
+		if mouseTake(wheel[1], player) then return nil, wheel[2] end
+	end
+	if target ~= nil and target.kind == 'row' then
+		if target.item == item then return nil, 0 end
+		if mouseTake(data.done, player) or moved then return target.item, 0 end
+		return nil, 0
+	end
+	local clicked = mouseTake(target and target.click or data.done, player)
+	if target ~= nil and target.click ~= nil then mouseTake(data.done, player) end
+	if not clicked or target == nil then return nil, 0 end
+	if target.kind == 'scroll' then return nil, target.direction end
+	if target.action ~= nil then mousePress(player, target.action) end
+	if target.onClick ~= nil then target.onClick(player) end
+	return nil, 0, target.item
+end
+
 -- common menu calculations
 function main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, sec, cursorParams, forcedDir)
 	local m = sec.menu or sec
@@ -3854,85 +4131,76 @@ function main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, sec, cursorParams, 
 			slideOffset = 0
 		}
 	end
+	main.menuWrapped = false
+	if #t == 0 then
+		sec.menuTweenData = {currentPos = 0, targetPos = 0, slideOffset = 0}
+		return 1, 0, 1
+	end
+	-- Show all rows when visibleitems is zero or negative.
+	local visible = (m.window and m.window.visibleitems) or #t
+	if visible <= 0 then
+		visible = #t
+	end
+	local maxFirst = math.max(1, #t - visible + 1)
+	item = math.max(1, math.min(item, #t))
 	local item_before = item
-	local startItem = 1
-	for _, v in ipairs(t) do
-		if not v.itemname:match("^spacer%d*$") then
+	local first = math.max(1, math.min(item - cursorPosY + 1, maxFirst))
+	-- A forced direction overrides input: 1 moves down, -1 moves up, and 0 stops.
+	local moveDir = forcedDir or 0
+	local skip = nil -- direction to skip spacers when input didn't move the cursor
+	if forcedDir == nil then
+		local clicked, scroll, extra = main.f_menuMouse(t, item, sec)
+		sec.mouseClicked = extra
+		if clicked ~= nil then
+			item = clicked
+			sndPlay(motif.Snd, cursorParams.move.snd[1], cursorParams.move.snd[2])
+		elseif scroll ~= 0 then
+			-- Mouse scrolling moves the list. The cursor only moves to stay on screen.
+			first = math.max(1, math.min(first + scroll, maxFirst))
+			if item > first + visible - 1 then
+				item, skip = first + visible - 1, -1
+			elseif item < first then
+				item = first
+			end
+		elseif getAction(-1, m.next.action) then
+			moveDir = 1
+		elseif getAction(-1, m.previous.action) then
+			moveDir = -1
+		end
+	end
+	-- Skip spacers without looping forever if every row is a spacer.
+	local candidate = item
+	local wrapped = false
+	if moveDir ~= 0 then
+		candidate = candidate + moveDir
+	end
+	for _ = 1, #t do
+		if candidate < 1 or candidate > #t then
+			if m.wrap == false then break end
+			candidate = candidate < 1 and #t or 1
+			wrapped = true
+		end
+		if not t[candidate].itemname:match("^spacer%d*$") then
+			item = candidate
+			main.menuWrapped = wrapped
 			break
 		end
-		startItem = startItem + 1
+		candidate = candidate + (skip or (moveDir == -1 and -1 or 1))
 	end
-	-- effective visible-items: treat 0 / nil as "all items"
-	local visible = #t
-	if m.window and m.window.visibleitems ~= nil then
-		if m.window.visibleitems > 0 then
-			visible = m.window.visibleitems
-		end
+	if item ~= item_before and forcedDir == nil and moveDir ~= 0 then
+		sndPlay(motif.Snd, cursorParams.move.snd[1], cursorParams.move.snd[2])
 	end
-	-- movement: forcedDir: 1 = next (down), -1 = previous (up), 0/nil = no forced move
-	local moveDir = 0
-	if forcedDir ~= nil then
-		moveDir = forcedDir
-	elseif getInput(-1, m.next.key) then
-		moveDir = 1
-	elseif getInput(-1, m.previous.key) then
-		moveDir = -1
-	end
-	if moveDir == 1 then
-		if forcedDir == nil then
-			sndPlay(motif.Snd, cursorParams.move.snd[1], cursorParams.move.snd[2])
-		end
-		while true do
-			item = item + 1
-			if cursorPosY < visible then
-				cursorPosY = cursorPosY + 1
-			end
-			if t[item] == nil or not t[item].itemname:match("^spacer%d*$") then
-				break
-			end
-		end
-	elseif moveDir == -1 then
-		if forcedDir == nil then
-			sndPlay(motif.Snd, cursorParams.move.snd[1], cursorParams.move.snd[2])
-		end
-		while true do
-			item = item - 1
-			if cursorPosY > startItem then
-				cursorPosY = cursorPosY - 1
-			end
-			if t[item] == nil or not t[item].itemname:match("^spacer%d*$") then
-				break
-			end
-		end
-	end
-	main.menuWrapped = false
-	if item > #t or (item == 1 and t[item].itemname:match("^spacer%d*$")) then
-		item = 1
-		while true do
-			if not t[item].itemname:match("^spacer%d*$") or item >= #t then break end
-			item = item + 1
-		end
-		cursorPosY = item
+	if main.menuWrapped then
+		first = moveDir == -1 and math.max(1, item - visible + 1) or 1
 		if m.tween.wrap.snap then
 			main.menuSnap = true
 		end
-		main.menuWrapped = true
-	elseif item < 1 then
-		item = #t
-		while true do
-			if not t[item].itemname:match("^spacer%d*$") or item <= 1 then break end
-			item = item - 1
-		end
-		if item > visible then
-			cursorPosY = visible
-		else
-			cursorPosY = item
-		end
-		if m.tween.wrap.snap then
-			main.menuSnap = true
-		end
-		main.menuWrapped = true
+	elseif moveDir ~= 0 and m.window.scrollmode == 'immediate' then
+		-- Scroll first. Move the cursor when the window reaches either end.
+		first = math.max(1, math.min(first + item - item_before, maxFirst))
 	end
+	first = math.max(1, math.min(math.max(first, item - visible + 1), item, maxFirst))
+	cursorPosY = item - first + 1
 	-- Reset active background animation when cursor selection changes
 	if item_before ~= item and t ~= nil and t[item] ~= nil then
 		local bgTable = m.item and m.item.active and m.item.active.bg
@@ -3944,23 +4212,8 @@ function main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, sec, cursorParams, 
 			end
 		end
 	end
-	-- compute target: determine first visible item to keep cursor at row `cursorPosY`, clamp to valid range, and convert to pixel offset
-	local spacing = m.item.spacing[2]
-	-- max index that can appear at the top of the window
-	local maxFirst = math.max(1, #t - visible + 1)
 	local t_factor = m.tween.factor
-
-	-- which list index should be drawn on the very first row
-	local desiredFirst = item - cursorPosY + 1
-	-- clamp so we never scroll before the first row or past the end
-	if desiredFirst < 1 then
-		desiredFirst = 1
-	elseif desiredFirst > maxFirst then
-		desiredFirst = maxFirst
-	end
-
-	-- Measure scroll offset from the first drawn row.
-	local targetMove = (desiredFirst - 1) * spacing
+	local targetMove = (first - 1) * m.item.spacing[2]
 	-- update target and offset if changed, snap immediately if requested, otherwise apply tween or direct move
 	if sec.menuTweenData.targetPos ~= targetMove then
 		sec.menuTweenData.targetPos = targetMove
@@ -3986,6 +4239,88 @@ function main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, sec, cursorParams, 
 	return cursorPosY, moveTxt, item
 end
 
+-- Draws a menu hint.
+function main.f_hintDraw(hint, context, values, device, side, actions)
+	if hint == nil then
+		return
+	end
+	textImgReset(hint.TextSpriteData)
+	if device ~= nil then
+		textImgSetGlyphDevice(hint.TextSpriteData, device)
+	end
+	context = context or 'default'
+	-- Hint text: <pack>.<context> while the device shown uses that pack, else <context>.
+	local pack = inputGetGlyphPack(device or 0)
+	local text = (pack ~= '' and hint.text[context == 'default' and pack or pack .. '.' .. context])
+		or hint.text[context] or hint.text.default or ''
+	if actions ~= nil then
+		-- Shared popups use the caller's menu keys, not the Warning Info section.
+		text = text:gsub('<action:([^>]+)>', function(name)
+			if actions[name] == nil then
+				return '<action:' .. name .. '>'
+			end
+			return '<control:' .. table.concat(actions[name], ',') .. '>'
+		end)
+	end
+	if side ~= nil then
+		-- The same human can select a CPU team with that team's menu keys.
+		text = text:gsub('<action:player%.', '<action:p' .. side .. '.')
+		text = text:gsub(',player%.', ',p' .. side .. '.')
+	end
+	if values ~= nil then
+		text = main.f_formatBySpec(text, values)
+	end
+	textImgSetText(hint.TextSpriteData, text)
+	textImgDraw(hint.TextSpriteData)
+end
+
+-- Draw plain labels or columns aligned within the menu width.
+-- Column alignment is 1 for left, 0 for center, and -1 for right.
+function main.f_menuItemTextDraw(row, props, m, x, y)
+	local sprite = props.TextSpriteData
+	local columns = row.columns
+	if columns == nil then
+		local text = row.itemname:match("^spacer%d*$") and '' or row.displayname
+		columns = {{text = text}}
+	end
+	local width = m.window.width or 0
+	if width <= 0 then
+		width = motif.info.localcoord[1] - m.pos[1]
+	end
+	local lengthOffset, previousAlign = 0, nil
+	for _, col in ipairs(columns) do
+		textImgReset(sprite)
+		textImgSetGlyphDevice(sprite, row.glyphDevice or 0)
+		local text = main.f_itemnameUpper(col.text, m.item.uppercase)
+		local alignOffset = 0
+		if col.align ~= nil then
+			if col.align ~= previousAlign then
+				lengthOffset = 0
+				previousAlign = col.align
+			end
+			if col.align == 0 then
+				alignOffset = width * 0.5
+			elseif col.align == -1 then
+				alignOffset = width - 1 -- Match Mugen's extra pixel when flipping.
+			end
+			textImgSetAlign(sprite, col.align == 0 and lengthOffset ~= 0 and 1 or col.align)
+		end
+		textImgAddPos(sprite, x + alignOffset + lengthOffset, y)
+		textImgSetText(sprite, text)
+		textImgDraw(sprite)
+		if col.align ~= nil then
+			local textWidth = textImgGetTextWidth(sprite, text) * props.scale[1]
+			if col.align == 0 and lengthOffset == 0 then
+				lengthOffset = lengthOffset + textWidth / 2
+			elseif col.align == -1 then
+				lengthOffset = lengthOffset - textWidth
+			else
+				lengthOffset = lengthOffset + textWidth
+			end
+		end
+	end
+end
+
 -- common menu draw
 function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear, opts)
 	main.f_preloadTick(2)
@@ -3995,10 +4330,21 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	--   skipBG0, skipBG1         : skip bg layer 0 / 1
 	--   skipTitle                : skip drawing the title
 	--   forceInactive            : treat "selected" row as inactive (no highlight, no cursor)
+	--   mouseTargets             : clickable anims with item, anim, layerno, action or onClick
+	--   mouseContext             : a shared name for this screen
+	--   hintDevice               : device whose buttons the hint shows, instead of the one used last
 	opts = opts or {}
 	local offx = opts.offx or 0
 	local offy = opts.offy or 0
-	local forceInactive = (opts.forceInactive == true)
+	local forceInactive = opts.forceInactive == true or t[item] == nil
+		or t[item].itemname:match("^spacer%d*$") ~= nil
+	-- Where the rows were drawn, for main.f_menuMouse.
+	local trackMouse = mouseEnabled() or netPlay()
+	sec.mouseData = trackMouse and {
+		items = t, rows = {}, backgrounds = {}, targets = opts.mouseTargets or {},
+		context = opts.mouseContext or main.f_mouseContext('menu', t),
+		done = (opts.hintActions or {})['menu.done'] or m.done.action,
+	} or nil
 
 	-- effective visible-items: treat 0 or 'unlimitedItems' as "all"
 	local visible = (m.window and m.window.visibleitems) or #t
@@ -4006,11 +4352,12 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 		visible = #t
 	end
 
-	if not skipClear then
+	-- A menu without a background draws over the current screen.
+	if bg ~= nil and not skipClear then
 		clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
 	end
 	-- draw layerno = 0 backgrounds
-	if not opts.skipBG0 then
+	if bg ~= nil and not opts.skipBG0 then
 		bgDraw(bg.BGDef, 0)
 	end
 
@@ -4046,14 +4393,16 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	-- helper that draws a single item either as active or inactive
 	local function drawItem(i, isActive)
 		local itemData = t[i]
-		-- display name
-		local displayname = main.f_itemnameUpper(itemData.displayname, m.item.uppercase)
-		if itemData.itemname:match("^spacer%d*$") then
-			displayname = ""
-		end
 		-- shared position
 		local posX = offx + (i - 1) * m.item.spacing[1]
 		local posY = offy + (i - 1) * m.item.spacing[2] - moveTxt
+		if trackMouse and not forceInactive and not itemData.itemname:match('^spacer%d*$') then
+			local c = m.boxcursor.coords
+			sec.mouseData.rows[i] = {
+				m.pos[1] + posX + c[1], m.pos[2] + posY + c[2],
+				m.pos[1] + posX + c[3] + 1, m.pos[2] + posY + c[4] + 1,
+			}
+		end
 		-- background params
 		local bgTable = isActive and m.item.active.bg or m.item.bg
 		local params = bgTable[itemData.paramname] or bgTable.default
@@ -4064,38 +4413,26 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 			bgPosX = bgPosX + (i - 1) * bgTable.default.spacing[1]
 			bgPosY = bgPosY + (i - 1) * bgTable.default.spacing[2] - moveTxt
 		end
-		main.f_animPosDraw(params.AnimData, bgPosX, bgPosY)
-		-- text sprite for label
-		local labelSprite
-		if itemData.selected then
-			labelSprite = isActive and m.item.selected.active.TextSpriteData or m.item.selected.TextSpriteData
-		else
-			labelSprite = isActive and m.item.active.TextSpriteData or m.item.TextSpriteData
+		-- Keep the drawn position even when several rows share one animation.
+		local drawn = main.f_animPosDraw(params.AnimData, bgPosX, bgPosY, nil, trackMouse and sec.mouseData.rows[i] ~= nil)
+		if drawn ~= nil then
+			table.insert(sec.mouseData.backgrounds, {item = i, anim = drawn, layerno = params.layerno})
 		end
-		textImgReset(labelSprite)
-		textImgAddPos(labelSprite, posX, posY)
-		textImgSetText(labelSprite, displayname)
-		textImgDraw(labelSprite)
-		-- value / info sprites
+		-- text sprite for label
+		local labelProps
+		if itemData.selected then
+			labelProps = isActive and m.item.selected.active or m.item.selected
+		else
+			labelProps = isActive and m.item.active or m.item
+		end
+		main.f_menuItemTextDraw(itemData, labelProps, m, posX, posY)
+		-- value sprite
 		if itemData.vardisplay ~= nil then
-			if itemData.conflict and m.item.value.conflict and m.item.value.conflict.TextSpriteData then
-				local spr = m.item.value.conflict.TextSpriteData
-				textImgReset(spr)
-				textImgAddPos(spr, posX, posY)
-				textImgSetText(spr, itemData.vardisplay)
-				textImgDraw(spr)
-			else
-				local spr = isActive and m.item.value.active.TextSpriteData or m.item.value.TextSpriteData
-				textImgReset(spr)
-				textImgAddPos(spr, posX, posY)
-				textImgSetText(spr, itemData.vardisplay)
-				textImgDraw(spr)
-			end
-		elseif itemData.infodisplay ~= nil then
-			local spr = isActive and m.item.info.active.TextSpriteData or m.item.info.TextSpriteData
+			local spr = isActive and m.item.value.active.TextSpriteData or m.item.value.TextSpriteData
 			textImgReset(spr)
 			textImgAddPos(spr, posX, posY)
-			textImgSetText(spr, itemData.infodisplay)
+			textImgSetGlyphDevice(spr, itemData.glyphDevice or 0)
+			textImgSetText(spr, itemData.vardisplay)
 			textImgDraw(spr)
 		end
 	end
@@ -4145,13 +4482,14 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	end
 	-- draw menu cursor
 	if m.boxcursor.visible and not fadeActive() and not forceInactive then
-		local x1 = offx + m.pos[1] + m.boxcursor.coords[1] + (cursorPosY - 1) * m.item.spacing[1]
+		local x1 = offx + m.pos[1] + m.boxcursor.coords[1] + (item - 1) * m.item.spacing[1]
 		local y1 = sec.boxCursorData.offsetY
 		local w = m.boxcursor.coords[3] - m.boxcursor.coords[1] + 1
 		local h = m.boxcursor.coords[4] - m.boxcursor.coords[2] + 1
 		rectSetWindow(m.boxcursor.RectData, x1, y1, x1 + w, y1 + h)
 		rectUpdate(m.boxcursor.RectData)
 		rectDraw(m.boxcursor.RectData)
+		if trackMouse then sec.mouseData.rows[item] = {x1, y1, x1 + w, y1 + h} end
 	end
 	-- draw scroll arrows
 	if #t > visible then
@@ -4160,12 +4498,14 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 			animAddPos(m.arrow.up.AnimData, offx, offy)
 			animUpdate(m.arrow.up.AnimData)
 			animDraw(m.arrow.up.AnimData)
+			if trackMouse then sec.mouseData.up = not forceInactive end
 		end
 		if item >= cursorPosY and item + visible - cursorPosY < #t then
 			animReset(m.arrow.down.AnimData, {'pos'})
 			animAddPos(m.arrow.down.AnimData, offx, offy)
 			animUpdate(m.arrow.down.AnimData)
 			animDraw(m.arrow.down.AnimData)
+			if trackMouse then sec.mouseData.down = not forceInactive end
 		end
 	end
 	-- draw credits text
@@ -4175,7 +4515,7 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 		textImgDraw(motif.attract_mode.credits.TextSpriteData)
 	end
 	-- draw layerno = 1 backgrounds
-	if not opts.skipBG1 then
+	if bg ~= nil and not opts.skipBG1 then
 		bgDraw(bg.BGDef, 1)
 	end
 	-- draw footer
@@ -4185,10 +4525,63 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 		textImgDraw(sec.footer.info.TextSpriteData)
 		textImgDraw(sec.footer.version.TextSpriteData)
 	end
+	main.f_hintDraw(opts.hint or sec.hint, opts.hintContext, nil, opts.hintDevice, nil, opts.hintActions)
+	-- Description of the highlighted item, keyed by its paramname.
+	main.f_menuItemHintDraw(m.hint, t[item])
 	-- frame transition
 	if not skipClear then
 		refresh()
 	end
+end
+
+-- Draws the item description, checking the full path, shorter paths, then the name.
+-- List rows fall back to "<parent>_item". %s becomes the item name.
+function main.f_menuItemHintDraw(hint, item)
+	if hint == nil or item == nil or hint.text == nil then
+		return
+	end
+	local text = nil
+	local tail = item.paramname
+	while text == nil and tail ~= nil and tail ~= '' do
+		text = hint.text[tail]
+		tail = tail:match('^[^_]+_(.+)$')
+	end
+	if text == nil and item.itemname ~= nil then
+		text = hint.text[item.itemname]
+	end
+	if text == nil and item.paramname ~= nil and item.paramname ~= '' then
+		-- Dynamic list rows (like shaders) share one "<parent>_item" entry.
+		-- Walk the path up by "_" so filenames containing "_" still resolve.
+		local parents = {}
+		local parent = item.paramname:match('^(.+)_[^_]+$')
+		while parent ~= nil do
+			table.insert(parents, parent)
+			parent = parent:match('^(.+)_[^_]+$')
+		end
+		-- Full parent paths win, then the same paths with leading parts dropped, down to the leaf.
+		for _, p in ipairs(parents) do
+			text = text or hint.text[p .. '_item']
+		end
+		for _, p in ipairs(parents) do
+			local tail = p:match('^[^_]+_(.+)$')
+			while text == nil and tail ~= nil do
+				text = hint.text[tail .. '_item']
+				tail = tail:match('^[^_]+_(.+)$')
+			end
+		end
+	end
+	text = text or hint.text.default
+	local sprite = hint.TextSpriteData
+	if text == nil then
+		return
+	end
+	if item.displayname ~= nil and text:find('%%s') ~= nil then
+		text = string.format(text, item.displayname)
+	end
+	textImgReset(sprite)
+	textImgSetGlyphDevice(sprite, 0)
+	textImgSetText(sprite, tostring(text):gsub('\\n', '\n'))
+	textImgDraw(sprite)
 end
 
 -- force menu to snap, boxcursor snaps if enabled
@@ -4289,7 +4682,7 @@ if gameOption('Debug.DumpLuaTables') then
 	main.f_printTable(main.t_includeStage, "debug/t_includeStage.txt")
 	main.f_printTable(main.t_selectableStages, "debug/t_selectableStages.txt")
 	main.f_printTable(main.t_stageSlots, "debug/t_stageSlots.txt")
-	main.f_printTable(main.t_selectableStageSlots, "debug/t_selectableStageSlots.txt")
+	main.f_printTable(main.t_stageGrid, "debug/t_stageGrid.txt")
 	main.f_printTable(main.t_selGrid, "debug/t_selGrid.txt")
 	main.f_printTable(main.t_unlockLua, "debug/t_unlockLua.txt")
 	main.f_printTable(loadGameOption(), "debug/config.txt")

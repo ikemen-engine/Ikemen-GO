@@ -17,7 +17,7 @@ This order serves to minimize the mechanical differences between characters figh
 
 # <a name="challenger">Challenger match</a>
 
-During Arcade or Team Arcade, another player can interrupt the current run by pressing Start on a different controller. This triggers a challenger match, where the original Arcade player stays on the P1 side and the interrupting player joins as P2.
+During Arcade or Team Arcade, another player can interrupt the current run by pressing Start on a controller that isn't playing. This triggers a challenger match, where the interrupting player takes the side opposite the Arcade player. A co-op run can't be interrupted.
 
 After the challenger match ends, the winner takes control of the Arcade run. They are sent back through the appropriate selection flow (Character Select for Arcade, or Team/Character Select for Team Arcade), and then the run resumes from the exact point where it was interrupted.
 
@@ -310,72 +310,14 @@ Because of this change and to maintain backward compatibility, Mugen characters 
 > [!NOTE]
 > For these reasons, frame data scripts developed for Mugen may be off by 1 frame when used in Ikemen GO.
 
-# <a name="gamepads">Gamepads (GameControllerDb.txt)</a>
+# <a name="gamepads">Gamepads</a>
 
-IKEMEN GO uses **SDL's GameController system** for gamepads. SDL turns your device's **raw hardware inputs** into a **standardized controller layout** (A/B/X/Y, Back/Start, L1/R1, etc.) using a mapping database.
+IKEMEN GO reads gamepads through SDL. Controllers in SDL's database (`external/gamecontrollerdb.txt`, rebuilt with every build from SDL3's built-in mappings plus the community SDL_GameControllerDB) get the standard layout (A/B/X/Y, Back/Start, LB/RB, sticks and triggers) automatically. Any other controller is read as a raw joystick and can be set up in game, without external tools.
 
-That means there are **two separate layers** you can change:
+Controls are set in **Options → Input Settings**:
 
-1) **IKEMEN GO bindings** (what action Light Kick / Menu / etc. is bound to)
-2) **SDL controller mapping** (what your physical button is considered: A vs B vs X vs Y, which axis is "left stick", etc.)
-
----
-
-## In-game bindings
-
-Use this when the controller works and the buttons are *basically correct*, but you want different actions.
-
-* Go to **Options → Input Settings → Joystick Config**
-* Bind IKEMEN GO actions to the standardized SDL buttons.
-
-This does **not** fix a controller whose physical buttons are being interpreted as the wrong SDL buttons.
-
----
-
-## <a name="gamepads_fix">SDL raw remapping (fix wrong buttons / controller not detected)</a>
-
-Use this when:
-
-* IKEMEN GO shows **Controller not detected**, or
-* The controller is detected but **face buttons / triggers / d-pad / axes are wrong** (swapped, mismatched, inverted, etc.)
-
-SDL mappings are stored/overridden here:
-
-* `external/gamecontrollerdb.txt`
-
-### Steps
-
-1) **Connect the controller**
-   * Plug it in and make sure the OS sees it (see troubleshooting if needed).
-
-2) **Generate an SDL mapping line**
-   * Use the SDL Gamepad Tool:
-     https://generalarcade.com/gamepadtool/
-   * Follow the prompts and copy the resulting **single-line mapping string**.
-
-3) **Add/replace the mapping in IKEMEN GO**
-   * Open: `external/gamecontrollerdb.txt`
-   * Paste the mapping on a **new line**.
-   * If a line already exists for the same device, **remove the old one** (duplicates can cause confusing results).
-   * Save.
-
-4) **Restart IKEMEN GO**
-   * Fully close and re-open.
-
-5) **Rebind actions (optional)**
-   * Back to **Options → Input Settings → Joystick Config** to bind game actions.
-
-### <a name="gamepads_submit">Submit your mapping upstream</a>
-
-If your mapping is accepted into SDL's community database, future Ikemen GO builds (that always ship latest SDL mappings) will recognize your controller without manual edits.
-
-Submit here:
-https://github.com/mdqinc/SDL_GameControllerDB
-
-Include:
-* the mapping line from the tool
-* adapter/controller name (example: `"SANWA SUPPLY JY-PSUAD2 + DUALSHOCK 2"`)
-* platform (Windows)
+* **Controller Mapping** decides which physical input counts as which standard button, stick or trigger. Use it when buttons are swapped or wrong, or to set up a controller SDL doesn't know. **Test Controller Mapping** shows what each input is read as.
+* **Battle Controls** decides which standard button presses which game button (Light Kick, Start, etc.).
 
 ---
 
@@ -416,7 +358,7 @@ UiRepeatRate               = 4
 
 ---
 
-### 3) SDL Gamepad Tool doesn't detect the controller
+### 3) The controller isn't detected at all
 
 1. Verify Windows sees it:
 
@@ -637,7 +579,7 @@ How rankings look like can be adjusted via `[Hiscore Info]` screenpack section (
 Rankings are displayed in following situations:
 - in modes that can be "cleared" when there are no more matches left (either due to losing and not having any credits left, or finishing whole mode), after results screen
 - as part of the attract mode loop
-- by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, key can be changed or disabled via `menu.hiscore.key` parameter under screenpack *[Title Info]*)
+- by pressing start button when any of the modes that produces rankings is higlighted in main menu (needs at least 1 hiscore data already logged, action can be changed or disabled via `menu.hiscore.action` parameter under screenpack *[Title Info]*)
 
 # <a name="redlife">Red Life mechanics</a>
 

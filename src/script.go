@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -887,6 +888,182 @@ func luaKeyToString(k lua.LValue) string {
 	}
 }
 
+// Lua table of a Button Setup: name, type ("keyboard" or "controller") and one binding
+// per engine button. Keyboard setups bind keys and add the analog emulation keys (LS_X-, ..., RT).
+func setupTable(l *lua.LState, id string, p *ButtonSetupProperties) *lua.LTable {
+	t := l.NewTable()
+	t.RawSetString("id", lua.LString(id))
+	t.RawSetString("name", lua.LString(p.Name))
+	t.RawSetString("type", lua.LString(setupController))
+	for _, name := range p.buttonNames() {
+		t.RawSetString(name, lua.LString(p.binding(p.Buttons[name])))
+	}
+	if p.keyboard() {
+		t.RawSetString("type", lua.LString(setupKeyboard))
+		for _, name := range keyboardAxisNames {
+			t.RawSetString(name, lua.LString(p.binding(p.Axes[strings.ToLower(name)])))
+		}
+	}
+	return t
+}
+
+// Reads a Button Setup table. Unknown controls and keys become unbound.
+func setupFromTable(t *lua.LTable) *ButtonSetupProperties {
+	p := &ButtonSetupProperties{
+		Name:    strings.TrimSpace(lua.LVAsString(t.RawGetString("name"))),
+		Type:    setupController,
+		Buttons: make(map[string]string),
+		Axes:    make(map[string]string),
+	}
+	if strings.EqualFold(lua.LVAsString(t.RawGetString("type")), setupKeyboard) {
+		p.Type = setupKeyboard
+	}
+	t.ForEach(func(key, value lua.LValue) {
+		name := strings.ToLower(lua.LVAsString(key))
+		if setupButtonMask(name) != 0 {
+			p.Buttons[name] = p.binding(lua.LVAsString(value))
+		} else if p.keyboard() && keyboardAxisBit(parseVirtualControl(name)) >= 0 {
+			p.Axes[name] = p.binding(lua.LVAsString(value))
+		}
+	})
+	return p
+}
+
+// Lua table of a Controller Mapping: one physical input per virtual control.
+func mappingTable(l *lua.LState, m ControllerMapping) *lua.LTable {
+	t := l.NewTable()
+	for i, token := range m {
+		if token == "" {
+			token = "-"
+		}
+		t.RawSetString(virtualControlNames[i], lua.LString(token))
+	}
+	return t
+}
+
+// Reads a Controller Mapping table. Gamepads can have both SDL controls and joystick bindings.
+func mappingFromTable(t *lua.LTable, device *InputDevice) ControllerMapping {
+	var m ControllerMapping
+	for i := range m {
+		token := strings.TrimSpace(lua.LVAsString(t.RawGetString(virtualControlNames[i])))
+		if device.Joy < 0 {
+			token = keyboardBinding(token)
+		} else if !isRawControl(token) {
+			token = parseVirtualControl(token).String()
+		}
+		m[i] = token
+	}
+	return m
+}
+
+// Reads the player argument of getAction/getActionTime: a 1-based slot, a table of slots, or -1 for all.
+func actionPlayers(l *lua.LState) []int {
+	var players []int
+	switch v := l.Get(1).(type) {
+	case *lua.LTable:
+		v.ForEach(func(_ lua.LValue, val lua.LValue) {
+			if n, ok := val.(lua.LNumber); ok && int(n) >= 1 {
+				players = append(players, int(n)-1)
+			}
+		})
+	case lua.LNumber:
+		if int(v) == -1 {
+			players = []int{-1}
+		} else if int(v) >= 1 {
+			players = []int{int(v) - 1}
+		}
+	}
+	return players
+}
+
+// Collects action tokens from string or table arguments.
+func actionTokens(l *lua.LState) []string {
+	var tokens []string
+	for i := 2; i <= l.GetTop(); i++ {
+		switch t := l.Get(i).(type) {
+		case *lua.LTable:
+			t.ForEach(func(_ lua.LValue, v lua.LValue) {
+				if s, ok := v.(lua.LString); ok {
+					tokens = append(tokens, string(s))
+				}
+			})
+		case lua.LString:
+			tokens = append(tokens, string(t))
+		}
+	}
+	return tokens
+}
+
+// Reads a batchDraw item, for drawing and for mouse hits.
+func luaDrawAnim(item *lua.LTable) *Anim {
+	luaAnim := item.RawGetString("anim")
+	ud, ok := luaAnim.(*lua.LUserData)
+	if !ok {
+		return nil
+	}
+
+	anim, ok := ud.Value.(*Anim)
+	if !ok {
+		return nil
+	}
+
+	x := float32(lua.LVAsNumber(item.RawGetString("x")))
+	y := float32(lua.LVAsNumber(item.RawGetString("y")))
+	facing := float32(lua.LVAsNumber(item.RawGetString("facing")))
+
+	aSnap := *anim
+	aSnap.SetPos(anim.offsetInit[0], anim.offsetInit[1])
+	aSnap.AddPos(x, y)
+	aSnap.facing = facing
+
+	if v := item.RawGetString("scale"); v.Type() == lua.LTTable {
+		sTbl := v.(*lua.LTable)
+		sclX := float32(lua.LVAsNumber(sTbl.RawGetInt(1)))
+		sclY := float32(lua.LVAsNumber(sTbl.RawGetInt(2)))
+		if sclX != 0 || sclY != 0 {
+			(&aSnap).SetScale(sclX, sclY)
+		}
+	}
+
+	if v := item.RawGetString("xshear"); v != lua.LNil {
+		aSnap.xshear = float32(lua.LVAsNumber(v))
+	}
+
+	if v := item.RawGetString("angle"); v != lua.LNil {
+		aSnap.rot.angle = float32(lua.LVAsNumber(v))
+	}
+	if v := item.RawGetString("xangle"); v != lua.LNil {
+		aSnap.rot.xangle = float32(lua.LVAsNumber(v))
+	}
+	if v := item.RawGetString("yangle"); v != lua.LNil {
+		aSnap.rot.yangle = float32(lua.LVAsNumber(v))
+	}
+
+	if v := item.RawGetString("projection"); v != lua.LNil {
+		switch v.Type() {
+		case lua.LTNumber:
+			aSnap.projection = int32(lua.LVAsNumber(v))
+		case lua.LTString:
+			if p, ok := parseProjection(v.String()); ok {
+				aSnap.projection = int32(p)
+			}
+		}
+	}
+
+	if v := item.RawGetString("focallength"); v != lua.LNil {
+		aSnap.fLength = float32(lua.LVAsNumber(v))
+	}
+
+	layerVal := item.RawGetString("layerno")
+	layer := aSnap.layerno
+	if layerVal != lua.LNil {
+		layer = int16(lua.LVAsNumber(layerVal))
+	}
+
+	aSnap.layerno = layer
+	return &aSnap
+}
+
 func luaRandom(l *lua.LState, next func() int32) int {
 	r := float64(next())
 	if nilArg(l, 1) {
@@ -1135,6 +1312,10 @@ func systemScriptInit(l *lua.LState) {
 			aSnap.anim.transType, aSnap.anim.srcAlpha, aSnap.anim.dstAlpha = transType, srcAlpha, dstAlpha
 			(&aSnap).Draw(layerLocal)
 		})
+		if !nilArg(l, 3) && boolArg(l, 3) {
+			l.Push(newUserData(l, &aSnap))
+			return 1
+		}
 		return 0
 	})
 	luaRegister(l, "animGetLength", func(*lua.LState) int {
@@ -1705,13 +1886,8 @@ func systemScriptInit(l *lua.LState) {
 			a.projection = int32(numArg(l, 2))
 
 		case lua.LTString:
-			switch strings.ToLower(strings.TrimSpace(l.Get(2).String())) {
-			case "orthographic":
-				a.projection = int32(Projection_Orthographic)
-			case "perspective":
-				a.projection = int32(Projection_Perspective)
-			case "perspective2":
-				a.projection = int32(Projection_Perspective2)
+			if p, ok := parseProjection(l.Get(2).String()); ok {
+				a.projection = int32(p)
 			}
 		}
 		return 0
@@ -1814,6 +1990,16 @@ func systemScriptInit(l *lua.LState) {
 		a.Update(force)
 		return 0
 	})
+	luaRegister(l, "applyVideoSettings", func(l *lua.LState) int {
+		if err := sys.applyVideoSettings(!nilArg(l, 1) && boolArg(l, 1)); err != nil {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString(err.Error()))
+			return 2
+		}
+		l.Push(lua.LTrue)
+		l.Push(lua.LNil)
+		return 2
+	})
 	luaRegister(l, "batchDraw", func(*lua.LState) int {
 		tbl := l.ToTable(1)
 		if tbl == nil {
@@ -1827,79 +2013,14 @@ func systemScriptInit(l *lua.LState) {
 				return
 			}
 
-			luaAnim := item.RawGetString("anim")
-			ud, ok := luaAnim.(*lua.LUserData)
-			if !ok {
+			aSnap := luaDrawAnim(item)
+			if aSnap == nil {
 				return
 			}
-
-			anim, ok := ud.Value.(*Anim)
-			if !ok {
-				return
-			}
-
-			x := float32(lua.LVAsNumber(item.RawGetString("x")))
-			y := float32(lua.LVAsNumber(item.RawGetString("y")))
-			facing := float32(lua.LVAsNumber(item.RawGetString("facing")))
-
-			anim.SetPos(anim.offsetInit[0], anim.offsetInit[1])
-			anim.AddPos(x, y)
-			anim.facing = facing
-
-			aSnap := *anim
-
-			if v := item.RawGetString("scale"); v.Type() == lua.LTTable {
-				sTbl := v.(*lua.LTable)
-				sclX := float32(lua.LVAsNumber(sTbl.RawGetInt(1)))
-				sclY := float32(lua.LVAsNumber(sTbl.RawGetInt(2)))
-				if sclX != 0 || sclY != 0 {
-					(&aSnap).SetScale(sclX, sclY)
-				}
-			}
-
-			if v := item.RawGetString("xshear"); v != lua.LNil {
-				aSnap.xshear = float32(lua.LVAsNumber(v))
-			}
-
-			if v := item.RawGetString("angle"); v != lua.LNil {
-				aSnap.rot.angle = float32(lua.LVAsNumber(v))
-			}
-			if v := item.RawGetString("xangle"); v != lua.LNil {
-				aSnap.rot.xangle = float32(lua.LVAsNumber(v))
-			}
-			if v := item.RawGetString("yangle"); v != lua.LNil {
-				aSnap.rot.yangle = float32(lua.LVAsNumber(v))
-			}
-
-			if v := item.RawGetString("projection"); v != lua.LNil {
-				switch v.Type() {
-				case lua.LTNumber:
-					aSnap.projection = int32(lua.LVAsNumber(v))
-				case lua.LTString:
-					switch strings.ToLower(strings.TrimSpace(v.String())) {
-					case "orthographic":
-						aSnap.projection = int32(Projection_Orthographic)
-					case "perspective":
-						aSnap.projection = int32(Projection_Perspective)
-					case "perspective2":
-						aSnap.projection = int32(Projection_Perspective2)
-					}
-				}
-			}
-
-			if v := item.RawGetString("focallength"); v != lua.LNil {
-				aSnap.fLength = float32(lua.LVAsNumber(v))
-			}
-
-			layerVal := item.RawGetString("layerno")
 			layer := aSnap.layerno
-			if layerVal != lua.LNil {
-				layer = int16(lua.LVAsNumber(layerVal))
-			}
-
 			layerLocal := layer
 			sys.luaQueueLayerDraw(int(layerLocal), func() {
-				(&aSnap).Draw(layerLocal)
+				aSnap.Draw(layerLocal)
 			})
 		})
 		return 0
@@ -2238,6 +2359,7 @@ func systemScriptInit(l *lua.LState) {
 				sys.replayFile = nil
 				l.RaiseError(err.Error())
 			}
+			sys.sessionSetups = sys.replayFile.setups
 		}
 		l.Push(lua.LBool(sys.replayFile != nil))
 		return 1
@@ -2245,35 +2367,75 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "esc", func(l *lua.LState) int {
 		if !nilArg(l, 1) {
 			sys.esc = boolArg(l, 1)
+			if !sys.esc && sys.synchronizedInput() && sys.motif.me.active {
+				channel := sys.uiControllerKey(sys.menuPlayer - 1)
+				if channel >= 0 && channel < len(sys.menuChannels) {
+					sys.menuChannels[channel].escapeTaken = true
+				}
+			}
 		}
-		l.Push(lua.LBool(sys.esc))
+		if sys.esc && nilArg(l, 1) {
+			sys.noteKeyboardGlyphInput("ESCAPE")
+		}
+		pressed := sys.esc
+		if sys.synchronizedInput() && sys.motif.me.active {
+			channel := sys.uiControllerKey(sys.menuPlayer - 1)
+			if channel >= 0 && channel < len(sys.menuChannels) {
+				menu := &sys.menuChannels[channel]
+				pressed = pressed || menu.escape == 1 && !menu.escapeTaken
+			}
+		}
+		l.Push(lua.LBool(pressed))
 		return 1
 	})
 	luaRegister(l, "exitNetPlay", func(*lua.LState) int {
-		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
+		waiting := sys.netConnection != nil && sys.netConnection.st.Load() == NS_Stop
+		err := sys.endSyncSessionOverride()
+		if sys.rollback.session != nil {
+			sys.rollback.session.Close()
+			sys.rollback.session = nil
 		}
-		if sys.cfg.Netplay.RollbackNetcode {
-			if sys.rollback.session != nil {
-				sys.rollback.session.Close()
-				sys.rollback.session = nil
-			}
+		if sys.rollback.netConnection != nil {
+			sys.rollback.netConnection.end()
+			sys.rollback.netConnection = nil
 		}
 		if sys.netConnection != nil {
 			sys.netConnection.end()
 			sys.netConnection = nil
 		}
+		if waiting {
+			// Block only devices still pressing a menu control, so the cancel press
+			// isn't read again by the menu. Idle devices (resting sticks) keep working.
+			for _, device := range sys.inputs.Devices {
+				if !sys.deviceFrame(device).idle() {
+					sys.blockDevice(device)
+				}
+			}
+			sys.keyInput = KeyUnknown
+			sys.esc, sys.escPending = false, false
+		}
+		// Return to local menu input after closing the session.
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		if err != nil {
+			l.RaiseError(err.Error())
+		}
 		return 0
 	})
 	luaRegister(l, "exitReplay", func(*lua.LState) int {
-		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
-		}
+		err := sys.endSyncSessionOverride()
+		sys.sessionSetups = nil
 		if sys.replayFile != nil {
 			sys.replayFile.Close()
 			sys.replayFile = nil
 		}
-		sys.uiResetTokenGuard()
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		if err != nil {
+			l.RaiseError(err.Error())
+		}
 		return 0
 	})
 	luaRegister(l, "fadeActive", func(*lua.LState) int {
@@ -2600,11 +2762,11 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "game", func(l *lua.LState) int {
 		defer func() {
+			sys.textInput.finish(false)
 			if sys.loader.state == LS_Loading {
 				sys.loader.reset()
 			}
 		}()
-		sys.keyString = ""
 		sys.keyInput = KeyUnknown
 		sys.luaDiscardDrawQueue()
 		sys.gameRunning = true
@@ -2632,7 +2794,7 @@ func systemScriptInit(l *lua.LState) {
 				} else if sys.loader.state == LS_Cancel {
 					return nil
 				}
-				sys.await(sys.gameRenderSpeed())
+				sys.await(sys.gameRenderSpeed(), true)
 			}
 			runtime.GC()
 			return nil
@@ -2916,6 +3078,11 @@ func systemScriptInit(l *lua.LState) {
 				sys.consoleText = []string{}
 				sys.stageLoopNo = 0
 				sys.paused = false
+				// A match can end before its pause menu finishes closing.
+				sys.menuPlayer = 0
+				if sys.motif.me.active {
+					sys.motif.me.reset(&sys.motif)
+				}
 				sys.uiFrameCounter++
 				sys.gameRunning = false
 				sys.clearSpriteData()
@@ -2931,8 +3098,64 @@ func systemScriptInit(l *lua.LState) {
 			}
 		}
 	})
+	luaRegister(l, "gameOptionDefault", func(l *lua.LState) int {
+		path := strings.SplitN(strArg(l, 1), ".", 2)
+		if len(path) != 2 {
+			return 0
+		}
+		section, err := sys.cfg.DefaultOnlyIni.GetSection(path[0])
+		if err != nil {
+			return 0
+		}
+		key, err := section.GetKey(path[1])
+		if err != nil {
+			return 0
+		}
+		l.Push(lua.LString(key.Value()))
+		return 1
+	})
 	luaRegister(l, "gameRunning", func(l *lua.LState) int {
 		l.Push(lua.LBool(sys.gameRunning))
+		return 1
+	})
+	luaRegister(l, "getAction", func(l *lua.LState) int {
+		tokens := actionTokens(l)
+		for _, pn := range actionPlayers(l) {
+			if sys.menuAction(tokens, pn) {
+				l.Push(lua.LTrue)
+				return 1
+			}
+		}
+		l.Push(lua.LFalse)
+		return 1
+	})
+	luaRegister(l, "getActionTime", func(l *lua.LState) int {
+		tokens := actionTokens(l)
+		players := actionPlayers(l)
+		if device := sys.inputs.device(sys.menuFocus); device != nil && len(players) == 1 && players[0] == -1 && !sys.synchronizedInput() {
+			l.Push(lua.LNumber(sys.deviceActionTime(device, tokens)))
+			return 1
+		}
+		for _, pn := range players {
+			slots := []int{pn}
+			if pn == -1 && sys.menuPlayer > 0 {
+				slots = []int{sys.menuPlayer - 1}
+			} else if pn == -1 {
+				slots = nil
+				for i := range sys.commandLists {
+					if sys.lastInputController < 0 || i == sys.lastInputController {
+						slots = append(slots, i)
+					}
+				}
+			}
+			for _, slot := range slots {
+				if t := sys.actionTime(tokens, slot); t > 0 {
+					l.Push(lua.LNumber(t))
+					return 1
+				}
+			}
+		}
+		l.Push(lua.LNumber(0))
 		return 1
 	})
 	luaRegister(l, "getAnimElemCount", func(*lua.LState) int {
@@ -3169,237 +3392,9 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LString(data))
 		return 1
 	})
-	luaRegister(l, "getInput", func(l *lua.LState) int {
-		var players []int
-		// Collect player numbers (1-based) from arg #1
-		switch v := l.Get(1).(type) {
-		case *lua.LTable:
-			v.ForEach(func(_ lua.LValue, val lua.LValue) {
-				n, ok := val.(lua.LNumber)
-				if !ok {
-					return
-				}
-				pn := int(n)
-				if pn < 1 || pn > len(sys.commandLists) {
-					return
-				}
-				players = append(players, pn)
-			})
-		case lua.LNumber:
-			pn := int(v)
-			if pn == -1 {
-				players = make([]int, 0, len(sys.commandLists))
-				for i := 1; i <= len(sys.commandLists); i++ {
-					players = append(players, i)
-				}
-			} else {
-				players = append(players, pn)
-			}
-		default:
-			l.Push(lua.LBool(false))
-			return 1
-		}
-		top := l.GetTop()
-		for _, pn := range players {
-			if pn <= 0 {
-				continue
-			}
-			controllerIdx := pn - 1 // 0-based for sys.commandLists
-			// Loop over all key tables passed
-			for ai := 2; ai <= top; ai++ {
-				arg := l.Get(ai)
-				var btns []string
-				switch t := arg.(type) {
-				case *lua.LTable:
-					t.ForEach(func(_ lua.LValue, v lua.LValue) {
-						if s, ok := v.(lua.LString); ok {
-							btns = append(btns, string(s))
-						}
-					})
-				case lua.LString:
-					btns = []string{string(t)}
-				default:
-					continue
-				}
-				if len(btns) > 0 && sys.uiRawInput(btns, controllerIdx) {
-					l.Push(lua.LBool(true))
-					return 1
-				}
-			}
-		}
-		l.Push(lua.LBool(false))
-		return 1
-	})
-	luaRegister(l, "getInputTime", func(l *lua.LState) int {
-		var players []int
-		switch v := l.Get(1).(type) {
-		case *lua.LTable:
-			v.ForEach(func(_ lua.LValue, val lua.LValue) {
-				n, ok := val.(lua.LNumber)
-				if !ok {
-					return
-				}
-				pn := int(n)
-				if pn < 1 || pn > len(sys.commandLists) {
-					return
-				}
-				players = append(players, pn)
-			})
-		case lua.LNumber:
-			pn := int(v)
-			if pn == -1 {
-				players = make([]int, 0, len(sys.commandLists))
-				for i := 1; i <= len(sys.commandLists); i++ {
-					players = append(players, i)
-				}
-			} else {
-				players = append(players, pn)
-			}
-		default:
-			l.Push(lua.LNumber(0))
-			return 1
-		}
-		// Helper to compute the hold time for a key token on a given controller index.
-		keyTime := func(controllerIdx int, key string) int32 {
-			if controllerIdx == -2 && sys.lastInputController >= 0 {
-				want := sys.lastInputController
-				controllerIdx = -1
-				for i := 0; i < len(sys.commandLists); i++ {
-					if sys.uiControllerKey(i) == want {
-						controllerIdx = i
-						break
-					}
-				}
-				if controllerIdx < 0 {
-					return 0
-				}
-			}
-			if controllerIdx < 0 || controllerIdx >= len(sys.commandLists) ||
-				sys.commandLists[controllerIdx] == nil || sys.commandLists[controllerIdx].Buffer == nil {
-				return 0
-			}
-			cl := sys.commandLists[controllerIdx]
-			ib := sys.commandLists[controllerIdx].Buffer
-			var v int32
-			// Treat LS direction tokens as aliases for D/U/B/F.
-			switch key {
-			case "LS_Y+":
-				key = "D"
-			case "LS_Y-":
-				key = "U"
-			case "LS_X-":
-				key = "B"
-			case "LS_X+":
-				key = "F"
-			}
-			switch key {
-			case "B":
-				v = ib.Bb
-			case "D":
-				v = ib.Db
-			case "F":
-				v = ib.Fb
-			case "U":
-				v = ib.Ub
-			case "L":
-				v = ib.Lb
-			case "R":
-				v = ib.Rb
-			case "a":
-				v = ib.ab
-			case "b":
-				v = ib.bb
-			case "c":
-				v = ib.cb
-			case "x":
-				v = ib.xb
-			case "y":
-				v = ib.yb
-			case "z":
-				v = ib.zb
-			case "s":
-				v = ib.sb
-			case "d":
-				v = ib.db
-			case "w":
-				v = ib.wb
-			case "m":
-				v = ib.mb
-			default:
-				// Other raw controller tokens (RS_*, LT/RT, etc): just report held (1) or not (0).
-				if idx, ok := StringToButtonLUT[key]; ok && idx != 25 {
-					if cl.IsControllerButtonPressed(key, controllerIdx) {
-						return 1
-					}
-					return 0
-				}
-				l.RaiseError("\nInvalid argument: %v\n", key)
-				return 0
-			}
-			// 0 if < 0, otherwise 1+
-			if v < 0 {
-				return 0
-			} else if v == 0 {
-				return 1
-			}
-			return v
-		}
-		top := l.GetTop()
-		for _, pn := range players {
-			if pn == 0 {
-				continue
-			}
-			controllerIdx := pn - 1
-			if pn == -1 {
-				controllerIdx = -2
-			}
-			// Loop over all key tables/strings passed
-			for ai := 2; ai <= top; ai++ {
-				arg := l.Get(ai)
-				var keys []string
-				switch t := arg.(type) {
-				case *lua.LTable:
-					t.ForEach(func(_ lua.LValue, v lua.LValue) {
-						if s, ok := v.(lua.LString); ok {
-							keys = append(keys, string(s))
-						}
-					})
-				case lua.LString:
-					keys = []string{string(t)}
-				default:
-					continue
-				}
-				for _, key := range keys {
-					if out := keyTime(controllerIdx, key); out > 0 {
-						l.Push(lua.LNumber(out))
-						return 1
-					}
-				}
-			}
-		}
-		l.Push(lua.LNumber(0))
-		return 1
-	})
 	luaRegister(l, "getJoystickGUID", func(*lua.LState) int {
 		l.Push(lua.LString(input.GetJoystickGUID(int(numArg(l, 1)))))
 		return 1
-	})
-	luaRegister(l, "getJoystickKey", func(*lua.LState) int {
-		controllerIdx := -1
-		if !nilArg(l, 1) {
-			max := input.GetMaxJoystickCount()
-			controllerIdx = int(Clamp(int32(numArg(l, 1)), 0, int32(max-1)))
-		}
-
-		s, joy := getJoystickKey(controllerIdx)
-
-		l.Push(lua.LString(s))
-		if s != "" {
-			l.Push(lua.LNumber(joy + 1))
-		} else {
-			l.Push(lua.LNumber(-1))
-		}
-		return 2
 	})
 	luaRegister(l, "getJoystickName", func(*lua.LState) int {
 		l.Push(lua.LString(input.GetJoystickName(int(numArg(l, 1)))))
@@ -3415,6 +3410,7 @@ func systemScriptInit(l *lua.LState) {
 			s = KeyToString(sys.keyInput)
 		}
 		if nilArg(l, 1) {
+			sys.noteKeyboardGlyphInput(s)
 			l.Push(lua.LString(s))
 			//sys.keyInput = KeyUnknown
 			return 1
@@ -3423,15 +3419,10 @@ func systemScriptInit(l *lua.LState) {
 			l.Push(lua.LBool(false))
 			return 1
 		}
-		l.Push(lua.LBool(s == strArg(l, 1)))
-		return 1
-	})
-	luaRegister(l, "getKeyText", func(*lua.LState) int {
-		s := ""
-		if sys.keyInput != KeyUnknown {
-			s = sys.keyString
+		if s == strArg(l, 1) {
+			sys.noteKeyboardGlyphInput(s)
 		}
-		l.Push(lua.LString(s))
+		l.Push(lua.LBool(s == strArg(l, 1)))
 		return 1
 	})
 	luaRegister(l, "getLastInputController", func(l *lua.LState) int {
@@ -3450,21 +3441,30 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LNumber(ti))
 		return 1
 	})
+	luaRegister(l, "getMenuPlayer", func(l *lua.LState) int {
+		l.Push(lua.LNumber(sys.menuPlayer))
+		return 1
+	})
 	luaRegister(l, "getMovelist", func(*lua.LState) int {
 		idx := int(sys.debugWC.movelist)
 		if idx < 0 {
 			idx = 0
 		}
-		if ml, ok := sys.debugWC.gi().movelists[idx]; ok {
-			l.Push(lua.LString(ml))
-			return 1
+		pages, ok := sys.debugWC.gi().movelists[idx]
+		if !ok {
+			pages = sys.debugWC.gi().movelists[0]
 		}
-		if ml, ok := sys.debugWC.gi().movelists[0]; ok {
-			l.Push(lua.LString(ml))
-			return 1
+		page := 1
+		if !nilArg(l, 1) {
+			page = int(numArg(l, 1))
 		}
-		l.Push(lua.LString(""))
-		return 1
+		text := ""
+		if page >= 1 && page <= len(pages) {
+			text = pages[page-1]
+		}
+		l.Push(lua.LString(text))
+		l.Push(lua.LNumber(len(pages)))
+		return 2
 	})
 	luaRegister(l, "getRandom", func(l *lua.LState) int {
 		l.Push(lua.LNumber(Random()))
@@ -3561,8 +3561,655 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LNumber(sys.winnerTeam()))
 		return 1
 	})
-	luaRegister(l, "isUIKeyAction", func(l *lua.LState) int {
-		l.Push(lua.LBool(sys.uiIsKeyAction(strArg(l, 1))))
+	luaRegister(l, "inputAutoAssign", func(l *lua.LState) int {
+		ok, runSide := false, TS_Left
+		if !sys.netplay() {
+			ok, runSide = sys.assignAutomaticInputs(int(numArg(l, 1)),
+				Max(1, int(numArg(l, 2))), Clamp(int(numArg(l, 3)), 1, MaxSimul), boolArg(l, 4))
+		}
+		l.Push(lua.LBool(ok))
+		l.Push(lua.LNumber(runSide))
+		return 2
+	})
+	luaRegister(l, "inputBegin", func(l *lua.LState) int {
+		sys.inputs.ClaimLocked = true
+		sys.inputs.sharedDevices = nil
+		sys.inputs.Participants = make([]InputParticipant, MaxSimul*2)
+		sys.applyParticipantsToSlots()
+		l.Push(lua.LNumber(sys.inputs.MenuDevice))
+		return 1
+	})
+	luaRegister(l, "inputClaim", func(l *lua.LState) int {
+		device, side := int(numArg(l, 1)), TeamSide(numArg(l, 2))
+		if side == TS_None {
+			if i := sys.inputs.owner(device); i >= 0 {
+				delete(sys.inputs.sharedDevices, i)
+				sys.inputs.Participants[i] = InputParticipant{}
+			}
+			l.Push(lua.LTrue)
+			return 1
+		}
+		if sys.keyboardConflict(device) {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		_, err := sys.inputs.claim(device, side)
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputCommit", func(l *lua.LState) int {
+		sys.applyParticipantsToSlots()
+		return 0
+	})
+	luaRegister(l, "inputCycleSetup", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		var order []string
+		for _, id := range sys.inputCfg.setupOrder {
+			if device != nil && sys.inputCfg.setups[id].keyboard == (device.Joy < 0) {
+				order = append(order, id)
+			}
+		}
+		changed := false
+		if device != nil && len(order) > 1 {
+			for i, id := range order {
+				if id == device.Setup {
+					step := 1
+					if numArg(l, 2) < 0 {
+						step = -1
+					}
+					changed = sys.setDeviceSetup(device.ID, order[(i+step+len(order))%len(order)])
+					break
+				}
+			}
+		}
+		l.Push(lua.LBool(changed))
+		return 1
+	})
+	luaRegister(l, "inputDeleteSetup", func(l *lua.LState) int {
+		id := strArg(l, 1)
+		setup, ok := sys.inputCfg.setups[id]
+		others := 0
+		for _, other := range sys.inputCfg.setupOrder {
+			if other != id && sys.inputCfg.setups[other].keyboard == setup.keyboard {
+				others++
+			}
+		}
+		if !ok || others == 0 {
+			l.Push(lua.LBool(false))
+			return 1
+		}
+		sys.cfg.removeButtonSetup(id)
+		sys.loadInputConfig(&sys.cfg)
+		sys.clearCommandBuffers()
+		l.Push(lua.LBool(true))
+		return 1
+	})
+	luaRegister(l, "inputDeviceAction", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		var action []string
+		switch v := l.Get(2).(type) {
+		case lua.LString:
+			action = []string{string(v)}
+		case *lua.LTable:
+			v.ForEach(func(_ lua.LValue, t lua.LValue) {
+				action = append(action, lua.LVAsString(t))
+			})
+		}
+		pressed := false
+		for _, token := range action {
+			if sys.deviceActionTime(device, []string{token}) == 1 {
+				pressed = true
+				break
+			}
+		}
+		// The device pressed last shows as active and gets the hints.
+		if pressed {
+			sys.noteGlyphInput(device.ID)
+		}
+		l.Push(lua.LBool(pressed))
+		return 1
+	})
+	luaRegister(l, "inputDeviceActionTime", func(l *lua.LState) int {
+		id := int(numArg(l, 1))
+		var action []string
+		tableArg(l, 2).ForEach(func(_ lua.LValue, t lua.LValue) {
+			action = append(action, lua.LVAsString(t))
+		})
+		var time int32
+		for _, device := range sys.inputs.Devices {
+			if id == 0 || device.ID == id {
+				time = Max(time, sys.deviceActionTime(device, action))
+			}
+		}
+		l.Push(lua.LNumber(time))
+		return 1
+	})
+	luaRegister(l, "inputGetDevices", func(l *lua.LState) int {
+		sys.pollDevices()
+		out := l.NewTable()
+		for _, device := range sys.inputs.Devices {
+			owner := sys.inputs.owner(device.ID)
+			if !device.Connected && owner < 0 {
+				continue
+			}
+			kind := "gamepad"
+			if device.Joy < 0 {
+				kind = "keyboard"
+			}
+			setupName := ""
+			if p := sys.cfg.ButtonSetup["buttonsetup_"+device.Setup]; p != nil {
+				setupName = p.Name
+			}
+			p := InputParticipant{}
+			if owner >= 0 {
+				p = sys.inputs.Participants[owner]
+			}
+			out.Append(toLValue(l, map[string]interface{}{
+				"id":          device.ID,
+				"name":        device.Name,
+				"kind":        kind,
+				"joy":         device.Joy,
+				"keyboard":    device.Keyboard,
+				"setup":       device.Setup,
+				"setupName":   setupName,
+				"connected":   device.Connected,
+				"participant": owner + 1,
+				"side":        p.Side,
+				"ready":       p.Ready,
+				"order":       p.joined,
+				"readyOrder":  p.confirmed,
+				"primary":     owner < 0 || p.Device == device.ID,
+				"available":   owner < 0 || sys.inputs.participantConnected(owner),
+				"conflict":    sys.keyboardConflict(device.ID),
+				"preferredSide": int(sys.cfg.preferredSide(device)),
+				"rumble":      sys.cfg.rumbleEnabled(device),
+				"hasRumble":   device.Joy >= 0 && device.Connected && input.HasRumble(device.Joy),
+				"raw":         device.Raw,
+			}))
+		}
+		l.Push(out)
+		return 1
+	})
+	luaRegister(l, "inputGetGlyphDevice", func(l *lua.LState) int {
+		id, side := 0, TS_None
+		if device := sys.glyphDevice(0); device != nil {
+			id = device.ID
+			if owner := sys.inputs.owner(id); owner >= 0 {
+				side = sys.inputs.Participants[owner].Side
+			}
+		}
+		if nc := sys.inputConnection(); nc != nil {
+			side = TeamSide(nc.locIn%2 + 1)
+		}
+		l.Push(lua.LNumber(id))
+		l.Push(lua.LNumber(side))
+		return 2
+	})
+	luaRegister(l, "inputGetGlyphPack", func(l *lua.LState) int {
+		id := 0
+		if !nilArg(l, 1) {
+			id = int(numArg(l, 1))
+		}
+		l.Push(lua.LString(sys.hintGlyphPack(sys.glyphDevice(id))))
+		return 1
+	})
+	luaRegister(l, "inputGetGlyphPacks", func(l *lua.LState) int {
+		out := l.NewTable()
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(out)
+			return 1
+		}
+		chosen := sys.cfg.controllerGlyphs(device)
+		add := func(id, name string, automatic bool) {
+			out.Append(toLValue(l, map[string]interface{}{
+				"id":        id,
+				"name":      name,
+				"selected":  id == chosen,
+				"automatic": automatic,
+			}))
+		}
+		add("", "", true)
+		for _, id := range sys.motif.glyphPacks(glyphDeviceType(device)) {
+			add(id, sys.motif.ControllerGlyphs.Controller[id].Label, false)
+		}
+		l.Push(out)
+		return 1
+	})
+	luaRegister(l, "inputGetMapping", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			return 0
+		}
+		l.Push(mappingTable(l, sys.inputCfg.mapping(device)))
+		return 1
+	})
+	luaRegister(l, "inputGetMappingDefaults", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			return 0
+		}
+		m := device.defaultMapping()
+		if device.Joy < 0 {
+			m = ControllerMapping{}
+			var p ControllerMappingProperties
+			if sys.cfg.shippedSection("controllermapping_"+device.Keyboard, &p) {
+				m = p.mapping()
+			}
+		}
+		l.Push(mappingTable(l, m))
+		return 1
+	})
+	luaRegister(l, "inputGetMenuDevice", func(l *lua.LState) int {
+		id := sys.inputs.MenuDevice
+		if sys.netplay() && len(sys.inputs.Participants) > 0 {
+			id = sys.inputs.Participants[0].Device
+		} else if p := sys.menuPlayer - 1; p >= 0 && p < len(sys.inputRemap) {
+			// The pause menu belongs to the player who opened it.
+			if active := sys.inputs.activeDevice(sys.inputRemap[p]); active != 0 {
+				id = active
+			}
+		}
+		l.Push(lua.LNumber(id))
+		return 1
+	})
+	luaRegister(l, "inputGetPhysicalHeld", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil || !device.Connected || !input.IsJoystickPresent(device.Joy) {
+			l.Push(lua.LString(""))
+			return 1
+		}
+		if device.Raw {
+			l.Push(lua.LString(rawHeld(device.Joy)))
+			return 1
+		}
+		state := input.controllerstate[device.Joy]
+		// Capture directions and triggers before buttons.
+		for _, analog := range []bool{true, false} {
+			for i, name := range virtualControlNames {
+				vc := VirtualControl(i)
+				if vc.analog() != analog {
+					continue
+				}
+				if _, held := state.controlLevel(vc); held {
+					l.Push(lua.LString(name))
+					return 1
+				}
+			}
+		}
+		l.Push(lua.LString(""))
+		return 1
+	})
+	luaRegister(l, "inputGetPlayerDevice", func(l *lua.LState) int {
+		l.Push(lua.LNumber(sys.playerGlyphDevice(int(numArg(l, 1)) - 1)))
+		return 1
+	})
+	luaRegister(l, "inputGetPlayerKind", func(l *lua.LState) int {
+		l.Push(lua.LString(sys.playerKind(int(numArg(l, 1)) - 1)))
+		return 1
+	})
+	luaRegister(l, "inputGetSessionSetup", func(l *lua.LState) int {
+		player := int(numArg(l, 1)) - 1
+		if player < 0 || player >= len(sys.inputRemap) {
+			return 0
+		}
+		setup, ok := sys.sessionSetups[sys.inputRemap[player]]
+		if !ok {
+			return 0
+		}
+		definition := setup.definition
+		if !nilArg(l, 2) && boolArg(l, 2) {
+			definition = setup.initial
+		}
+		l.Push(setupTable(l, "session", definition))
+		return 1
+	})
+	luaRegister(l, "inputGetSetup", func(l *lua.LState) int {
+		id := strArg(l, 1)
+		p := sys.cfg.ButtonSetup["buttonsetup_"+id]
+		if p == nil {
+			return 0
+		}
+		l.Push(setupTable(l, id, p))
+		return 1
+	})
+	luaRegister(l, "inputGetSetupDefaults", func(l *lua.LState) int {
+		id := strArg(l, 1)
+		current := sys.cfg.ButtonSetup["buttonsetup_"+id]
+		if current == nil {
+			return 0
+		}
+		var p ButtonSetupProperties
+		if !sys.cfg.shippedSection("buttonsetup_"+id, &p) {
+			for _, sec := range sys.cfg.DefaultOnlyIni.Sections() {
+				if strings.HasPrefix(strings.ToLower(sec.Name()), "buttonsetup_") && sys.cfg.shippedSection(iniSectionID(sec), &p) &&
+					p.keyboard() == current.keyboard() {
+					break
+				}
+				p = ButtonSetupProperties{Type: current.Type}
+			}
+		}
+		p.Name = current.Name
+		l.Push(setupTable(l, id, &p))
+		return 1
+	})
+	luaRegister(l, "inputGetSetupState", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		var frame InputFrame
+		var setup ButtonSetup
+		var localDraft bool
+		if !nilArg(l, 3) {
+			player := int(numArg(l, 3)) - 1
+			if player >= 0 && player < len(sys.commandLists) {
+				if cl := sys.commandLists[player]; cl != nil && cl.Buffer != nil {
+					frame = cl.Buffer.frame
+					channel := sys.uiControllerKey(player)
+					setup = *sys.channelSetup(channel)
+					if device != nil && device.Joy < 0 && !nilArg(l, 2) {
+						localDraft = device.ID == sys.inputs.activeDevice(sys.localInputParticipant(channel))
+					}
+				}
+			}
+		} else {
+			setup = *sys.deviceSetup(device)
+		}
+		if !nilArg(l, 2) {
+			setup = setupFromTable(tableArg(l, 2)).setup()
+		}
+		// Online, the keyboard's owner tests unsaved keys on the keyboard itself.
+		if nilArg(l, 3) || localDraft && setup.keyboard {
+			frame = sys.sampleDevice(device, &setup)
+		}
+		buttons, axes := frame.battle(&setup)
+		held, analog := l.NewTable(), l.NewTable()
+		for i, name := range engineButtonNames {
+			held.RawSetString(name, lua.LBool(buttons[i]))
+		}
+		for i, name := range virtualControlNames {
+			if vc := VirtualControl(i); vc.analog() {
+				a := virtualControlAxis[vc]
+				analog.RawSetString(name, lua.LBool(axes[a[0]]*float32(a[1])*127 > virtualThreshold(vc)))
+			}
+		}
+		l.Push(held)
+		l.Push(analog)
+		return 2
+	})
+	luaRegister(l, "inputGetVirtualPressed", func(l *lua.LState) int {
+		token := ""
+		if !nilArg(l, 2) {
+			player := int(numArg(l, 2)) - 1
+			if player >= 0 && player < len(sys.commandLists) {
+				if cl := sys.commandLists[player]; cl != nil && cl.Buffer != nil {
+					for i, held := range cl.Buffer.vb {
+						if held == 1 {
+							token = virtualControlNames[i]
+							break
+						}
+					}
+				}
+			}
+		} else {
+			sys.pollDevices()
+			id := int(numArg(l, 1))
+			for _, device := range sys.inputs.Devices {
+				if (id == 0 || device.ID == id) && device.Connected && token == "" {
+					for i, pressed := range device.pressed {
+						if pressed {
+							token = virtualControlNames[i]
+							break
+						}
+					}
+				}
+			}
+		}
+		l.Push(lua.LString(token))
+		return 1
+	})
+	luaRegister(l, "inputGetVirtualState", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		var f VirtualFrame
+		if device != nil && device.Connected {
+			m := sys.inputCfg.mapping(device)
+			if !nilArg(l, 2) {
+				m = mappingFromTable(tableArg(l, 2), device)
+			}
+			f = device.sample(&m)
+		} else if !nilArg(l, 3) {
+			slot := int(numArg(l, 3)) - 1
+			if slot >= 0 && slot < len(sys.commandLists) {
+				if cl := sys.commandLists[slot]; cl != nil && cl.Buffer != nil {
+					f = cl.Buffer.frame.menu()
+				}
+			}
+		}
+		held, level := l.NewTable(), l.NewTable()
+		for i, name := range virtualControlNames {
+			held.RawSetString(name, lua.LBool(f.held(VirtualControl(i))))
+			level.RawSetString(name, lua.LNumber(f.level(VirtualControl(i))))
+		}
+		l.Push(held)
+		l.Push(level)
+		return 2
+	})
+	luaRegister(l, "inputIsLocal", func(l *lua.LState) int {
+		l.Push(lua.LBool(!sys.netplay()))
+		return 1
+	})
+	luaRegister(l, "inputIsSetupButton", func(l *lua.LState) int {
+		l.Push(lua.LBool(setupButtonMask(strArg(l, 1)) != 0))
+		return 1
+	})
+	luaRegister(l, "inputKeepSide", func(l *lua.LState) int {
+		side := TeamSide(numArg(l, 1))
+		for i, p := range sys.inputs.Participants {
+			if p.Side != side {
+				delete(sys.inputs.sharedDevices, i)
+				sys.inputs.Participants[i] = InputParticipant{}
+			}
+		}
+		return 0
+	})
+	luaRegister(l, "inputNewSetup", func(l *lua.LState) int {
+		p := setupFromTable(tableArg(l, 1))
+		if p.Name == "" {
+			l.Push(lua.LString(""))
+			return 1
+		}
+		id, err := sys.cfg.addButtonSetup(p, strArg(l, 2))
+		if err != nil {
+			l.RaiseError("%v", err)
+		}
+		sys.loadInputConfig(&sys.cfg)
+		if !nilArg(l, 3) {
+			sys.setDeviceSetup(int(numArg(l, 3)), id)
+		}
+		l.Push(lua.LString(id))
+		return 1
+	})
+	luaRegister(l, "inputPlayerDisconnected", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.hintPlayerDisconnected(int(numArg(l, 1)) - 1)))
+		return 1
+	})
+	luaRegister(l, "inputRenameDevice", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		name := strings.TrimSpace(strArg(l, 2))
+		if device == nil || name == "" {
+			l.Push(lua.LBool(false))
+			return 1
+		}
+		device.Name = name
+		sys.saveDeviceMapping(device, sys.inputCfg.mapping(device))
+		l.Push(lua.LBool(true))
+		return 1
+	})
+	luaRegister(l, "inputResetForMenus", func(l *lua.LState) int {
+		if !sys.netplay() {
+			sys.resetInputForMenus()
+		}
+		return 0
+	})
+	luaRegister(l, "inputRestoreDefaults", func(l *lua.LState) int {
+		for key := range sys.cfg.ButtonSetup {
+			sys.cfg.removeButtonSetup(strings.TrimPrefix(key, "buttonsetup_"))
+		}
+		for key := range sys.cfg.ControllerMapping {
+			if strings.HasPrefix(key, "controllermapping_controller_") {
+				sys.cfg.removeControllerMapping(strings.TrimPrefix(key, "controllermapping_"))
+			}
+		}
+		for _, sec := range sys.cfg.DefaultOnlyIni.Sections() {
+			key := iniSectionID(sec)
+			if strings.HasPrefix(key, "buttonsetup_") {
+				var p ButtonSetupProperties
+				if sys.cfg.shippedSection(key, &p) {
+					_ = sys.cfg.saveButtonSetup(strings.TrimPrefix(key, "buttonsetup_"), &p)
+				}
+			} else if strings.HasPrefix(key, "controllermapping_") {
+				var p ControllerMappingProperties
+				if sec.MapTo(&p) == nil {
+					_ = sys.cfg.saveControllerMapping(strings.TrimPrefix(key, "controllermapping_"), p.Name, p.mapping())
+				}
+			}
+		}
+		// Removing setups cleared the device choices, so [Input] goes back last.
+		sys.cfg.restoreInputDefaults()
+		sys.loadInputConfig(&sys.cfg)
+		sys.clearCommandBuffers()
+		return 0
+	})
+	luaRegister(l, "inputSaveMapping", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(lua.LBool(false))
+			return 1
+		}
+		sys.saveDeviceMapping(device, mappingFromTable(tableArg(l, 2), device))
+		// Synchronized buffers are match state, and only this peer saves its mapping.
+		if !sys.synchronizedInput() {
+			sys.clearCommandBuffers()
+		}
+		l.Push(lua.LBool(true))
+		return 1
+	})
+	luaRegister(l, "inputSaveSessionSetup", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.saveSessionSetup(int(numArg(l, 1)), setupFromTable(tableArg(l, 2)))))
+		return 1
+	})
+	luaRegister(l, "inputSaveSetup", func(l *lua.LState) int {
+		id := strArg(l, 1)
+		p := setupFromTable(tableArg(l, 2))
+		if sys.cfg.ButtonSetup["buttonsetup_"+id] == nil || p.Name == "" {
+			l.Push(lua.LBool(false))
+			return 1
+		}
+		if err := sys.cfg.saveButtonSetup(id, p); err != nil {
+			l.RaiseError("%v", err)
+		}
+		sys.loadInputConfig(&sys.cfg)
+		sys.clearCommandBuffers()
+		l.Push(lua.LBool(true))
+		return 1
+	})
+	luaRegister(l, "inputSessionCapture", func(l *lua.LState) int {
+		channel := sys.uiControllerKey(int(numArg(l, 1)) - 1)
+		if channel < 0 || channel >= len(sys.menuChannels) {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		menu := &sys.menuChannels[channel]
+		local := sys.localInputParticipant(channel) >= 0 && sys.inputConnection() != nil
+		if !nilArg(l, 3) && boolArg(l, 3) {
+			menu.captureGeneration++
+			if menu.captureGeneration == 0 {
+				menu.captureGeneration = 1
+			}
+			if local {
+				sys.netMenuCapture = false
+			}
+		}
+		if local && !nilArg(l, 2) && boolArg(l, 2) {
+			sys.netMenuCapture = true
+		}
+		l.Push(lua.LBool(menu.capture && menu.captureReceived == menu.captureGeneration))
+		return 1
+	})
+	luaRegister(l, "inputSetDeviceSetup", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.setDeviceSetup(int(numArg(l, 1)), strArg(l, 2))))
+		return 1
+	})
+	luaRegister(l, "inputSetGlyphDevice", func(l *lua.LState) int {
+		sys.noteGlyphInput(int(numArg(l, 1)))
+		return 0
+	})
+	luaRegister(l, "inputSetGlyphPack", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		err := sys.cfg.rememberControllerGlyphs(device, strings.ToLower(strArg(l, 2)))
+		if err != nil {
+			LogMessage("Unable to remember controller glyphs: %v", err)
+		}
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputSetMenuFocus", func(l *lua.LState) int {
+		previous := sys.menuFocus
+		sys.menuFocus = int(numArg(l, 1))
+		if device := sys.inputs.device(sys.menuFocus); device != nil && !sys.netplay() {
+			sys.inputs.MenuDevice = device.ID
+		}
+		l.Push(lua.LNumber(previous))
+		return 1
+	})
+	luaRegister(l, "inputSetPreferredSide", func(l *lua.LState) int {
+		device, side := sys.inputs.device(int(numArg(l, 1))), TeamSide(numArg(l, 2))
+		if device == nil || side < TS_None || side > TS_Right {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		err := sys.cfg.rememberPreferredSide(device, side)
+		if err != nil {
+			LogMessage("Unable to remember preferred side: %v", err)
+		}
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputSetReady", func(l *lua.LState) int {
+		sys.inputs.setReady(int(numArg(l, 1)), boolArg(l, 2))
+		return 0
+	})
+	luaRegister(l, "inputSetRumble", func(l *lua.LState) int {
+		device := sys.inputs.device(int(numArg(l, 1)))
+		if device == nil {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		err := sys.cfg.rememberRumble(device, boolArg(l, 2))
+		if err != nil {
+			LogMessage("Unable to remember rumble: %v", err)
+		}
+		l.Push(lua.LBool(err == nil))
+		return 1
+	})
+	luaRegister(l, "inputSetupEditable", func(l *lua.LState) int {
+		id := strArg(l, 1)
+		device := sys.inputs.device(int(numArg(l, 2)))
+		owned := device != nil && sys.cfg.ButtonSetup["buttonsetup_"+id] != nil &&
+			!sys.cfg.shippedSection("buttonsetup_"+id, &ButtonSetupProperties{})
+		for key, setup := range sys.cfg.Input.ButtonSetup {
+			if setup == id && key != device.preferenceKey() {
+				owned = false
+			}
+		}
+		for _, other := range sys.inputs.Devices {
+			if other.Setup == id && device != nil && other.ID != device.ID && other.preferenceKey() != device.preferenceKey() {
+				owned = false
+			}
+		}
+		l.Push(lua.LBool(owned))
 		return 1
 	})
 	luaRegister(l, "jsonDecode", func(*lua.LState) int {
@@ -3783,9 +4430,6 @@ func systemScriptInit(l *lua.LState) {
 		}
 		sys.motif = *m
 
-		// Initialize the LUT for nokey (helps fix #3091 for all cases)
-		StringToButtonLUT[sys.motif.OptionInfo.Menu.Valuename["nokey"]] = 25
-
 		// defaults-only INI (for values baseline)
 		defIni := sys.motif.DefaultOnlyIni
 		if defIni == nil {
@@ -3963,6 +4607,30 @@ func systemScriptInit(l *lua.LState) {
 			eachIniKeys(sys.motif.UserIniFile, sec, pref, func(r, v string) { apply(r, v, false) })
 		}
 
+		// Flatten menu.hint.text.<path> keys (dots -> underscores) into the
+		// menu.hint.text subtable, so lookups match an item's paramname.
+		populateHint := func(sec string, path []string, root *lua.LTable) {
+			dst := getTbl(root, append(append([]string{}, path...), "hint"))
+			if dst == nil {
+				return
+			}
+			// Replace any generically parsed text table (which keys by last part
+			// only) with one keyed by the full flattened path.
+			text := l.NewTable()
+			dst.RawSetString("text", text)
+			apply := func(rest, v string) {
+				val, empty := normalizeMenuValue(v)
+				k := strings.ReplaceAll(rest, ".", "_")
+				if empty {
+					text.RawSetString(k, lua.LNil)
+					return
+				}
+				text.RawSetString(k, lua.LString(val))
+			}
+			eachIniKeys(defIni, sec, "menu.hint.text.", func(r, v string) { apply(r, v) })
+			eachIniKeys(sys.motif.UserIniFile, sec, "menu.hint.text.", func(r, v string) { apply(r, v) })
+		}
+
 		// order for flat itemname.*
 		buildFlatOrder := func(sec string, path []string, pref string, root *lua.LTable) {
 			dst := getTbl(root, path)
@@ -3970,7 +4638,7 @@ func systemScriptInit(l *lua.LState) {
 				return
 			}
 			type entry struct {
-				flat, base string
+				flat, base, parent string
 				disabled   bool
 			}
 			collect := func(file *ini.File, sec string) (out []entry) {
@@ -3993,13 +4661,14 @@ func systemScriptInit(l *lua.LState) {
 							continue
 						}
 						p := n[len(pref):]
-						base := p
+						base, parent := p, ""
 						if i := strings.LastIndex(base, "."); i >= 0 {
-							base = base[i+1:]
+							base, parent = base[i+1:], strings.ReplaceAll(p[:i], ".", "_")
 						}
 						e := entry{
 							flat:     strings.ReplaceAll(p, ".", "_"),
 							base:     strings.ToLower(base),
+							parent:   parent,
 							disabled: isEmpty(k.Value()),
 						}
 						if _, ok := byFlat[e.flat]; !ok {
@@ -4027,7 +4696,7 @@ func systemScriptInit(l *lua.LState) {
 			defs := collect(sys.motif.IniFile, sec)
 
 			seenFlat := map[string]bool{}     // exact items we've added (e.g. "menuversus_back")
-			seenBase := map[string]bool{}     // leafs seen among added items (e.g. "arcade", "survival")
+			seenBase := map[string]bool{}     // leafs the user motif placed (e.g. "arcade", "survival")
 			disabledFlat := map[string]bool{} // exact items disabled
 			disabledBase := map[string]bool{} // leaf/suffix disabled via any user empty assignment
 
@@ -4061,8 +4730,41 @@ func systemScriptInit(l *lua.LState) {
 			}
 
 			var final []string
+			indexOf := func(flat string) int {
+				for i, f := range final {
+					if f == flat {
+						return i
+					}
+				}
+				return -1
+			}
+			// Default items the user motif skips stay next to their default neighbours,
+			// instead of moving to the end of the menu.
+			insertDefault := func(arr []entry, k int) {
+				e := arr[k]
+				at := -1
+				for i := k - 1; i >= 0 && at < 0; i-- {
+					if arr[i].parent == e.parent && seenFlat[arr[i].flat] {
+						if idx := indexOf(arr[i].flat); idx >= 0 {
+							at = idx + 1
+						}
+					}
+				}
+				for i := k + 1; i < len(arr) && at < 0; i++ {
+					if arr[i].parent == e.parent && seenFlat[arr[i].flat] {
+						at = indexOf(arr[i].flat)
+					}
+				}
+				if at < 0 {
+					final = append(final, e.flat)
+					return
+				}
+				final = append(final, "")
+				copy(final[at+1:], final[at:])
+				final[at] = e.flat
+			}
 			process := func(arr []entry, isDefault bool) {
-				for _, e := range arr {
+				for k, e := range arr {
 					if e.disabled {
 						disabledFlat[e.flat] = true
 						continue
@@ -4079,13 +4781,18 @@ func systemScriptInit(l *lua.LState) {
 					if seenFlat[e.flat] {
 						continue
 					}
-					// For defaults, suppress items whose leaf was already added from user entries (or earlier), but do not suppress back or spacer*
+					// A user entry moves the item, so drop its default position. Only user entries do this:
+					// defaults may reuse a name across submenus, and back/spacer* repeat by design.
 					if isDefault && e.base != "back" && !isSpacerKey(e.base) && seenBase[e.base] {
 						continue
 					}
 					seenFlat[e.flat] = true
-					seenBase[e.base] = true
-					final = append(final, e.flat)
+					if isDefault {
+						insertDefault(arr, k)
+					} else {
+						seenBase[e.base] = true
+						final = append(final, e.flat)
+					}
 				}
 			}
 
@@ -4245,10 +4952,12 @@ func systemScriptInit(l *lua.LState) {
 			{"Option Info", []string{"option_info", "menu"}},
 			{"Replay Info", []string{"replay_info", "menu"}},
 			{"Pause Menu", []string{"pause_menu", "pause_menu", "menu"}},
+			{"Rematch Info", []string{"rematch_info", "menu"}},
 		}
 		for _, s := range mi {
 			populateItemName(s.sec, s.path, "menu.itemname.", "flat", lTable)
 			buildFlatOrder(s.sec, s.path, "menu.itemname.", lTable)
+			populateHint(s.sec, s.path, lTable)
 		}
 		// Handle every derived [* Pause Menu]
 		for _, sec := range customPauseMenuSections(sys.motif.IniFile) {
@@ -4262,9 +4971,8 @@ func systemScriptInit(l *lua.LState) {
 			}
 			populateItemName(src, path, "menu.itemname.", "flat", lTable)
 			buildFlatOrder(src, path, "menu.itemname.", lTable)
+			populateHint(src, path, lTable)
 		}
-		populateItemName("Option Info", []string{"option_info", "keymenu"}, "keymenu.itemname.", "flat", lTable)
-		buildFlatOrder("Option Info", []string{"option_info", "keymenu"}, "keymenu.itemname.", lTable)
 		populateItemName("Select Info", []string{"select_info", "teammenu"}, "teammenu.itemname.", "team", lTable)
 		buildTeamOrder("Select Info", []string{"select_info", "teammenu"}, lTable)
 
@@ -4472,6 +5180,127 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "motifIsInherited", func(l *lua.LState) int {
 		key := strings.ToLower(l.CheckString(1))
 		l.Push(lua.LBool(sys.motif.inheritedKeys[key]))
+		return 1
+	})
+	luaRegister(l, "mouseActive", func(l *lua.LState) int {
+		sys.pollDevices()
+		l.Push(lua.LBool(sys.mouse.enabled() && sys.mouse.active))
+		return 1
+	})
+	luaRegister(l, "mouseEnabled", func(l *lua.LState) int {
+		l.Push(lua.LBool(sys.mouse.enabled()))
+		return 1
+	})
+	luaRegister(l, "mouseMoved", func(l *lua.LState) int {
+		sys.pollDevices()
+		l.Push(lua.LBool(sys.mouse.enabled() && sys.mouse.moved))
+		return 1
+	})
+	luaRegister(l, "mouseOver", func(l *lua.LState) int {
+		if !sys.mouse.enabled() {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		previous := sys.captureAspectState()
+		if sys.shouldComposeFullResolution() || sys.textInput.active {
+			sys.restoreAspectState(sys.motifAspectState())
+		}
+		defer sys.restoreAspectState(previous)
+		inside := false
+		if ud, ok := l.Get(1).(*lua.LUserData); ok {
+			switch v := ud.Value.(type) {
+			case *Rect:
+				r := *v
+				if !nilArg(l, 2) {
+					r.SetWindow([4]float32{float32(numArg(l, 2)), float32(numArg(l, 3)), float32(numArg(l, 4)), float32(numArg(l, 5))})
+				}
+				inside = sys.mouse.over(r.drawWindow())
+				if clip, ok := l.Get(6).(*lua.LUserData); ok {
+					if ts, ok := clip.Value.(*TextSprite); ok {
+						inside = inside && sys.mouse.over(ts.drawWindow())
+					}
+				}
+			case *Anim:
+				inside = sys.mouse.overAnim(v, !nilArg(l, 2) && boolArg(l, 2))
+			case *TextSprite:
+				inside = sys.mouse.overText(v)
+			}
+		} else if item, ok := l.Get(1).(*lua.LTable); ok {
+			inside = sys.mouse.overAnim(luaDrawAnim(item), !nilArg(l, 2) && boolArg(l, 2))
+		} else if !nilArg(l, 1) {
+			r := NewRect()
+			r.SetLocalcoord(float32(numArg(l, 5)), float32(numArg(l, 6)))
+			r.SetWindow([4]float32{float32(numArg(l, 1)), float32(numArg(l, 2)), float32(numArg(l, 3)), float32(numArg(l, 4))})
+			inside = sys.mouse.over(r.drawWindow())
+		}
+		l.Push(lua.LBool(inside))
+		return 1
+	})
+	luaRegister(l, "mousePress", func(l *lua.LState) int {
+		players := actionPlayers(l)
+		player := -1
+		if len(players) == 1 {
+			player = players[0]
+		}
+		action := actionTokens(l)
+		if !sys.synchronizedInput() {
+			sys.mouse.pressAction(action, player)
+		} else {
+			if len(players) == 1 && players[0] == -1 {
+				players = sys.mouseSlots(-1)
+			}
+			for _, slot := range players {
+				if mouse := sys.mouseForSlot(slot); mouse != nil {
+					mouse.pressAction(action, slot)
+				}
+			}
+		}
+		return 0
+	})
+	luaRegister(l, "mouseSync", func(l *lua.LState) int {
+		player := -1
+		if !nilArg(l, 3) {
+			player = int(numArg(l, 3))
+		}
+		target := numArg(l, 2)
+		if math.IsNaN(target) || target < 0 || target > menuMouseMaxTarget || target != math.Trunc(target) {
+			l.RaiseError("mouseSync target must be an integer from 0 to %d", menuMouseMaxTarget)
+			return 0
+		}
+		context := strArg(l, 1)
+		if !nilArg(l, 4) {
+			context = "grid:" + strconv.Itoa(int(numArg(l, 4))) + ":" + context
+		}
+		value, moved, owner := sys.syncMouse(context, uint32(target), sys.mouseSlots(player))
+		l.Push(lua.LNumber(value))
+		l.Push(lua.LBool(moved))
+		l.Push(lua.LNumber(owner))
+		return 3
+	})
+	luaRegister(l, "mouseTake", func(l *lua.LState) int {
+		var action []string
+		tableArg(l, 1).ForEach(func(_ lua.LValue, v lua.LValue) {
+			action = append(action, lua.LVAsString(v))
+		})
+		player := -1
+		if !nilArg(l, 2) {
+			player = int(numArg(l, 2))
+		}
+		taken := false
+		if player == 0 {
+			l.Push(lua.LFalse)
+			return 1
+		}
+		if !sys.synchronizedInput() {
+			taken = sys.mouse.take(action)
+		} else {
+			for _, slot := range sys.mouseSlots(player) {
+				if mouse := sys.mouseForSlot(slot); mouse != nil {
+					taken = mouse.take(action) || taken
+				}
+			}
+		}
+		l.Push(lua.LBool(taken))
 		return 1
 	})
 	luaRegister(l, "netLoadingReady", func(l *lua.LState) int {
@@ -5036,6 +5865,8 @@ func systemScriptInit(l *lua.LState) {
 			} else if sys.motif.fadeIn.isActive() {
 				sys.motif.fadeIn.draw()
 			}
+			sys.textInput.draw()
+			sys.mouse.drawCursor()
 		} else {
 			// On skipped frames, discard queued draws to avoid buildup.
 			sys.luaDiscardDrawQueue()
@@ -5045,6 +5876,9 @@ func systemScriptInit(l *lua.LState) {
 			sys.motif.fadeOut.step()
 		} else if sys.motif.fadeIn.isActive() {
 			sys.motif.fadeIn.step()
+		}
+		if sys.motif.bezelActive() {
+			sys.motif.Bezel.AnimData.Update(false)
 		}
 		sys.stepCommandLists()
 		sys.uiFrameCounter++
@@ -5065,7 +5899,7 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "remapInput", func(l *lua.LState) int {
 		src, dst := int(numArg(l, 1)), int(numArg(l, 2))
 		if src < 1 || src > len(sys.inputRemap) ||
-			dst < 1 || dst > len(sys.inputRemap) {
+			dst < 0 || dst > len(sys.inputRemap) {
 			l.RaiseError("\nInvalid player number: %v, %v\n", src, dst)
 		}
 		sys.inputRemap[src-1] = dst - 1
@@ -5114,7 +5948,6 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "resetKey", func(*lua.LState) int {
 		sys.keyInput = KeyUnknown
-		sys.keyString = ""
 		return 0
 	})
 	luaRegister(l, "resetMatchData", func(*lua.LState) int {
@@ -5142,6 +5975,10 @@ func systemScriptInit(l *lua.LState) {
 		sys.uiResetTokenGuard()
 		return 0
 	})
+	luaRegister(l, "resetVersusStats", func(*lua.LState) int {
+		sys.versusStats = VersusStats{}
+		return 0
+	})
 	luaRegister(l, "resolveCharDef", func(l *lua.LState) int {
 		if p, _ := resolveCharDef(strArg(l, 1)); p != "" {
 			l.Push(lua.LString(p))
@@ -5154,6 +5991,30 @@ func systemScriptInit(l *lua.LState) {
 			l.Push(lua.LString(p))
 			return 1
 		}
+		return 0
+	})
+	luaRegister(l, "restartGame", func(l *lua.LState) int {
+		if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString("restarting is not supported on this platform"))
+			return 2
+		}
+		exe, err := os.Executable()
+		if err == nil {
+			cmd := exec.Command(exe, os.Args[1:]...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			// Config, motif and shader paths are relative to the working directory.
+			cmd.Dir, err = os.Getwd()
+			if err == nil {
+				err = cmd.Start()
+			}
+		}
+		if err != nil {
+			l.Push(lua.LFalse)
+			l.Push(lua.LString(err.Error()))
+			return 2
+		}
+		handleExit()
 		return 0
 	})
 	luaRegister(l, "roundOver", func(*lua.LState) int {
@@ -5406,36 +6267,6 @@ func systemScriptInit(l *lua.LState) {
 		sys.credits = int32(numArg(l, 1))
 		return 0
 	})
-	luaRegister(l, "setDefaultConfig", func(l *lua.LState) int {
-		cfgType := strArg(l, 1)
-		pn := int(numArg(l, 2))
-		var enabled map[string]bool
-		if !nilArg(l, 3) {
-			enabled = make(map[string]bool, 16)
-			tableArg(l, 3).ForEach(func(k, v lua.LValue) {
-				// map-style: enabled["up"]=true
-				if ks, ok := k.(lua.LString); ok {
-					if lua.LVAsBool(v) {
-						enabled[string(ks)] = true
-					}
-					return
-				}
-				// array-style: {"up","down",...}
-				if vs, ok := v.(lua.LString); ok {
-					enabled[string(vs)] = true
-				}
-			})
-		}
-		switch cfgType {
-		case "Keys":
-			sys.uiSetConfigDefaults(pn, false, enabled)
-		case "Joystick":
-			sys.uiSetConfigDefaults(pn, true, enabled)
-		default:
-			l.RaiseError("\nInvalid config type: %v\n", cfgType)
-		}
-		return 0
-	})
 	luaRegister(l, "setDizzyPoints", func(*lua.LState) int {
 		sys.debugWC.dizzyPointsSet(int32(numArg(l, 1)))
 		return 0
@@ -5486,19 +6317,19 @@ func systemScriptInit(l *lua.LState) {
 		if _, ok := sys.fightScreen.match.enabled[sys.gameMode]; ok {
 			sys.fightScreen.match.active = sys.fightScreen.match.enabled[sys.gameMode]
 		}
-		for _, v := range sys.fightScreen.aiLevels {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
+		for side, v := range sys.fightScreen.aiLevels {
+			if enabled, ok := sys.fightScreen.aiLevels[side^sys.runSideIndex()].enabled[sys.gameMode]; ok {
+				v.active = enabled
 			}
 		}
-		for _, v := range sys.fightScreen.scores {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
+		for side, v := range sys.fightScreen.scores {
+			if enabled, ok := sys.fightScreen.scores[side^sys.runSideIndex()].enabled[sys.gameMode]; ok {
+				v.active = enabled
 			}
 		}
-		for _, v := range sys.fightScreen.winCounts {
-			if _, ok := v.enabled[sys.gameMode]; ok {
-				v.active = v.enabled[sys.gameMode]
+		for side, v := range sys.fightScreen.winCounts {
+			if enabled, ok := sys.fightScreen.winCounts[side^sys.runSideIndex()].enabled[sys.gameMode]; ok {
+				v.active = enabled
 			}
 		}
 		if _, ok := sys.fightScreen.timer.enabled[sys.gameMode]; ok {
@@ -5546,95 +6377,6 @@ func systemScriptInit(l *lua.LState) {
 			l.RaiseError("\nInvalid team side: %v\n", tn)
 		}
 		sys.home = tn - 1
-		return 0
-	})
-	luaRegister(l, "setKeyConfig", func(l *lua.LState) int {
-		pn := int(numArg(l, 1))
-		joy := int(numArg(l, 2))
-		if pn < 1 || (joy == -1 && pn > len(sys.keyConfig)) || (joy >= 0 && pn > len(sys.joystickConfig)) {
-			l.RaiseError("\nInvalid player number: %v\n", pn)
-		}
-		if joy < -1 || joy > len(sys.joystickConfig) {
-			l.RaiseError("\nInvalid controller number: %v\n", joy)
-		}
-		tableArg(l, 3).ForEach(func(key, value lua.LValue) {
-			if joy == -1 {
-				btn := int(StringToKey(lua.LVAsString(value)))
-				switch int(lua.LVAsNumber(key)) {
-				case 1:
-					sys.keyConfig[pn-1].dU = btn
-				case 2:
-					sys.keyConfig[pn-1].dD = btn
-				case 3:
-					sys.keyConfig[pn-1].dL = btn
-				case 4:
-					sys.keyConfig[pn-1].dR = btn
-				case 5:
-					sys.keyConfig[pn-1].bA = btn
-				case 6:
-					sys.keyConfig[pn-1].bB = btn
-				case 7:
-					sys.keyConfig[pn-1].bC = btn
-				case 8:
-					sys.keyConfig[pn-1].bX = btn
-				case 9:
-					sys.keyConfig[pn-1].bY = btn
-				case 10:
-					sys.keyConfig[pn-1].bZ = btn
-				case 11:
-					sys.keyConfig[pn-1].bS = btn
-				case 12:
-					sys.keyConfig[pn-1].bD = btn
-				case 13:
-					sys.keyConfig[pn-1].bW = btn
-				case 14:
-					sys.keyConfig[pn-1].bM = btn
-				}
-			} else {
-				btn := StringToButtonLUT[lua.LVAsString(value)]
-				switch int(lua.LVAsNumber(key)) {
-				case 1:
-					sys.joystickConfig[pn-1].dU = btn
-				case 2:
-					sys.joystickConfig[pn-1].dD = btn
-				case 3:
-					sys.joystickConfig[pn-1].dL = btn
-				case 4:
-					sys.joystickConfig[pn-1].dR = btn
-				case 5:
-					sys.joystickConfig[pn-1].bA = btn
-				case 6:
-					sys.joystickConfig[pn-1].bB = btn
-				case 7:
-					sys.joystickConfig[pn-1].bC = btn
-				case 8:
-					sys.joystickConfig[pn-1].bX = btn
-				case 9:
-					sys.joystickConfig[pn-1].bY = btn
-				case 10:
-					sys.joystickConfig[pn-1].bZ = btn
-				case 11:
-					sys.joystickConfig[pn-1].bS = btn
-				case 12:
-					sys.joystickConfig[pn-1].bD = btn
-				case 13:
-					sys.joystickConfig[pn-1].bW = btn
-				case 14:
-					sys.joystickConfig[pn-1].bM = btn
-				}
-			}
-		})
-		sys.uiResetTokenGuard()
-		return 0
-	})
-	luaRegister(l, "setLastInputController", func(l *lua.LState) int {
-		// Lua-facing controller indices are 1-based
-		n := int(numArg(l, 1))
-		if n >= 1 {
-			sys.lastInputController = n - 1
-		} else {
-			sys.lastInputController = -1
-		}
 		return 0
 	})
 	luaRegister(l, "setLife", func(*lua.LState) int {
@@ -5697,59 +6439,6 @@ func systemScriptInit(l *lua.LState) {
 		})
 		return 0
 	})
-	luaRegister(l, "setPlayers", func(l *lua.LState) int {
-		total := sys.cfg.Config.Players
-		if err := sys.uiEnsureCommandLists(total); err != nil {
-			l.RaiseError("\nuiEnsureCommandLists: %v\n", err.Error())
-		}
-		// Resize sys.keyConfig
-		if len(sys.keyConfig) > total {
-			sys.keyConfig = sys.keyConfig[:total]
-		} else {
-			for i := len(sys.keyConfig); i < total; i++ {
-				sys.keyConfig = append(sys.keyConfig, KeyConfig{})
-			}
-		}
-		// Cleanup sys.cfg.Keys
-		for key := range sys.cfg.Keys {
-			var num int
-			if _, err := fmt.Sscanf(key, "keys_p%d", &num); err != nil || num > total {
-				delete(sys.cfg.Keys, key)
-				sys.cfg.IniFile.DeleteSection(fmt.Sprintf("Keys_P%d", num))
-			}
-		}
-		// Resize sys.joystickConfig
-		if len(sys.joystickConfig) > total {
-			sys.joystickConfig = sys.joystickConfig[:total]
-		} else {
-			for i := len(sys.joystickConfig); i < total; i++ {
-				sys.joystickConfig = append(sys.joystickConfig, KeyConfig{})
-			}
-		}
-		// Cleanup sys.cfg.Joystick
-		for key := range sys.cfg.Joystick {
-			var num int
-			if _, err := fmt.Sscanf(key, "joystick_p%d", &num); err != nil || num > total {
-				delete(sys.cfg.Joystick, key)
-				sys.cfg.IniFile.DeleteSection(fmt.Sprintf("Joystick_P%d", num))
-			}
-		}
-		// Defaults for newly added players
-		_, noJoy := sys.cmdFlags["-nojoy"]
-		for pn := 1; pn <= total; pn++ {
-			// Keyboard: apply defaults only if Keys_Pn section is missing.
-			if kp, ok := sys.cfg.Keys[fmt.Sprintf("keys_p%d", pn)]; !ok || kp == nil {
-				sys.uiSetConfigDefaults(pn, false, nil)
-			}
-			if !noJoy {
-				if jp, ok := sys.cfg.Joystick[fmt.Sprintf("joystick_p%d", pn)]; !ok || jp == nil {
-					sys.uiSetConfigDefaults(pn, true, nil)
-				}
-			}
-		}
-		sys.uiResetTokenGuard()
-		return 0
-	})
 	luaRegister(l, "setPower", func(*lua.LState) int {
 		sys.debugWC.setPower(int32(numArg(l, 1)))
 		return 0
@@ -5766,6 +6455,14 @@ func systemScriptInit(l *lua.LState) {
 			t += sys.curFramesPerCount - 1
 		}
 		sys.maxRoundTime = t
+		return 0
+	})
+	luaRegister(l, "setRunSide", func(l *lua.LState) int {
+		side := int(numArg(l, 1))
+		if side < 1 || side > 2 {
+			l.RaiseError("invalid run side: %d", side)
+		}
+		sys.runSide = int32(side - 1)
 		return 0
 	})
 	luaRegister(l, "setTeamMode", func(*lua.LState) int {
@@ -5996,7 +6693,8 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "textImgNew", func(*lua.LState) int {
-		l.Push(newUserData(l, NewTextSprite()))
+		ts := NewTextSprite()
+		l.Push(newUserData(l, ts))
 		return 1
 	})
 	luaRegister(l, "textImgReset", func(*lua.LState) int {
@@ -6114,6 +6812,14 @@ func systemScriptInit(l *lua.LState) {
 		ts.friction[1] = float32(numArg(l, 3))
 		return 0
 	})
+	luaRegister(l, "textImgSetGlyphDevice", func(*lua.LState) int {
+		ts, ok := toUserData(l, 1).(*TextSprite)
+		if !ok {
+			userDataError(l, 1, ts)
+		}
+		ts.glyphDevice = int(numArg(l, 2))
+		return 0
+	})
 	luaRegister(l, "textImgSetLayerno", func(*lua.LState) int {
 		ts, ok := toUserData(l, 1).(*TextSprite)
 		if !ok {
@@ -6164,13 +6870,8 @@ func systemScriptInit(l *lua.LState) {
 			ts.projection = int32(numArg(l, 2))
 
 		case lua.LTString:
-			switch strings.ToLower(strings.TrimSpace(l.Get(2).String())) {
-			case "orthographic":
-				ts.projection = int32(Projection_Orthographic)
-			case "perspective":
-				ts.projection = int32(Projection_Perspective)
-			case "perspective2":
-				ts.projection = int32(Projection_Perspective2)
+			if p, ok := parseProjection(l.Get(2).String()); ok {
+				ts.projection = int32(p)
 			}
 		}
 		return 0
@@ -6189,7 +6890,7 @@ func systemScriptInit(l *lua.LState) {
 			userDataError(l, 1, ts)
 		}
 		ts.text = strArg(l, 2)
-		if ts.textWrap {
+		if ts.textWrap != TW_none {
 			ts.wrapText(ts.text, len([]rune(ts.text)))
 		}
 		return 0
@@ -6219,7 +6920,10 @@ func systemScriptInit(l *lua.LState) {
 		case lua.LString, lua.LNumber:
 			ts.SetTextWrap(v.String())
 		default:
-			ts.textWrap, ts.wrapChars = boolArg(l, 2), false
+			ts.textWrap = TW_none
+			if boolArg(l, 2) {
+				ts.textWrap = TW_word
+			}
 		}
 		return 0
 	})
@@ -6281,6 +6985,30 @@ func systemScriptInit(l *lua.LState) {
 			userDataError(l, 1, ts)
 		}
 		ts.Update()
+		return 0
+	})
+	luaRegister(l, "textInputCancel", func(l *lua.LState) int {
+		sys.textInput.finish(false)
+		return 0
+	})
+	luaRegister(l, "textInputPoll", func(l *lua.LState) int {
+		sys.textInput.step()
+		l.Push(lua.LBool(!sys.textInput.active))
+		l.Push(lua.LString(string(sys.textInput.value)))
+		l.Push(lua.LBool(sys.textInput.accepted))
+		return 3
+	})
+	luaRegister(l, "textInputStart", func(l *lua.LState) int {
+		value, maximum := "", 0
+		if !nilArg(l, 2) {
+			value = strArg(l, 2)
+		}
+		if !nilArg(l, 3) {
+			maximum = int(numArg(l, 3))
+		}
+		if err := sys.textInput.open(strArg(l, 1), value, maximum, 0); err != nil {
+			l.RaiseError("%v", err)
+		}
 		return 0
 	})
 	luaRegister(l, "toggleClsnDisplay", func(*lua.LState) int {

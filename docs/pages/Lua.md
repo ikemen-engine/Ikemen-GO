@@ -1185,7 +1185,7 @@ Print debug information about an animation to the console.
 ### `animDraw`
 
 ```lua
-animDraw(anim, layer)
+animDraw(anim, layer, capture)
 ```
 
 Queue drawing of an animation on a render layer.
@@ -1196,6 +1196,13 @@ Queue drawing of an animation on a render layer.
 | --- | --- | --- | --- |
 | 1 | `anim` | `Anim` | Animation userdata. |
 | 2 | `layer`* | `int16` | Optional. Render layer index; if omitted, the animation's own `layerno` is used. |
+| 3 | `capture`* | `boolean` | Optional. Default: `false`. Return the drawn state, for `mouseOver`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `drawn` | `Anim\|nil` | The animation as drawn, when capture is `true`. |
 
 ### `animGetLength`
 
@@ -1796,6 +1803,27 @@ Advance an animation by one tick. By default, only the first call per frame adva
 | 1 | `anim` | `Anim` | Animation userdata. |
 | 2 | `force`* | `boolean` | Optional. Default: `false`. If `true`, advance the animation even if it was already updated this frame. |
 
+### `applyVideoSettings` (nightly build only)
+
+```lua
+applyVideoSettings(deferRestart)
+```
+
+Apply the current Video options without restarting.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deferRestart`* | `boolean` | Optional. Default: `false`. Leave renderer and Vulkan MSAA changes pending for the next launch while applying settings supported by the running renderer. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if every non-deferred change was applied. |
+| `error` | `string\|nil` | Reason the settings could not be applied. |
+
 ### `batchDraw`
 
 ```lua
@@ -2368,6 +2396,26 @@ Execute a full match using the current configuration.
 | `winSide` | `int32` | Winning side index (`1` or `2`), `0` for draw, `-1` if the game was ended externally. |
 | `controllerNo` | `int` | 1-based controller index of the challenger player interrupting `arcade` mode. |
 
+### `gameOptionDefault` (nightly build only)
+
+```lua
+gameOptionDefault(path)
+```
+
+Get the shipped default value of a setting, without reading config.ini.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `path` | `string` | Setting path, for example `"Video.VSync"`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | `string\|nil` | Default value as a string, or `nil` if the setting has no shipped default. |
+
 ### `gameRunning`
 
 ```lua
@@ -2381,6 +2429,48 @@ Check whether a match is currently running.
 | Name | Type | Description |
 | --- | --- | --- |
 | `running` | `boolean` | `true` if gameplay is currently active. |
+
+### `getAction` (nightly build only)
+
+```lua
+getAction(players, ...)
+```
+
+Check whether a motif action was pressed this frame. Directions repeat while held.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number\|table` | 1-based player slot, a table of slots, or `-1` for any slot. |
+| 2 | `...` | `string\|table` | Action tokens: virtual controls (`A`, `DP_U`, `LS_Y-`...), local keyboard keys (`KEY:DELETE`) or engine buttons (`BTN:a`). Usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` if any token was pressed for any selected slot. |
+
+### `getActionTime` (nightly build only)
+
+```lua
+getActionTime(players, ...)
+```
+
+Get how long a motif action has been held.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number\|table` | 1-based player slot, a table of slots, or `-1` for the slot used last. |
+| 2 | `...` | `string\|table` | Action tokens, as for `getAction`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `time` | `int32` | Frames held, or `0` if not held. |
 
 ### `getAnimElemCount`
 
@@ -2738,48 +2828,6 @@ Get a JSON snapshot of accumulated game statistics.
 | --- | --- | --- |
 | `json` | `string` | JSON-encoded snapshot containing stats and related flags. |
 
-### `getInput`
-
-```lua
-getInput(players, ...)
-```
-
-Check raw UI input for one or more players.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `players` | `number\|table` | 1-based player/controller index, or an array-like table of indexes. Passing `-1` checks all players. |
-| 2 | `...` | `string\|table` | One or more key/button tokens, or array-like tables of tokens. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `pressed` | `boolean` | `true` if any provided token set is active for any selected player. |
-
-### `getInputTime`
-
-```lua
-getInputTime(players, ...)
-```
-
-Get the hold time of a raw input token for one or more players.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `players` | `number\|table` | 1-based player/controller index, or an array-like table of indexes. Passing `-1` checks all players. |
-| 2 | `...` | `string\|table` | One or more key/button tokens, or array-like tables of tokens. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `time` | `int32` | Hold time in ticks for the first active token found, or `0` if none are active. |
-
 ### `getJoystickGUID`
 
 ```lua
@@ -2799,27 +2847,6 @@ Get a joystick's GUID string.
 | Name | Type | Description |
 | --- | --- | --- |
 | `guid` | `string` | GUID string for the joystick, or an empty string if invalid. |
-
-### `getJoystickKey`
-
-```lua
-getJoystickKey(controllerIdx)
-```
-
-Poll joystick input and return the corresponding key string.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `controllerIdx`* | `int` | Optional. Joystick index (0-based). If omitted, listens on any joystick. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `keyName` | `string` | Engine key string for the pressed control (empty string if none). |
-| `joystickIndex` | `int` | 1-based joystick index that generated the input; `-1` if no input. |
 
 ### `getJoystickName`
 
@@ -2881,20 +2908,6 @@ Query or compare the last pressed key.
 | --- | --- | --- |
 | `result` | `string\|boolean` | Last key name when called without arguments, or a boolean match result when `key` is provided. |
 
-### `getKeyText`
-
-```lua
-getKeyText()
-```
-
-Get the last input text associated with the current key event.
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `text` | `string` | If the last key was Insert, returns the clipboard contents, otherwise returns the textual representation of the last key press. Empty string if none. |
-
 ### `getLastInputController`
 
 ```lua
@@ -2923,20 +2936,41 @@ Get the accumulated match time from completed rounds.
 | --- | --- | --- |
 | `time` | `int32` | Total round time accumulated in ticks. |
 
-### `getMovelist`
+### `getMenuPlayer` (nightly build only)
 
 ```lua
-getMovelist()
+getMenuPlayer()
 ```
 
-*[Redirectable](#functions_redirection)*
-Get the character's movelist text.
+Get the player who opened the pause or rematch menu.
 
 **Returns**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `movelist` | `string` | Movelist text. |
+| `playerNo` | `int` | 1-based player number, or 0 when no player owns the menu. |
+
+### `getMovelist`
+
+```lua
+getMovelist(page)
+```
+
+*[Redirectable](#functions_redirection)*
+Get a page of the character's current movelist.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `page`* | `int` | Optional. Default: `1`. Page number. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `movelist` | `string` | Movelist text, or an empty string if the page doesn't exist. |
+| `pages` | `int` | Number of pages in the current movelist. |
 
 ### `getRandom`
 
@@ -3196,25 +3230,832 @@ Get the winning team side of the current or last match.
 | --- | --- | --- |
 | `teamSide` | `int32` | Winning team side (`1` or `2`), `0` for draw/undecided, or `-1` when unavailable. |
 
-### `isUIKeyAction`
+### `inputAutoAssign` (nightly build only)
 
 ```lua
-isUIKeyAction(action)
+inputAutoAssign(deviceId, minimum, maximum, versus)
 ```
 
-Check whether a UI action name is currently active.
+Assign local inputs without displaying side selection.
 
 **Parameters**
 
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `action` | `string` | UI action name. |
+| 1 | `deviceId` | `int` | Device that opened the mode. |
+| 2 | `minimum` | `int` | Minimum total number of human participants. |
+| 3 | `maximum` | `int` | Maximum human participants per side. |
+| 4 | `versus` | `boolean` | Assign both sides instead of keeping players together. |
 
 **Returns**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `active` | `boolean` | `true` if the action is currently active. |
+| `success` | `boolean` | Enough independent inputs were assigned. |
+| `runSide` | `int` | Team side (`1` or `2`) of the device that opened the mode. |
+
+### `inputBegin` (nightly build only)
+
+```lua
+inputBegin()
+```
+
+Start side select for a mode: releases all players and stops menus from claiming devices.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Device that opened the mode (`0` if unknown). |
+
+### `inputClaim` (nightly build only)
+
+```lua
+inputClaim(deviceId, side)
+```
+
+Assign a device to a participant on a team side.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID (see `inputGetDevices`). |
+| 2 | `side` | `int` | `1` for left, `2` for right, `0` to release the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable, all positions are taken, or its keyboard keys overlap another player's keyboard controller. |
+
+### `inputCommit` (nightly build only)
+
+```lua
+inputCommit()
+```
+
+Apply current participant sides to gameplay player slots and clear input buffers.
+
+### `inputCycleSetup` (nightly build only)
+
+```lua
+inputCycleSetup(deviceId, direction)
+```
+
+Switch a device to the previous or next Button Setup of its kind (keyboard or controller).
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `direction` | `int` | `-1` for previous, `1` for next. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `changed` | `boolean` | `true` if another setup was selected. |
+
+### `inputDeleteSetup` (nightly build only)
+
+```lua
+inputDeleteSetup(setupId)
+```
+
+Delete a Button Setup. Devices using it switch to the first remaining setup of their type. Disk writes use the normal Options save.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` for an unknown setup or the last setup of its type. |
+
+### `inputDeviceAction` (nightly build only)
+
+```lua
+inputDeviceAction(deviceId, action)
+```
+
+Check whether a motif action was pressed on one device this frame, whether or not the device has a player yet. KEY: tokens only count for keyboard controllers, MOUSE: tokens for the device that shows the hints.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` only on the frame the action was pressed. |
+
+### `inputDeviceActionTime` (nightly build only)
+
+```lua
+inputDeviceActionTime(deviceId, action)
+```
+
+Get how long a motif action has been held on one device, through its saved Controller Mapping, whether or not the device has a player.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` for the longest hold on any device. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `time` | `int32` | Frames held, or `0` if not held. |
+
+### `inputGetDevices` (nightly build only)
+
+```lua
+inputGetDevices()
+```
+
+List the keyboard controllers, connected gamepads and disconnected gamepads still used by a player.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `devices` | `table` | Array of tables with fields: `id` (only valid while the game runs), `name`, `kind` (`"keyboard"` or `"gamepad"`), `joy`, `keyboard` (keyboard controller ID), `setup`, `setupName`, `connected`, `participant` (1-based, `0` if none), `side` (`0`/`1`/`2`), `ready`, `order` (join order), `readyOrder` (confirmation order), `primary` (main device of its participant), `available` (any device of its participant is connected), `conflict` (keyboard keys overlap another player's keyboard controller), `preferredSide` (`0` any, `1`/`2` team side used when side select is skipped), `rumble` (rumble turned on for the device), `hasRumble` (a connected gamepad that can rumble), `raw` (a gamepad missing from the controller database, read as a raw joystick). |
+
+### `inputGetGlyphDevice` (nightly build only)
+
+```lua
+inputGetGlyphDevice()
+```
+
+Get the device whose buttons hints show, with its current side.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Runtime device ID, or zero if no device is available. |
+| `side` | `int` | Team side (0 unassigned, 1 left, 2 right). |
+
+### `inputGetGlyphPack` (nightly build only)
+
+```lua
+inputGetGlyphPack(deviceId)
+```
+
+Return the glyph pack hints use for a device: `"mouse"` while the mouse is in use, else the device's own pack.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId`* | `int` | Optional. Default: `0`. Device ID, or `0` for the device the UI shows glyphs for. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pack` | `string` | Glyph pack name, for example `"ps5"`, or an empty string without a device. |
+
+### `inputGetGlyphPacks` (nightly build only)
+
+```lua
+inputGetGlyphPacks(deviceId)
+```
+
+List the glyph packs that can be chosen for a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `packs` | `table` | Array of tables with `id`, `name`, `selected` and `automatic` (no pack chosen, so the device decides) fields. The first entry is always the automatic one, with no name. |
+
+### `inputGetMapping` (nightly build only)
+
+```lua
+inputGetMapping(deviceId)
+```
+
+Get the Controller Mapping of a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `mapping` | `table\|nil` | Physical input per virtual control (`DP_U`, ..., `RS`), `-` if unbound. |
+
+### `inputGetMappingDefaults` (nightly build only)
+
+```lua
+inputGetMappingDefaults(deviceId)
+```
+
+Get the shipped Controller Mapping of a device. Gamepads map controls to themselves, raw joysticks get a common DirectInput layout.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `mapping` | `table\|nil` | Same layout as `inputGetMapping`. |
+
+### `inputGetMenuDevice` (nightly build only)
+
+```lua
+inputGetMenuDevice()
+```
+
+Get the device that last operated a menu.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Runtime device ID. |
+
+### `inputGetPhysicalHeld` (nightly build only)
+
+```lua
+inputGetPhysicalHeld(deviceId)
+```
+
+Get the first physical control held on a gamepad, before Controller Mapping, for Controller Mapping capture.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `control` | `string` | Control name (`A`, `DP_U`, `LS_X-`...), or a raw joystick input (`BUTTON3`, `HAT0_UP`, `AXIS1-`...) for a pad missing from the controller database. Empty if none. |
+
+### `inputGetPlayerDevice` (nightly build only)
+
+```lua
+inputGetPlayerDevice(player)
+```
+
+Return the local device for a gameplay/menu player slot.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `deviceId` | `int` | Zero for remote players or unavailable devices. |
+
+### `inputGetPlayerKind` (nightly build only)
+
+```lua
+inputGetPlayerKind(player)
+```
+
+Get the kind of device a player slot uses. Netplay and replays use the kind the channel had when the session started, the same on every peer.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `kind` | `string` | `"keyboard"`, `"gamepad"`, or an empty string without a device. |
+
+### `inputGetSessionSetup` (nightly build only)
+
+```lua
+inputGetSessionSetup(player, initial)
+```
+
+Get the Button Setup a player uses in this netplay session or replay.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `initial`* | `boolean` | Optional. Default: `false`. `true` for the setup exchanged when the session started. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Setup table as returned by `inputGetSetup`, or `nil` without a session setup. |
+
+### `inputGetSetup` (nightly build only)
+
+```lua
+inputGetSetup(setupId)
+```
+
+Get a Button Setup.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Table with `id`, `name`, `type` (`"keyboard"` or `"controller"`) and one binding per engine button or combination (`up`, `a`, `xa`, ...), `-` if unbound. Controller setups bind virtual controls; keyboard setups bind keys and add the analog emulation keys (`LS_X-`, ..., `RT`). |
+
+### `inputGetSetupDefaults` (nightly build only)
+
+```lua
+inputGetSetupDefaults(setupId)
+```
+
+Get the shipped definition of a Button Setup. Custom setups use the first shipped setup of the same type.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setup` | `table\|nil` | Same layout as `inputGetSetup`, keeping the current name. |
+
+### `inputGetSetupState` (nightly build only)
+
+```lua
+inputGetSetupState(deviceId, setup, player)
+```
+
+Engine button and analog stick state of a device, for the Button Setup input test.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `setup`* | `table` | Optional. Setup to test instead of the saved one (an unsaved draft). |
+| 3 | `player`* | `int` | Optional. Read synchronized inputs of this player instead of the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `held` | `table` | `true` for every held engine button (`up`, ..., `r`). |
+| `analog` | `table` | `true` for every held stick direction and trigger (`LT`, `RT`, `LS_Y-`, ..., `RS_X+`). |
+
+### `inputGetVirtualPressed` (nightly build only)
+
+```lua
+inputGetVirtualPressed(deviceId, player)
+```
+
+Get the virtual control newly pressed on a device this frame, for Button Setup capture.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` for every device. |
+| 2 | `player`* | `int` | Optional. Read synchronized inputs of this player instead of the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `control` | `string` | Virtual control name, or an empty string. |
+
+### `inputGetVirtualState` (nightly build only)
+
+```lua
+inputGetVirtualState(deviceId, mapping, player)
+```
+
+Virtual controller state of a device, for the Controller Mapping input test.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `mapping`* | `table` | Optional. Mapping to test instead of the saved one (an unsaved draft). |
+| 3 | `player`* | `int` | Optional. Read this player's synchronized controls when the device is unavailable. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `held` | `table` | `true` for every held virtual control (`DP_U`, ..., `RS`). |
+| `level` | `table` | How far each control is pushed, from 0 to 127. |
+
+### `inputIsLocal` (nightly build only)
+
+```lua
+inputIsLocal()
+```
+
+Check whether side select and reconnecting are handled locally (not in netplay).
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `local` | `boolean` | `true` if not in a netplay session. |
+
+### `inputIsSetupButton` (nightly build only)
+
+```lua
+inputIsSetupButton(name)
+```
+
+Check whether a name is an engine button or concatenated button names, such as xa or startmenu.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `name` | `string` | Button name. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `valid` | `boolean` | `true` if the name maps to engine buttons. |
+
+### `inputKeepSide` (nightly build only)
+
+```lua
+inputKeepSide(side)
+```
+
+Release every participant that is not on the given side.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `side` | `int` | Team side to keep (`1` or `2`). |
+
+### `inputNewSetup` (nightly build only)
+
+```lua
+inputNewSetup(setup, copyName, deviceId)
+```
+
+Create a Button Setup and select it for a device. Disk writes use the normal Options save.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setup` | `table` | Setup table (`name` and engine button fields). |
+| 2 | `copyName` | `string` | Name used if `name` is already taken; `%s` is replaced by `name`. |
+| 3 | `deviceId`* | `int` | Optional. Device that switches to the new setup. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `setupId` | `string` | New setup ID, or an empty string if the name is empty. |
+
+### `inputPlayerDisconnected` (nightly build only)
+
+```lua
+inputPlayerDisconnected(player)
+```
+
+Report whether a player slot's device is assigned but disconnected.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based slot. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `disconnected` | `boolean` | `true` only when the slot owns devices and none are connected. |
+
+### `inputRenameDevice` (nightly build only)
+
+```lua
+inputRenameDevice(deviceId, name)
+```
+
+Rename a keyboard controller or gamepad. The name is saved with its Controller Mapping.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `name` | `string` | New name. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable or the name is empty. |
+
+### `inputResetForMenus` (nightly build only)
+
+```lua
+inputResetForMenus()
+```
+
+Go back to menu mode: releases all players, so any device can control the menus again. Does nothing during netplay.
+
+### `inputRestoreDefaults` (nightly build only)
+
+```lua
+inputRestoreDefaults()
+```
+
+Restore every input setting to defaultConfig.ini: [Input] values and device choices, keyboard controllers and Button Setups, and drop gamepad mapping overrides. SDL mappings are separate.
+
+### `inputSaveMapping` (nightly build only)
+
+```lua
+inputSaveMapping(deviceId, mapping)
+```
+
+Update the Controller Mapping of a device. Options saving writes it to disk. Explicit defaults are saved too, so they override same-model fallback mappings.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `mapping` | `table` | Physical input per virtual control, as returned by `inputGetMapping`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device is unavailable. Keys shared with another keyboard controller are allowed; side select keeps those players from joining together. |
+
+### `inputSaveSessionSetup` (nightly build only)
+
+```lua
+inputSaveSessionSetup(player, setup)
+```
+
+Apply a Button Setup to a player for the rest of this netplay session, without changing saved setups. Only the player whose pause menu is open can do this.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `setup` | `table` | Setup table, as returned by `inputGetSessionSetup`. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `ok` | `boolean` | `true` if the setup was applied. |
+
+### `inputSaveSetup` (nightly build only)
+
+```lua
+inputSaveSetup(setupId, setup)
+```
+
+Update a Button Setup. Options saving writes it to disk.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+| 2 | `setup` | `table` | Setup table (`name` and engine button fields). |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` for an unknown setup or an empty name. |
+
+### `inputSessionCapture` (nightly build only)
+
+```lua
+inputSessionCapture(player, send, begin)
+```
+
+Controller Mapping capture in netplay. Only the peer with the device sees the press, so it sends an event and every peer finishes the capture when the event arrives.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `player` | `int` | 1-based player slot. |
+| 2 | `send`* | `boolean` | Optional. Default: `false`. `true` to send the event from this peer. |
+| 3 | `begin`* | `boolean` | Optional. Default: `false`. Start a new capture and discard events from earlier rows. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `arrived` | `boolean` | `true` on the frame the player's event arrives. |
+
+### `inputSetDeviceSetup` (nightly build only)
+
+```lua
+inputSetDeviceSetup(deviceId, setupId)
+```
+
+Select the Button Setup of a device. The choice is remembered per device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `setupId` | `string` | Setup ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the device or setup is unknown. |
+
+### `inputSetGlyphDevice` (nightly build only)
+
+```lua
+inputSetGlyphDevice(deviceId)
+```
+
+Make a device the one hints show and the mouse acts for, as if it was used last.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+
+### `inputSetGlyphPack` (nightly build only)
+
+```lua
+inputSetGlyphPack(deviceId, pack)
+```
+
+Choose the glyph pack of a device. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `pack` | `string` | Glyph pack name, or an empty string to detect it from the device. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
+
+### `inputSetMenuFocus` (nightly build only)
+
+```lua
+inputSetMenuFocus(deviceId)
+```
+
+Let one device alone drive menus, whether or not it has a player slot.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID, or `0` to read player slots again. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `previous` | `int` | Previous focus; restore it when the screen closes. |
+
+### `inputSetPreferredSide` (nightly build only)
+
+```lua
+inputSetPreferredSide(deviceId, side)
+```
+
+Choose the team side a device plays on when side select is skipped. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `side` | `int` | `1` or `2` for a team side, `0` for automatic. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
+
+### `inputSetReady` (nightly build only)
+
+```lua
+inputSetReady(deviceId, ready)
+```
+
+Set the ready state of the participant owning a device.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `ready` | `boolean` | Ready state. |
+
+### `inputSetRumble` (nightly build only)
+
+```lua
+inputSetRumble(deviceId, enabled)
+```
+
+Turn rumble on or off for a device. Saved right away.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `deviceId` | `int` | Device ID. |
+| 2 | `enabled` | `boolean` | `true` to rumble. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `true` if the choice was saved. |
+
+### `inputSetupEditable` (nightly build only)
+
+```lua
+inputSetupEditable(setupId, deviceId)
+```
+
+Check whether a device may change a Button Setup in place: a custom setup no other device uses. Shipped setups and shared ones are copied before they are edited.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `setupId` | `string` | Setup ID. |
+| 2 | `deviceId` | `int` | Device ID. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `owned` | `boolean` | `true` if the setup can be edited in place. |
 
 ### `jsonDecode`
 
@@ -3618,6 +4459,134 @@ Returns whether a motif value was inherited from another motif parameter.
 | Name | Type | Description |
 | --- | --- | --- |
 |  | `boolean` |  |
+
+### `mouseActive` (nightly build only)
+
+```lua
+mouseActive()
+```
+
+Whether the mouse was the last UI input used.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | active |
+
+### `mouseEnabled` (nightly build only)
+
+```lua
+mouseEnabled()
+```
+
+Whether local mouse input is enabled. Always false on Android and iOS.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | enabled |
+
+### `mouseMoved` (nightly build only)
+
+```lua
+mouseMoved()
+```
+
+Whether the pointer moved this frame, so menus can follow it.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+|  | `boolean` | moved |
+
+### `mouseOver` (nightly build only)
+
+```lua
+mouseOver(target, arg2, arg3, arg4, arg5, arg6)
+```
+
+Check whether the pointer is over a UI element or rectangle. For a rectangle, all six numbers are required: `left, top, right, bottom, width, height`.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `target` | `Rect\|Anim\|TextSprite\|table\|number` | Element or `batchDraw` item, or the rectangle's left X coordinate. |
+| 2 | `arg2`* | `boolean\|float32` | Optional. Numbers: top Y coordinate. Anim/draw item: `true` ignores transparent pixels (default `false`). Rect: replacement left X; supply all four edges together, or omit them to use its current bounds. |
+| 3 | `arg3`* | `float32` | Optional. Numbers: right X coordinate, not width. Rect: replacement top Y. |
+| 4 | `arg4`* | `float32` | Optional. Numbers: bottom Y coordinate, not height. Rect: replacement right X. |
+| 5 | `arg5`* | `float32` | Optional. Numbers: drawing localcoord width, e.g. `1280`. Rect: replacement bottom Y. |
+| 6 | `arg6`* | `TextSprite\|float32` | Optional. Numbers: drawing localcoord height, e.g. `720`; no conversion to 320x240 is needed. Rect: a TextSprite whose window limits the hit area. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `inside` | `boolean` | `true` if the pointer is over the target. |
+
+### `mousePress` (nightly build only)
+
+```lua
+mousePress(players, action)
+```
+
+Trigger a menu action for this frame. The next `getAction` call with the same action tokens returns `true`.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `players` | `number` | 1-based player slot, or `-1` for any slot. |
+| 2 | `action` | `table` | Action tokens, usually a motif `.action` value. |
+
+### `mouseSync` (nightly build only)
+
+```lua
+mouseSync(context, target, player, first)
+```
+
+Share what the mouse points at, so both netplay peers act on the same target. Outside netplay the local target is returned as is.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `context` | `string` | Name of the screen or list the target belongs to. |
+| 2 | `target` | `int` | Control ID from 1 to 16777215, or `0` when the pointer is over no control. |
+| 3 | `player`* | `int` | Optional. Default: `-1`. Player slot starting at 1, or `-1` for the current menu's players. |
+| 4 | `first`* | `int` | Optional. First visible entry on a grid page. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `target` | `int` | The shared target, or `0` for none. |
+| `moved` | `boolean` | `true` if the pointer moved this frame. |
+| `player` | `int` | 1-based player slot of the pointer, `-1` outside netplay, `0` for none. |
+
+### `mouseTake` (nightly build only)
+
+```lua
+mouseTake(action, player)
+```
+
+Check for a new mouse press and consume it so another control cannot use it.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `action` | `table` | Mouse inputs, e.g. `{'MOUSE:LEFT'}`, or a motif `.action` table. Other inputs are ignored. |
+| 2 | `player`* | `int` | Optional. Default: `-1`. Player returned by `mouseSync` or `main.f_mouseSync`; `-1` checks the current menu's players. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pressed` | `boolean` | `true` if one of the listed mouse inputs was pressed this frame. |
 
 ### `netLoadingReady`
 
@@ -4088,7 +5057,7 @@ Remap logical player input to another player slot.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `srcPlayer` | `int32` | Source player number (1-based). |
-| 2 | `dstPlayer` | `int32` | Destination player number (1-based). |
+| 2 | `dstPlayer` | `int32` | Local participant or synchronized input channel (1-based); 0 disables input. |
 
 ### `removeDizzy`
 
@@ -4151,7 +5120,7 @@ Clear all accumulated game statistics.
 resetKey()
 ```
 
-Clear the last captured key and text input.
+Clear the last captured key.
 
 ### `resetMatchData`
 
@@ -4205,6 +5174,14 @@ resetTokenGuard()
 
 Reset the UI input token guard.
 
+### `resetVersusStats` (nightly build only)
+
+```lua
+resetVersusStats()
+```
+
+Clear the wins, win streaks and match count shown on the versus results.
+
 ### `resolveCharDef` (nightly build only)
 
 ```lua
@@ -4244,6 +5221,21 @@ Resolve a stage declaration to its `.def` path without adding the stage.
 | Name | Type | Description |
 | --- | --- | --- |
 | `path` | `string\|nil` | Resolved `.def` path, or `nil` if not found. |
+
+### `restartGame` (nightly build only)
+
+```lua
+restartGame()
+```
+
+Start a new engine process with the same arguments, then exit this one. Used when the renderer changes. Not available on Android or iOS.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `success` | `boolean` | `false` if the new process could not start. |
+| `error` | `string\|nil` | Reason the restart failed. |
 
 ### `roundOver`
 
@@ -4533,22 +5525,6 @@ Set the number of credits.
 | --- | --- | --- | --- |
 | 1 | `credits` | `int32` | Credit count. |
 
-### `setDefaultConfig`
-
-```lua
-setDefaultConfig(configType, playerNo, enabled)
-```
-
-Apply default key or joystick bindings for a player.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `configType` | `string` | Configuration type: `"Keys"` or `"Joystick"`. |
-| 2 | `playerNo` | `int` | Player number (1-based). |
-| 3 | `enabled`* | `table` | Optional.<br>Optional table limiting which bindings are set. Can be either:<br>- an array-like table of binding names, or<br>- a map-like table `{bindingName = true, ...}`. |
-
 ### `setDizzyPoints`
 
 ```lua
@@ -4678,36 +5654,6 @@ Set which team is the home team.
 | --- | --- | --- | --- |
 | 1 | `teamSide` | `int` | Team side (`1` or `2`). |
 
-### `setKeyConfig`
-
-```lua
-setKeyConfig(playerNo, controllerId, mapping)
-```
-
-Configure keyboard or joystick bindings for a player.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `playerNo` | `int` | Player number (1-based). |
-| 2 | `controllerId` | `int` | Input config target selector: `-1` updates keyboard bindings, any value `>= 0` updates joystick bindings. |
-| 3 | `mapping` | `table` | Table mapping button indices (`1`–`14`) to key/button names (string). |
-
-### `setLastInputController`
-
-```lua
-setLastInputController(playerNo)
-```
-
-Set the last UI input controller.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `playerNo` | `int` | 1-based player/controller index. Values less than `1` clear it. |
-
 ### `setLife`
 
 ```lua
@@ -4781,14 +5727,6 @@ Enable/disable major motif elements.
 | --- | --- | --- | --- |
 | 1 | `elements` | `table` | Table of boolean flags (keys are case-insensitive):<br>- `challenger` (boolean) challenger screen<br>- `continuescreen` (boolean) continue screen<br>- `demo` (boolean) demo/attract mode<br>- `dialogue` (boolean) dialogue system<br>- `hiscore` (boolean) hiscore screen<br>- `losescreen` (boolean) lose screen<br>- `vsscreen` (boolean) versus screen<br>- `vsmatchno` (boolean) versus screen match number<br>- `victoryscreen` (boolean) victory screen<br>- `winscreen` (boolean) win screen<br>- `menu` (boolean) main menu |
 
-### `setPlayers`
-
-```lua
-setPlayers()
-```
-
-Resize player input configuration data to match `config.Players`.
-
 ### `setPower`
 
 ```lua
@@ -4832,6 +5770,20 @@ Set maximum round time (in ticks/counts).
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `time` | `int32` | Maximum round time. |
+
+### `setRunSide` (nightly build only)
+
+```lua
+setRunSide(side)
+```
+
+Set the side running the mode.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `side` | `int` | Team side (`1` or `2`). |
 
 ### `setTeamMode`
 
@@ -5333,6 +6285,21 @@ Set friction applied to a text sprite's velocity each update.
 | 2 | `fx` | `float32` | X friction factor. |
 | 3 | `fy` | `float32` | Y friction factor. |
 
+### `textImgSetGlyphDevice` (nightly build only)
+
+```lua
+textImgSetGlyphDevice(ts, deviceId)
+```
+
+Select the device whose buttons <action:...>, <control:...> and <input:...> show in this text sprite.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `ts` | `TextSprite` | Text sprite userdata. |
+| 2 | `deviceId` | `int` | Runtime device ID; zero follows the last menu input. |
+
 ### `textImgSetLayerno`
 
 ```lua
@@ -5597,6 +6564,46 @@ Update a text sprite's internal state (position, delays, etc.).
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `ts` | `TextSprite` | Text sprite userdata. |
+
+### `textInputCancel` (nightly build only)
+
+```lua
+textInputCancel()
+```
+
+Cancel text entry when its owning screen closes.
+
+### `textInputPoll` (nightly build only)
+
+```lua
+textInputPoll()
+```
+
+Advance text entry once per frame. Drawing uses the normal render loop.
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `finished` | `boolean` | Session has closed. |
+| `value` | `string` | Current text (initial text on cancellation). |
+| `accepted` | `boolean` | True only on confirmation; empty text may be confirmed. |
+
+### `textInputStart` (nightly build only)
+
+```lua
+textInputStart(title, value, maxlength)
+```
+
+Open the shared modal keyboard. Poll until finished; only one session may be open.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `title` | `string` | Prompt text. |
+| 2 | `value`* | `string` | Optional. Default: `""`. Initial text. |
+| 3 | `maxlength`* | `int` | Optional. Default: `0`. Code point limit; 0 uses Keyboard Info. |
 
 ### `toggleClsnDisplay`
 
