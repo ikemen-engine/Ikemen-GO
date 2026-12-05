@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"strings"
+
+	"golang.org/x/text/encoding"
 )
 
 // osPreferredLanguage returns a locale-ish tag from env (Linux).
@@ -16,3 +18,6 @@ func osPreferredLanguage() string {
 	}
 	return ""
 }
+
+// Linux has no ANSI code page
+func systemCodePage() encoding.Encoding { return nil }

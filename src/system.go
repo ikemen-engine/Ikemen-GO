@@ -5833,10 +5833,10 @@ func (s *Select) AddChar(def string) *SelectChar {
 				}
 				files = false
 
-				cns_orig = decodeShiftJIS(isec["cns"])
-				sprite_orig = decodeShiftJIS(isec["sprite"])
-				anim_orig = decodeShiftJIS(isec["anim"])
-				sc.sound = decodeShiftJIS(isec["sound"])
+				cns_orig = isec["cns"]
+				sprite_orig = isec["sprite"]
+				anim_orig = isec["anim"]
+				sc.sound = isec["sound"]
 
 				// Clear and rebuild palettes to ensure localized files can overwrite defaults
 				sc.pal = nil

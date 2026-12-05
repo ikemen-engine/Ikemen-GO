@@ -3631,8 +3631,8 @@ func loadMovelists(def string, is IniSection) map[int]string {
 			return nil
 		})
 	}
-	load(0, decodeShiftJIS(is["movelist"]), true)
-	load(0, decodeShiftJIS(is["movelist0"]), false)
+	load(0, is["movelist"], true)
+	load(0, is["movelist0"], false)
 	for k, v := range is {
 		kl := strings.ToLower(k)
 		if kl == "movelist" || kl == "movelist0" || !strings.HasPrefix(kl, "movelist") {
@@ -3640,7 +3640,7 @@ func loadMovelists(def string, is IniSection) map[int]string {
 		}
 		idx := kl[len("movelist"):]
 		if idx != "" && IsInt(idx) {
-			load(int(Atoi(idx)), decodeShiftJIS(v), true)
+			load(int(Atoi(idx)), v, true)
 		}
 	}
 	if len(ret) == 0 {
@@ -4576,14 +4576,14 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 				}
 				files = false
 
-				cns = decodeShiftJIS(is["cns"])
-				sprite = decodeShiftJIS(is["sprite"])
-				anim = decodeShiftJIS(is["anim"])
-				sound = decodeShiftJIS(is["sound"])
+				cns = is["cns"]
+				sprite = is["sprite"]
+				anim = is["anim"]
+				sound = is["sound"]
 				gi.movelists = loadMovelists(def, is)
 				for i := 0; i < sys.cfg.Config.PaletteMax; i++ {
 					pal := gi.palInfo[i]
-					pal.filename = decodeShiftJIS(is[fmt.Sprintf("pal%v", i+1)])
+					pal.filename = is[fmt.Sprintf("pal%v", i+1)]
 					gi.palInfo[i] = pal
 				}
 				parseFonts(is)
