@@ -16106,13 +16106,8 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	}
 	s.reload = true // Stage will have to be reloaded if it's re-selected
 	if shouldResetCamera {
-		sys.cam.framingHistory = framingHistory{}
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
-		if sys.zScreen.active {
-			g := &sys.zScreen.ground
-			g.framingHistory = framingHistory{ywithoutbound: g.ywithoutbound, zwithoutbound: g.zwithoutbound}
-		}
 	}
 	return false
 }
