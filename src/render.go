@@ -173,6 +173,9 @@ var vertexFontShader string
 var gfx Renderer
 var gfxFont FontRenderer
 
+// Device's maximum 2D texture size (0 = unknown). Larger model textures are scaled down to it
+var maxModelTextureDim int32
+
 // Pre-allocated CPU-side scratch buffers reused to avoid allocations in the render hot path
 var (
 	quadVertexScratch []float32
