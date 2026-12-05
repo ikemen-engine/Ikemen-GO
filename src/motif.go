@@ -1920,6 +1920,10 @@ func loadMotif(def string) (*Motif, error) {
 	m.Music = parseMusicSection(pickLangSectionMerged(iniFile, "Music"))
 	m.Music.DebugDump("Motif [Music]")
 
+	// Warm the file cache for the roster that the select screen registers next
+	if m.Files.Select != "" {
+		prefetchRoster(m.Files.Select)
+	}
 	return &m, nil
 }
 
