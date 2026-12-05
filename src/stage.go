@@ -112,6 +112,7 @@ type backGround struct {
 	palfx                 *PalFX
 	anim                  *Animation
 	bga                   bgAction
+	prevOffset            [2]float32 // bga.offset at the previous game tick, to scroll smoothly between ticks
 	video                 *bgVideo
 	id                    int32
 	start                 [2]float32
@@ -511,6 +512,7 @@ func readBackGround(is IniSection, link *backGround,
 
 func (bg *backGround) reset() {
 	bg.bga.clear()
+	bg.prevOffset = bg.bga.offset
 	bg.bga.vel = bg.startv
 	bg.bga.radius = bg.startrad
 	bg.bga.sintime = bg.startsint
@@ -567,6 +569,19 @@ func (bg backGround) draw(pos [2]float32, drawscl, bgscl, stglscl float32,
 
 func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl float32,
 	stgscl [2]float32, shakeY float32, isStage bool, overdrawClip [4]int32, transform *bgDrawTransform) {
+
+	// Scrolling only advances once per game tick. When frames are drawn between ticks, blend between the
+	// last two positions so the element moves smoothly, like characters do. bg is a copy, so this only affects drawing
+	if isStage {
+		if f := sys.drawInterpolation; f < 1 {
+			for i := range bg.bga.offset {
+				// Jumps (sine and loop resets, BGCtrl) aren't blended
+				if d := bg.bga.offset[i] - bg.prevOffset[i]; d > -64 && d < 64 {
+					bg.bga.offset[i] = bg.prevOffset[i] + d*f
+				}
+			}
+		}
+	}
 
 	applyTransform := transform != nil && transform.space != Space_motif
 
@@ -2075,6 +2090,9 @@ func (s *Stage) action() {
 
 	// Update animations and controllers
 	if canStep {
+		for _, b := range s.bg {
+			b.prevOffset = b.bga.offset
+		}
 		// Shaders last only while some BGCtrl keeps applying them
 		for _, b := range s.bg {
 			b.bgctrlShaderSet = false

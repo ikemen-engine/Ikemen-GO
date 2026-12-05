@@ -745,8 +745,12 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 
 	// Char velocity is per logic tick, so scale it to one rendered frame
 	// Otherwise the camera outruns the chars during KO slowdown and moves in bursts
-	leftestvel := c.leftestvel * Min(sys.turbo, 1)
-	rightestvel := c.rightestvel * Min(sys.turbo, 1)
+	velScale := Min(sys.turbo, 1)
+	if sys.cameraPerTick() {
+		velScale = 1
+	}
+	leftestvel := c.leftestvel * velScale
+	rightestvel := c.rightestvel * velScale
 
 	if c.skipSmoothing {
 		newLeft, newRight = targetLeft, targetRight

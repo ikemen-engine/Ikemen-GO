@@ -14677,12 +14677,20 @@ func (cl *CharList) interpolatePosition() {
 	}
 }
 
-func (cl *CharList) track() {
+func (cl *CharList) track(logic bool) {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			c.track(sys.cam.fightView(), c.interPos)
+			c.track(sys.cam.fightView(), c.cameraPos(logic))
 		}
 	}
+}
+
+// Position the camera follows: the drawn one, or the game position when the camera runs once per tick
+func (c *Char) cameraPos(logic bool) [3]float32 {
+	if logic {
+		return c.pos
+	}
+	return c.interPos
 }
 
 // Check player vs player hits
