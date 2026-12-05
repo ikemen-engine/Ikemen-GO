@@ -22,6 +22,7 @@ import (
 	mgl "github.com/go-gl/mathgl/mgl32"
 	"github.com/qmuntal/gltf"
 	"github.com/qmuntal/gltf/modeler"
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/mobile/exp/f32"
 )
 
@@ -418,6 +419,28 @@ func loadEnvironment(filepath string) (*Environment, error) {
 	return env, nil
 }
 
+// scaleTextureToLimit returns img unchanged when it already fits within maxDim
+// on both axes, otherwise a proportionally downscaled copy. maxDim <= 0 means no
+// limit. Model textures must fit the device's maximum image dimension before
+// upload, as Metal aborts the process instead of failing when they exceed it.
+func scaleTextureToLimit(img *image.RGBA, maxDim int32) *image.RGBA {
+	if maxDim <= 0 {
+		return img
+	}
+	w := int32(img.Bounds().Dx())
+	h := int32(img.Bounds().Dy())
+	if w <= 0 || h <= 0 || (w <= maxDim && h <= maxDim) {
+		return img
+	}
+	scale := math.Min(float64(maxDim)/float64(w), float64(maxDim)/float64(h))
+	nw := Max(int32(math.Round(float64(w)*scale)), 1)
+	nh := Max(int32(math.Round(float64(h)*scale)), 1)
+	dst := image.NewRGBA(image.Rect(0, 0, int(nw), int(nh)))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	LogMessage("Model texture %dx%d exceeds the GPU limit of %d; downscaled to %dx%d", w, h, maxDim, nw, nh)
+	return dst
+}
+
 func loadglTFModel(filepath string) (*Model, error) {
 	mdl := &Model{offset: [3]float32{0, 0, 0}, rotation: [3]float32{0, 0, 0}, scale: [3]float32{1, 1, 1}}
 
@@ -537,9 +560,10 @@ func loadglTFModel(filepath string) (*Model, error) {
 				img := images[*t.Source]
 				rgba := image.NewRGBA(img.Bounds())
 				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
+				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
 				sys.mainThreadTask <- func() {
 					var err error
-					texture.tex, err = gfx.newModelTexture(int32(img.Bounds().Max.X), int32(img.Bounds().Max.Y), 32, false)
+					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
 					if err != nil {
 						LogMessage("[VRAM] newModelTexture failed: %v", err)
 						return
@@ -561,9 +585,10 @@ func loadglTFModel(filepath string) (*Model, error) {
 				img := images[*t.Source]
 				rgba := image.NewRGBA(img.Bounds())
 				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
+				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
 				sys.mainThreadTask <- func() {
 					var err error
-					texture.tex, err = gfx.newModelTexture(int32(img.Bounds().Max.X), int32(img.Bounds().Max.Y), 32, false)
+					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
 					if err != nil {
 						LogMessage("[VRAM] newModelTexture failed: %v", err)
 						return
