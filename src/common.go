@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -1078,6 +1079,34 @@ func resolveLifebarPrefixOperators(is IniSection, targetPrefix string, prefixBas
 	}
 
 	return out
+}
+
+// Reads one section of a text file without reading the rest
+func LoadIniSection(filename, name string) ([]string, error) {
+	rc, err := OpenFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	sc := bufio.NewScanner(rc)
+	sc.Buffer(make([]byte, 64<<10), 64<<20)
+	var lines []string
+	for first := true; sc.Scan(); first = false {
+		line := sc.Text()
+		if first {
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		line = strings.TrimSpace(line)
+		if len(lines) > 0 {
+			if len(line) > 0 && line[0] == '[' {
+				break
+			}
+			lines = append(lines, line)
+		} else if n, _ := SectionName(line); n == name {
+			lines = append(lines, line)
+		}
+	}
+	return lines, sc.Err()
 }
 
 func ReadIniSection(lines []string, i *int) (
