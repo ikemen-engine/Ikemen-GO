@@ -5139,7 +5139,8 @@ func (s *Select) preloadCharAssets(ref int) error {
 	}
 	tempSff := newSff(SffTypeOther)
 
-	if sc.preloadAnim != "" {
+	// The AIR file is only read for the animations the screenpack shows
+	if sc.preloadAnim != "" && len(s.charAnimPreload) > 0 {
 		animPath := sc.preloadAnim
 		if err := LoadFile(&animPath, []string{sc.def}, "", func(filename string) error {
 			str, err := LoadText(filename)
@@ -5233,17 +5234,20 @@ func (s *Select) preloadStageAssets(ref int) error {
 		return nil
 	}
 	ss := s.stagelist[ref-1]
+	// The stage .def is only read for the animations the screenpack shows
 	defText := ""
 	defPath := ss.def
-	if err := LoadFile(&defPath, nil, "", func(file string) error {
-		str, err := LoadText(file)
-		if err != nil {
+	if len(s.stageAnimPreload) > 0 {
+		if err := LoadFile(&defPath, nil, "", func(file string) error {
+			str, err := LoadText(file)
+			if err != nil {
+				return err
+			}
+			defText = str
+			return nil
+		}); err != nil {
 			return err
 		}
-		defText = str
-		return nil
-	}); err != nil {
-		return err
 	}
 
 	localAnims := NewPreloadedAnims()
@@ -5266,7 +5270,7 @@ func (s *Select) preloadStageAssets(ref int) error {
 	}
 
 	var localSff *Sff
-	if ss.preloadSprite != "" {
+	if ss.preloadSprite != "" && len(listSpr) > 0 {
 		spritePath := ss.preloadSprite
 		if err := LoadFile(&spritePath, []string{ss.def, "", "data/"}, "", func(file string) error {
 			var err error
@@ -5665,11 +5669,11 @@ func (s *Select) AddChar(def string) *SelectChar {
 	}
 
 	LoadFile(&cns_orig, []string{sc.def, "", "data/"}, "", func(filename string) error {
-		str, err := LoadText(filename)
+		lines, err := LoadIniSection(filename, "size")
 		if err != nil {
 			return err
 		}
-		lines, lnidx := SplitAndTrim(str, "\n"), 0
+		lnidx := 0
 		for lnidx < len(lines) {
 			is, name, _ := ReadIniSection(lines, &lnidx)
 			switch name {
