@@ -123,7 +123,7 @@ type AnimationProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -155,7 +155,7 @@ type AnimationCharProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -175,7 +175,7 @@ type AnimationCharPreloadProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -197,7 +197,7 @@ type AnimationStagePreloadProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -215,7 +215,7 @@ type TextProperties struct {
 	XAngle         float32    `ini:"xangle"`
 	YAngle         float32    `ini:"yangle"`
 	Projection     string     `ini:"projection" default:"orthographic"`
-	Focallength    float32    `ini:"focallength" default:"2048"`
+	Focallength    float32    `ini:"focallength"`
 	Text           string     `ini:"text"`
 	Layerno        int16      `ini:"layerno"`
 	Window         [4]int32   `ini:"window"`
@@ -234,7 +234,7 @@ type TextMapProperties struct {
 	XAngle         float32           `ini:"xangle"`
 	YAngle         float32           `ini:"yangle"`
 	Projection     string            `ini:"projection" default:"orthographic"`
-	Focallength    float32           `ini:"focallength" default:"2048"`
+	Focallength    float32           `ini:"focallength"`
 	Text           map[string]string `ini:"text" keyfirst:"true"`
 	Layerno        int16             `ini:"layerno"`
 	Window         [4]int32          `ini:"window"`

@@ -1536,6 +1536,20 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 
 	spacingXAdd := int32(math.Round(float64(ts.textSpacing[0])))
 
+	// Focal length is in localcoord units, like position and scale
+	fLength := ts.fLength
+	if fLength <= 0 {
+		// Default focal length, scaled to the localcoord
+		if ts.localcoordW > 0 {
+			// Char texts scale like chars
+			fLength = 512 * float32(ts.localcoordW) / 320
+		} else {
+			// Text localScale converts the other way from anim localScale, hence the division
+			fLength = 512 / ts.localScale
+		}
+	}
+	fLength *= ts.localScale
+
 	for i, line := range lines {
 		lineLength := len(line)
 
@@ -1554,10 +1568,10 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 		// Draw the visible line
 		if ts.fnt.Type == "truetype" {
 			ts.fnt.DrawTtf(line[:charsToShow], ts.x+ts.vel[0]-xsoffset+phantomX, newY+ts.vel[1], ts.xscl, ts.yscl,
-				xshear, ts.rot, ts.projection, ts.fLength, ts.align, true, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, float32(spacingXAdd), ts.customShader.renderData(true))
+				xshear, ts.rot, ts.projection, fLength, ts.align, true, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, float32(spacingXAdd), ts.customShader.renderData(true))
 		} else {
 			ts.fnt.DrawText(line[:charsToShow], ts.x+ts.vel[0]-xsoffset+phantomX, newY+ts.vel[1], ts.xscl, ts.yscl,
-				xshear, ts.rot, ts.projection, ts.fLength, ts.bank, ts.align, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, spacingXAdd, ts.customShader.renderData(true))
+				xshear, ts.rot, ts.projection, fLength, ts.bank, ts.align, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, spacingXAdd, ts.customShader.renderData(true))
 		}
 
 		totalCharsShown += charsToShow

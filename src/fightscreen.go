@@ -4778,6 +4778,7 @@ type FightScreen struct {
 	offsetY       float32
 	scale         float32
 	portraitScale float32
+	coordRatio    float32 // Lifebar localcoord relative to 320, for defaults written in 320 units
 	animTable     AnimationTable
 	sff           *Sff
 	snd           *Snd
@@ -4902,6 +4903,7 @@ func loadFightScreen(def string) (*FightScreen, error) {
 	sys.fightScreen.offsetX = fs.offsetX
 	sys.fightScreen.scale = fs.scale
 	sys.fightScreen.portraitScale = fs.portraitScale
+	sys.fightScreen.coordRatio = fs.coordRatio
 
 	// Prepare fight screen FightFX
 	ffx := newFightFx()
@@ -5989,6 +5991,7 @@ func (fs *FightScreen) setScale() {
 	fs.offsetX = calcOffsetX / calcScale
 	fs.scale = 320.0 / float32(viewport43[2]) * calcScale
 	fs.portraitScale = localW / float32(viewport43[2]) * calcScale
+	fs.coordRatio = float32(viewport43[2]) / 320
 }
 
 func readMotifFightFromDef(def string) string {

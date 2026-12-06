@@ -26,7 +26,7 @@ type LayerProperties struct {
 	XAngle         float32    `ini:"xangle"`
 	YAngle         float32    `ini:"yangle"`
 	Projection     string     `ini:"projection"`
-	Focallength    float32    `ini:"focallength" default:"2048"`
+	Focallength    float32    `ini:"focallength"`
 	Layerno        int16      `ini:"layerno" default:"2"`
 	Window         [4]int32   `ini:"window"`
 	Localcoord     [2]int32   `ini:"localcoord"`
@@ -1140,6 +1140,7 @@ func (lp *LayerProperties) draw(layerno int16, pos [2]float32, transform *bgDraw
 			a.y = a.y*ys + transform.offset[1] - (sys.gameHeight - 240)
 			a.xscl *= Abs(xs)
 			a.yscl *= ys
+			a.fLength *= Abs(ys) // Same scale as the sprite, since focal length is converted at draw
 			a.facing *= Sign(xs)
 			a.rot.angle *= Sign(xs)
 			a.rot.yangle *= Sign(xs)

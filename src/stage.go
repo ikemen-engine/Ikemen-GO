@@ -179,7 +179,6 @@ func newBackGround(sff *Sff) *backGround {
 		scalestart:         [...]float32{1, 1},
 		rot:                Rotation{0, 0, 0},
 		xshear:             0,
-		fLength:            2048,
 		projection:         Projection_Orthographic,
 		xbottomzoomdelta:   math.MaxFloat32,
 		zoomscaledelta:     [...]float32{math.MaxFloat32, math.MaxFloat32},
@@ -851,7 +850,7 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 
 	bg.anim.Draw(&rect, drawX, drawY, sclx, scly, xScale, xBottomScale, yScale, xShear,
 		bg.rot, rcx, [2]float32{0, 0}, stackedPfx, facing, [2]float32{1, 1},
-		int32(bg.projection), bg.fLength, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
+		int32(bg.projection), bg.fLength * bgscl, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
 }
 
 type bgShaderTex struct {
@@ -1680,6 +1679,14 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 		bg, err := readBackGround(bgsec, bglink, s.sff, s.animTable, s.stageprops, def, 0)
 		if err != nil {
 			return nil, err
+		}
+		if bg.fLength <= 0 {
+			// Default focal length, scaled to the localcoord
+			bg.fLength = 512 * float32(s.stageCamera.localcoord[0]) / 320
+			// Hires BG units are twice the localcoord, matching the 0.5 bgscl when drawing
+			if s.hires {
+				bg.fLength *= 2
+			}
 		}
 		s.bg = append(s.bg, bg)
 	}

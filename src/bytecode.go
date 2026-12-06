@@ -7000,7 +7000,7 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 		case explod_yangle:
 			e.rot.yangle = exp[0].evalF(c)
 		case explod_focallength:
-			e.fLength = exp[0].evalF(c)
+			e.fLength = exp[0].evalF(c) * redirscale
 		case explod_ignorehitpause:
 			e.ignorehitpause = exp[0].evalB(c)
 		case explod_bindid:
@@ -7608,7 +7608,7 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 			})
 		case explod_focallength:
 			modifiers = append(modifiers, func(e *Explod) {
-				e.fLength = exp[0].evalF(c)
+				e.fLength = exp[0].evalF(c) * redirscale
 			})
 		case explod_window:
 			if len(exp) >= 4 {
@@ -8988,7 +8988,7 @@ func (sc projectile) Run(c *Char, _ []int32) bool {
 		case projectile_projxshear:
 			p.xshear = exp[0].evalF(c)
 		case projectile_projfocallength:
-			p.fLength = exp[0].evalF(c)
+			p.fLength = exp[0].evalF(c) * redirscale
 		case projectile_projprojection:
 			p.projection = Projection(exp[0].evalI(c))
 		case projectile_shader:
@@ -9489,7 +9489,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 			})
 		case projectile_projfocallength:
 			modifiers = append(modifiers, func(p *Projectile) {
-				p.fLength = exp[0].evalF(c)
+				p.fLength = exp[0].evalF(c) * redirscale
 			})
 		case projectile_shader:
 			v1 := exp[0].evalSLower(c)
@@ -15971,7 +15971,7 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		case modifyStageVar_shadow_yangle:
 			s.sdw.rot.yangle = exp[0].evalF(c)
 		case modifyStageVar_shadow_focallength:
-			s.sdw.fLength = exp[0].evalF(c)
+			s.sdw.fLength = exp[0].evalF(c) * scaleratio
 		case modifyStageVar_shadow_projection:
 			s.sdw.projection = Projection(exp[0].evalI(c))
 		case modifyStageVar_shadow_fade_range:
@@ -16040,7 +16040,7 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		case modifyStageVar_reflection_yangle:
 			s.reflection.rot.yangle = exp[0].evalF(c)
 		case modifyStageVar_reflection_focallength:
-			s.reflection.fLength = exp[0].evalF(c)
+			s.reflection.fLength = exp[0].evalF(c) * scaleratio
 		case modifyStageVar_reflection_projection:
 			s.reflection.projection = Projection(exp[0].evalI(c))
 		case modifyStageVar_reflection_xshear:
@@ -16752,9 +16752,9 @@ func (sc transformSprite) Run(c *Char, _ []int32) bool {
 		case transformSprite_xshear:
 			crun.xshear = exp[0].evalF(c)
 		case transformSprite_focallength:
-			c.fLength = exp[0].evalF(c)
+			crun.fLength = exp[0].evalF(c) * redirscale
 		case transformSprite_projection:
-			c.projection = Projection(exp[0].evalI(c))
+			crun.projection = Projection(exp[0].evalI(c))
 		}
 		return true
 	})
@@ -17097,7 +17097,7 @@ func (sc modifyShadow) Run(c *Char, _ []int32) bool {
 		case modifyShadow_yangle:
 			crun.shadowRot.yangle = exp[0].evalF(c)
 		case modifyShadow_focallength:
-			crun.shadowfLength = exp[0].evalF(c)
+			crun.shadowfLength = exp[0].evalF(c) * redirscale
 		case modifyShadow_projection:
 			crun.shadowProjection = Projection(exp[0].evalI(c))
 		case modifyShadow_shader_time:
@@ -17257,7 +17257,7 @@ func (sc modifyReflection) Run(c *Char, _ []int32) bool {
 		case modifyReflection_yangle:
 			crun.reflectRot.yangle = exp[0].evalF(c)
 		case modifyReflection_focallength:
-			crun.reflectfLength = exp[0].evalF(c)
+			crun.reflectfLength = exp[0].evalF(c) * redirscale
 		case modifyReflection_projection:
 			crun.reflectProjection = Projection(exp[0].evalI(c))
 		case modifyReflection_shader_time:

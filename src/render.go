@@ -439,7 +439,8 @@ func applyProjection(modelview mgl.Mat4, rp RenderParams, n int, botdist, dy flo
 	rotCenterX := rp.rcx + rp.rcOffset[0] + float32(n)*botdist
 	rotCenterY := rp.rcy + rp.rcOffset[1] + dy
 
-	if rp.projectionMode == 0 {
+	// A focal length of 0 or less can't project, so it's drawn flat
+	if rp.projectionMode == 0 || rp.fLength <= 0 {
 		// No projection, just center on pivot + tile offset
 		return modelview.Mul4(mgl.Translate3D(rotCenterX, rotCenterY, 0))
 	}
@@ -536,7 +537,7 @@ func transformTextQuad(x1, y1, x2, y2, x3, y3, x4, y4, rxadd float32,
 		rcx:            rcx * sx,
 		rcy:            -rcy * sy,
 		projectionMode: projectionMode,
-		fLength:        fLength,
+		fLength:        fLength * sy,
 	}
 
 	if !rp.rot.IsZero() {
