@@ -1247,7 +1247,7 @@ func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd f
 		rcy:            y * sys.heightScale,
 		rcOffset:       rcOffset,
 		projectionMode: projectionMode,
-		fLength:        fLength * sys.heightScale,
+		fLength:        fLength * camScl * sys.heightScale,
 		xOffset:        xoff * sys.widthScale,
 		yOffset:        yoff * sys.heightScale,
 		customShader:   shader,
@@ -1847,7 +1847,7 @@ func (sl ShadowList) draw(x, y, scl float32) {
 		if s.shadowfLength != 0 {
 			fLength = s.shadowfLength
 		} else if sys.stage.sdw.fLength != 0 {
-			fLength = sys.stage.sdw.fLength
+			fLength = sys.stage.sdw.fLength * sys.stage.localscl
 		} else {
 			fLength = s.fLength
 		}
@@ -2133,7 +2133,7 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 		if s.reflectfLength != 0 {
 			fLength = s.reflectfLength
 		} else if sys.stage.reflection.fLength != 0 {
-			fLength = sys.stage.reflection.fLength
+			fLength = sys.stage.reflection.fLength * sys.stage.localscl
 		} else {
 			fLength = s.fLength
 		}

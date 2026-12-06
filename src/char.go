@@ -2486,6 +2486,8 @@ func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	}
 
 	if fLength <= 0 {
+		// Mugen's focal length is fixed at 2000 pixels for any game width, so its perspective changes with resolution
+		// At its default 640 width that's about twice this default's perspective, but Ikemen content already relies on 2048
 		fLength = 2048
 	}
 	fLength = fLength * e.localscl
@@ -14230,7 +14232,7 @@ func (c *Char) cueDraw() {
 				if c.shadowProjection != -1 {
 					ss.shadowProjection = int32(c.shadowProjection)
 				}
-				ss.shadowfLength = c.shadowfLength
+				ss.shadowfLength = c.shadowfLength * c.localscl
 
 				// TODO: Stacking shaders instead of overriding them?
 				if c.shadowShader.name != "" {
@@ -14286,7 +14288,7 @@ func (c *Char) cueDraw() {
 				if c.reflectProjection != -1 {
 					rs.reflectProjection = int32(c.reflectProjection)
 				}
-				rs.reflectfLength = c.reflectfLength
+				rs.reflectfLength = c.reflectfLength * c.localscl
 
 				if c.reflectShader.name != "" {
 					rs.reflectShader = c.reflectShader.renderData(c.acttmp > 0)
