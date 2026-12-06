@@ -850,7 +850,7 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 
 	bg.anim.Draw(&rect, drawX, drawY, sclx, scly, xScale, xBottomScale, yScale, xShear,
 		bg.rot, rcx, [2]float32{0, 0}, stackedPfx, facing, [2]float32{1, 1},
-		int32(bg.projection), bg.fLength * bgscl, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
+		int32(bg.projection), bg.fLength*bgscl, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
 }
 
 type bgShaderTex struct {
