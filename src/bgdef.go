@@ -100,6 +100,11 @@ func loadBGDef(sff *Sff, model *Model, def string, bgname string, startlayer int
 		if err != nil {
 			return nil, err
 		}
+		if bg.fLength <= 0 {
+			// Default focal length, scaled to the localcoord
+			// BGDef scales by localcoord height, so this does too
+			bg.fLength = 512 * float32(s.localcoord[1]) / 240
+		}
 		s.bg = append(s.bg, bg)
 	}
 	bgcdef := *newBgCtrl()

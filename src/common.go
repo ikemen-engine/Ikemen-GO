@@ -1341,7 +1341,6 @@ func newLayout(ln int16) *Layout {
 		layerno:    ln,
 		scale:      [2]float32{1, 1},
 		projection: Projection_Orthographic,
-		fLength:    2048,
 	}
 }
 
@@ -1376,6 +1375,10 @@ func (l *Layout) Read(pre string, is IniSection) {
 	is.ReadF32(pre+"yangle", &l.rot.yangle)
 	is.ReadF32(pre+"xshear", &l.xshear)
 	is.ReadF32(pre+"focallength", &l.fLength)
+	if l.fLength <= 0 {
+		// Default focal length, scaled to the localcoord
+		l.fLength = 512 * sys.fightScreen.coordRatio
+	}
 	if str, ok := is[pre+"projection"]; ok {
 		switch strings.ToLower(strings.TrimSpace(str)) {
 		case "orthographic":

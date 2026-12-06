@@ -1995,7 +1995,7 @@ func SetAnim(obj interface{}, fVal, structVal, parent reflect.Value, sffOverride
 	angle := float32(0)
 	xangle := float32(0)
 	yangle := float32(0)
-	focallength := float32(2048)
+	focallength := float32(0)
 	projection := int32(0)
 	layerno := int16(1)
 	localcoord := [2]float32{0, 0}
@@ -2229,7 +2229,7 @@ func SetTextSprite(obj interface{}, fVal, structVal, parent reflect.Value) {
 	angle := float32(0)
 	xangle := float32(0)
 	yangle := float32(0)
-	focallength := float32(2048)
+	focallength := float32(0)
 	projection := int32(0)
 	text := ""
 	layerno := int16(1)

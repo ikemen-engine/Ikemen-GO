@@ -726,6 +726,9 @@ This value is fixed in Mugen 1.1, the explods will look differently under differ
 In Ikemen, this value scales internally like xy scales so that the explods will always look the same.
 Default value is 2048.
 
+**Nightly build only:**
+Default value is 512, scaled to the localcoord like other defaults (2048 for a 1280 wide localcoord).
+
 ### <a name="changed_explod_fricction">Friction</a>
 
 Applies friction to explod on the defined axis (Friction value example: 0.95).

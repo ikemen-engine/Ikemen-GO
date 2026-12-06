@@ -1981,6 +1981,11 @@ func (e *Explod) initFromChar(c *Char) *Explod {
 		//aimg:              *newAfterImage(),
 	}
 
+	// Mugen 1.1 has a bug where focal length is fixed at 2000 pixels for any resolution or localcoord
+	// So we can't know for sure what the default was meant to be, but 2048 is close to it at its shipped 1280x720 resolution
+	// 512 is the base 320x240 conversion of that value
+	e.fLength = 512 / c.stOgi().rawlocalscl
+
 	// Backward compatibility
 	if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 &&
 		c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 {
@@ -2304,6 +2309,7 @@ func (e *Explod) update() {
 				e.window = syncChar.window
 				e.xshear = syncChar.xshear
 				e.projection = syncChar.projection
+				// TODO: Check if focal length needs converting when the two chars have different localcoords, like window
 				e.fLength = syncChar.fLength
 
 				e.trans = syncChar.trans
@@ -2485,11 +2491,6 @@ func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 		alp[0] = -1
 	}
 
-	if fLength <= 0 {
-		// Mugen's focal length is fixed at 2000 pixels for any game width, so its perspective changes with resolution
-		// At its default 640 width that's about twice this default's perspective, but Ikemen content already relies on 2048
-		fLength = 2048
-	}
 	fLength = fLength * e.localscl
 
 	// Set drawing position
@@ -2892,6 +2893,7 @@ func (p *Projectile) initFromChar(c *Char) *Projectile {
 		remove:          true,
 		localscl:        localscl,
 		baselocalscl:    c.baselocalscl,
+		fLength:         512 / c.stOgi().rawlocalscl, // Default focal length, scaled to the state owner's localcoord like localscl
 		layerno:         c.layerNo,
 		palfx:           c.getPalfx(),
 		parentAttackMul: c.attackMul, // Projectile attackmul is decided upon its creation only
@@ -3453,9 +3455,6 @@ func (p *Projectile) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	}
 
 	fLength := p.fLength
-	if fLength <= 0 {
-		fLength = 2048
-	}
 	fLength = fLength * p.localscl
 
 	var pwin = [4]float32{
@@ -13026,7 +13025,7 @@ func (c *Char) actionPrepare() {
 		// Reset TransformSprite
 		c.window = [4]float32{}
 		c.xshear = 0
-		c.fLength = 2048
+		c.fLength = 512 / c.stOgi().rawlocalscl // Default focal length, scaled to the state owner's localcoord like localscl
 		c.projection = Projection_Orthographic
 	}
 
@@ -14068,9 +14067,6 @@ func (c *Char) spriteData(p [3]float32, interpolate bool) *SpriteData {
 	}
 
 	fLength := c.fLength
-	if fLength <= 0 {
-		fLength = 2048
-	}
 	fLength = fLength * c.localscl
 
 	// Determine AIR offset multiplier
@@ -14232,7 +14228,7 @@ func (c *Char) cueDraw() {
 				if c.shadowProjection != -1 {
 					ss.shadowProjection = int32(c.shadowProjection)
 				}
-				ss.shadowfLength = c.shadowfLength * c.localscl
+				ss.shadowfLength = c.shadowfLength * c.localscl // From char localcoord to game units
 
 				// TODO: Stacking shaders instead of overriding them?
 				if c.shadowShader.name != "" {
@@ -14288,7 +14284,7 @@ func (c *Char) cueDraw() {
 				if c.reflectProjection != -1 {
 					rs.reflectProjection = int32(c.reflectProjection)
 				}
-				rs.reflectfLength = c.reflectfLength * c.localscl
+				rs.reflectfLength = c.reflectfLength * c.localscl // From char localcoord to game units
 
 				if c.reflectShader.name != "" {
 					rs.reflectShader = c.reflectShader.renderData(c.acttmp > 0)

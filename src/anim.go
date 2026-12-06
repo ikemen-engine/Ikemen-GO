@@ -1247,7 +1247,7 @@ func (a *Animation) ShadowDraw(window *[4]int32, x, y, xscl, yscl, vscl, rxadd f
 		rcy:            y * sys.heightScale,
 		rcOffset:       rcOffset,
 		projectionMode: projectionMode,
-		fLength:        fLength * camScl * sys.heightScale,
+		fLength:        fLength * sys.heightScale,
 		xOffset:        xoff * sys.widthScale,
 		yOffset:        yoff * sys.heightScale,
 		customShader:   shader,
@@ -1843,6 +1843,7 @@ func (sl ShadowList) draw(x, y, scl float32) {
 			projection = int32(s.projection)
 		}
 
+		// The char's values are already in game units, while the stage's are converted here
 		var fLength float32
 		if s.shadowfLength != 0 {
 			fLength = s.shadowfLength
@@ -2129,6 +2130,7 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 			projection = int32(s.projection)
 		}
 
+		// The char's values are already in game units, while the stage's are converted here
 		var fLength float32
 		if s.reflectfLength != 0 {
 			fLength = s.reflectfLength
@@ -2611,7 +2613,8 @@ func (a *Anim) Draw(ln int16) {
 	// Focal length is in localcoord units, like position and scale
 	fLength := a.fLength
 	if fLength <= 0 {
-		fLength = 2048
+		// Default focal length, scaled to the localcoord
+		fLength = 512 * a.localScale
 	}
 	fLength /= a.localScale
 

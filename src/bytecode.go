@@ -7000,7 +7000,7 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 		case explod_yangle:
 			e.rot.yangle = exp[0].evalF(c)
 		case explod_focallength:
-			e.fLength = exp[0].evalF(c)
+			e.fLength = exp[0].evalF(c) * redirscale
 		case explod_ignorehitpause:
 			e.ignorehitpause = exp[0].evalB(c)
 		case explod_bindid:
@@ -7608,7 +7608,7 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 			})
 		case explod_focallength:
 			modifiers = append(modifiers, func(e *Explod) {
-				e.fLength = exp[0].evalF(c)
+				e.fLength = exp[0].evalF(c) * redirscale
 			})
 		case explod_window:
 			if len(exp) >= 4 {
@@ -8988,7 +8988,7 @@ func (sc projectile) Run(c *Char, _ []int32) bool {
 		case projectile_projxshear:
 			p.xshear = exp[0].evalF(c)
 		case projectile_projfocallength:
-			p.fLength = exp[0].evalF(c)
+			p.fLength = exp[0].evalF(c) * redirscale
 		case projectile_projprojection:
 			p.projection = Projection(exp[0].evalI(c))
 		case projectile_shader:
@@ -9489,7 +9489,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 			})
 		case projectile_projfocallength:
 			modifiers = append(modifiers, func(p *Projectile) {
-				p.fLength = exp[0].evalF(c)
+				p.fLength = exp[0].evalF(c) * redirscale
 			})
 		case projectile_shader:
 			v1 := exp[0].evalSLower(c)
@@ -16752,9 +16752,9 @@ func (sc transformSprite) Run(c *Char, _ []int32) bool {
 		case transformSprite_xshear:
 			crun.xshear = exp[0].evalF(c)
 		case transformSprite_focallength:
-			c.fLength = exp[0].evalF(c)
+			crun.fLength = exp[0].evalF(c) * redirscale
 		case transformSprite_projection:
-			c.projection = Projection(exp[0].evalI(c))
+			crun.projection = Projection(exp[0].evalI(c))
 		}
 		return true
 	})

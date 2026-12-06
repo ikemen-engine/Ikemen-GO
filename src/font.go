@@ -1539,7 +1539,14 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 	// Focal length is in localcoord units, like position and scale
 	fLength := ts.fLength
 	if fLength <= 0 {
-		fLength = 2048
+		// Default focal length, scaled to the localcoord
+		if ts.localcoordW > 0 {
+			// Char texts scale like chars
+			fLength = 512 * float32(ts.localcoordW) / 320
+		} else {
+			// Text localScale converts the other way from anim localScale, hence the division
+			fLength = 512 / ts.localScale
+		}
 	}
 	fLength *= ts.localScale
 
