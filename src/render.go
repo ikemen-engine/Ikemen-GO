@@ -536,7 +536,7 @@ func transformTextQuad(x1, y1, x2, y2, x3, y3, x4, y4, rxadd float32,
 		rcx:            rcx * sx,
 		rcy:            -rcy * sy,
 		projectionMode: projectionMode,
-		fLength:        fLength,
+		fLength:        fLength * sy,
 	}
 
 	if !rp.rot.IsZero() {

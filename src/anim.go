@@ -2608,12 +2608,19 @@ func (a *Anim) Draw(ln int16) {
 		xscl *= -1
 	}
 
+	// Focal length is in localcoord units, like position and scale
+	fLength := a.fLength
+	if fLength <= 0 {
+		fLength = 2048
+	}
+	fLength /= a.localScale
+
 	// Fractional centering, matching the fractional offsetX (#1615, #3799)
 	window := a.drawWindow()
 	a.anim.Draw(&window, a.x+a.vel[0]-xsoffset+(sys.gameWidth-320)/2,
 		a.y+a.vel[1]+sys.gameHeight-240, 1, 1, xscl, xscl, a.yscl,
 		xshear, a.rot, 0, [2]float32{0, 0}, a.palfx, a.facing, [2]float32{1, 1},
-		a.projection, a.fLength, false, CustomShaderRenderData{})
+		a.projection, fLength, false, CustomShaderRenderData{})
 }
 
 func (a *Anim) Reset() {
