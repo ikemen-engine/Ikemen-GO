@@ -1599,7 +1599,7 @@ func (s *Sprite) Draw(x, y, xscale, yscale float32, rxadd float32, rot Rotation,
 		rcx:            rcx,
 		rcy:            rcy,
 		projectionMode: projectionMode,
-		fLength:        fLength,
+		fLength:        fLength * sys.heightScale,
 		xOffset:        -xscale * float32(s.Offset[0]),
 		yOffset:        -yscale * float32(s.Offset[1]),
 	}
