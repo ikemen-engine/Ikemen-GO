@@ -114,6 +114,7 @@ type backGround struct {
 	bga                   bgAction
 	prevOffset            [2]float32 // bga.offset at the previous game tick, to scroll smoothly between ticks
 	video                 *bgVideo
+	videoIgnoreSpeed      bool // the video plays at normal speed instead of following the game speed
 	id                    int32
 	start                 [2]float32
 	xofs                  float32
@@ -301,6 +302,7 @@ func readBackGround(is IniSection, link *backGround,
 
 			var loop bool
 			is.ReadBool("loop", &loop)
+			is.ReadBool("ignoregamespeed", &bg.videoIgnoreSpeed)
 
 			if err := bg.video.Open(path, volume, sm, sf, loop); err != nil {
 				return nil, err
@@ -2123,7 +2125,12 @@ func (s *Stage) action() {
 	// This prevents the decoder clock from advancing during pause.
 	for i := range s.bg {
 		if s.bg[i]._type == BG_Video && s.bg[i].video != nil {
-			shouldPlay := s.bg[i].enabled && canStep
+			// Videos play continuously instead of pausing between game ticks, which drops their audio.
+			// They follow the game speed (KO slowdown, GameSpeed) unless ignoregamespeed = 1
+			shouldPlay := s.bg[i].enabled && !s.paused()
+			if !s.bg[i].videoIgnoreSpeed {
+				s.bg[i].video.SetSpeed(float64(sys.turbo) * float64(sys.gameRenderSpeed()) / 60)
+			}
 			// Apply visibility first so there's no frame-0 audio when Visible=0.
 			s.bg[i].video.SetVisible(s.bg[i].visible)
 			s.bg[i].video.SetPlaying(shouldPlay)
