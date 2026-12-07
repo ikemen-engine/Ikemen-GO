@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,7 +19,12 @@ import (
 
 	"gopkg.in/ini.v1"
 
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/korean"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/transform"
 )
 
@@ -752,7 +758,30 @@ func SearchFile(file string, dirs []string, defaultDirs ...string) string {
 	if found := try(file); found != "" {
 		return found
 	}
+	// Names that aren't UTF-8 are bytes in the code page of the author's system. Each decoding gives
+	// a different name, so the one that exists is the right one
+	if !utf8.ValidString(file) {
+		for _, cp := range fileNameCodePages() {
+			if name, err := cp.NewDecoder().String(file); err == nil {
+				if found := SearchFile(name, dirs, defaultDirs...); FileExist(found) != "" {
+					return found
+				}
+			}
+		}
+	}
 	return file
+}
+
+// Lists the code pages file names in non-UTF-8 text files can be written in:
+// the system's own first, then the ones Windows used for other languages
+func fileNameCodePages() []encoding.Encoding {
+	cps := []encoding.Encoding{japanese.ShiftJIS, charmap.Windows1252, charmap.Windows1250, charmap.Windows1251,
+		charmap.Windows1253, charmap.Windows1254, charmap.Windows1255, charmap.Windows1256, charmap.Windows1257,
+		charmap.Windows1258, charmap.Windows874, simplifiedchinese.GBK, traditionalchinese.Big5, korean.EUCKR}
+	if sys := systemCodePage(); sys != nil {
+		cps = append([]encoding.Encoding{sys}, slices.DeleteFunc(cps, func(cp encoding.Encoding) bool { return cp == sys })...)
+	}
+	return cps
 }
 
 func LoadFile(file *string, dirs []string, defaultDir string, load func(string) error) error {
