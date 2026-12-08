@@ -170,7 +170,7 @@ func (p *storyboardPlacement) transform() *bgDrawTransform {
 	scl := float32(1)
 	if p.space == Space_stage {
 		// Storyboards draw inside sys.draw(), where sys.cam is the drawn camera
-		x, y, zscl := sys.zoom.modifyCamera(sys.cam.Pos[0], sys.cam.Pos[1], sys.cam.Scale/sys.cam.BaseScale())
+		x, y, zscl := sys.cam.view()
 		scl = zscl * sys.cam.BaseScale()
 		shake := sys.envShake.getOffset()
 		pos[0] = sys.gameWidth/2 + sys.cam.Offset[0] - shake[0] + (pos[0]-x)*scl

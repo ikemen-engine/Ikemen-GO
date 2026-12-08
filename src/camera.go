@@ -231,6 +231,11 @@ func (c *Camera) interpolatePosition(snap bool) {
 	}
 }
 
+// View after the Zoom sctrl. Drawing calls it while the camera holds the interpolated position
+func (c *Camera) view() (x, y, scl float32) {
+	return sys.zoom.modifyCamera(c.Pos[0], c.Pos[1], c.Scale/c.BaseScale())
+}
+
 func (c *Camera) ResetTracking() {
 	c.leftest = math.MaxFloat32
 	c.rightest = -math.MaxFloat32

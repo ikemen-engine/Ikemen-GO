@@ -1011,12 +1011,11 @@ func (s *System) renderFrame() {
 	x, y, scl := s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale()
 	// Draw the camera at its interpolated position, then restore the game position for the game logic
 	// Z perspective and left/right explod offsets are worked out before this, so they still use the game position
-	if p := s.cam.interPos; !s.zoom.active && p != [3]float32{x, y, scl} {
+	if p := s.cam.interPos; p != [3]float32{x, y, scl} {
 		s.cam.Update(p[2], p[0], p[1])
 		defer s.cam.Update(scl, x, y)
-		x, y, scl = p[0], p[1], p[2]
 	}
-	dx, dy, dscl := s.zoom.modifyCamera(x, y, scl)
+	dx, dy, dscl := s.cam.view()
 	s.draw(dx, dy, dscl)
 
 	// Lua
@@ -3036,7 +3035,6 @@ func (s *System) action() {
 		s.allPalFX.step()
 		s.bgPalFX.step() // In Mugen, it steps even while the stage is paused
 		s.envShake.update()
-		s.zoom.update()
 		s.nomusic = s.gsf(GSF_nomusic) && !sys.postMatchFlg
 	}
 
@@ -3077,10 +3075,11 @@ func (s *System) action() {
 	}
 	s.cam.Update(scl, x, y)
 	s.cam.interpolatePosition(snapCam)
-	// ScreenPos reads this, so it must be computed in logic, not when drawing.
-	// Once per tick like the camera, since it writes back zoom.curPos and repeating it can change it by rounding
+
+	// Zoom effects
+	// Stepped after the camera moves, since their bounds follow the camera
 	if s.tickFrame() {
-		s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
+		s.zoom.update(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	}
 
 	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
@@ -7262,6 +7261,7 @@ func (es *EnvShake) getOffset() [2]float32 {
 	return es.curOffset
 }
 
+// Zoom sctrl state, which only modifies the true camera
 type ZoomEffect struct {
 	active      bool
 	time        int32
@@ -7273,8 +7273,6 @@ type ZoomEffect struct {
 	curPos      [2]float32 // Current values with lag
 	cameraBound bool
 	stageBound  bool
-	resultPos   [2]float32 // Results from the last camera computation, so screenPos doesn't need to redo it
-	resultScale float32
 }
 
 func (z *ZoomEffect) reset() {
@@ -7288,12 +7286,11 @@ func (z *ZoomEffect) reset() {
 	z.endLag = 0
 	z.cameraBound = true
 	z.stageBound = true
-	z.resultPos = [2]float32{0, 0}
-	z.resultScale = 1
 }
 
 // Step the zoom variables
-func (z *ZoomEffect) update() {
+// Runs once per game tick after the camera moves, since the bounds follow the camera
+func (z *ZoomEffect) update(x, y, scl float32) {
 	if !z.active {
 		return
 	}
@@ -7350,26 +7347,17 @@ func (z *ZoomEffect) update() {
 			z.reset()
 		}
 	}
+
+	// Keep smoothing continuous with what was actually visible, not the unclamped target
+	if z.active {
+		dx, worldY, _ := z.boundedCamera(x, y, scl)
+		z.curPos[0] = (dx - x) * sys.cam.Scale
+		z.curPos[1] = (worldY - y/scl) * sys.cam.Scale
+	}
 }
 
-// Camera after the zoom, from the last game tick's result
-// It doesn't store anything, so drawing can pass the interpolated camera
-func (z *ZoomEffect) modifyCamera(x, y, scl float32) (dx, dy, dscl float32) {
-	if !z.active {
-		return x, y, scl
-	}
-	return z.resultPos[0], z.resultPos[1], z.resultScale
-}
-
-// Compute the camera position and scale used for sys.draw()
-func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
-	dx, dy, dscl = x, y, scl
-
-	if !z.active {
-		z.resultPos, z.resultScale = [2]float32{dx, dy}, dscl
-		return
-	}
-
+// Zoomed camera within the bounds, with Y in world units
+func (z *ZoomEffect) boundedCamera(x, y, scl float32) (dx, worldY, dscl float32) {
 	finalScale := z.curScale * scl
 
 	// Scale limits
@@ -7395,13 +7383,10 @@ func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
 		dx = sys.cam.XBound(dscl, dx)
 	}
 
-	// Keep smoothing continuous with what was actually visible, not the unclamped target
-	z.curPos[0] = (dx - x) * sys.cam.Scale
-
 	// cam.Pos[1] is stored pre-multiplied by scale (see camera.go's boundY), unlike Pos[0].
 	// Work in world units, then re-apply the zoom's scale.
 	baseY := y / scl
-	camWorldY := baseY + z.curPos[1]/sys.cam.Scale
+	worldY = baseY + z.curPos[1]/sys.cam.Scale
 
 	// The camera's Y sits on the ground line, not the screen centre, so the
 	// room above and below it isn't the same
@@ -7411,20 +7396,24 @@ func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
 	if z.cameraBound {
 		// Keep the zoomed view inside what the unzoomed camera showed
 		slack := Max(0, 1/scl-1/dscl)
-		camWorldY = Clamp(camWorldY, baseY-above*slack, baseY+below*slack)
+		worldY = Clamp(worldY, baseY-above*slack, baseY+below*slack)
 	}
 
 	if z.stageBound {
-		camWorldY = sys.cam.YBound(dscl, camWorldY)
+		worldY = sys.cam.YBound(dscl, worldY)
 	}
 
-	// Same as X: smooth from what was actually visible
-	z.curPos[1] = (camWorldY - baseY) * sys.cam.Scale
-
-	dy = camWorldY * dscl
-
-	z.resultPos, z.resultScale = [2]float32{dx, dy}, dscl
 	return
+}
+
+// Camera after the zoom
+// It stores nothing, so drawing can pass the interpolated camera
+func (z *ZoomEffect) modifyCamera(x, y, scl float32) (float32, float32, float32) {
+	if !z.active {
+		return x, y, scl
+	}
+	dx, worldY, dscl := z.boundedCamera(x, y, scl)
+	return dx, worldY * dscl, dscl
 }
 
 type CharVarBackup struct {
