@@ -1016,7 +1016,7 @@ func (s *System) renderFrame() {
 		defer s.cam.Update(scl, x, y)
 		x, y, scl = p[0], p[1], p[2]
 	}
-	dx, dy, dscl := s.zoom.drawCamera(x, y, scl)
+	dx, dy, dscl := s.zoom.modifyCamera(x, y, scl)
 	s.draw(dx, dy, dscl)
 
 	// Lua
@@ -7352,10 +7352,10 @@ func (z *ZoomEffect) update() {
 	}
 }
 
-// Camera for sys.draw(). An active zoom uses the result from the last logic frame.
-func (z *ZoomEffect) drawCamera(x, y, scl float32) (dx, dy, dscl float32) {
+// Camera after the zoom, from the last game tick's result
+// It doesn't store anything, so drawing can pass the interpolated camera
+func (z *ZoomEffect) modifyCamera(x, y, scl float32) (dx, dy, dscl float32) {
 	if !z.active {
-		z.resultPos, z.resultScale = [2]float32{x, y}, scl
 		return x, y, scl
 	}
 	return z.resultPos[0], z.resultPos[1], z.resultScale

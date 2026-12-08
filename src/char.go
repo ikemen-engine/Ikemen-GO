@@ -6678,14 +6678,16 @@ func (c *Char) roundsWon() int32 {
 // But we need them to do more or less the same for backward compatibility
 // Perhaps Ikemen could have some new trigger that did return the rendering position of the chars
 func (c *Char) screenPosX() float32 {
-	scaledOffset := sys.cam.Offset[0] / sys.zoom.resultScale
-	camLeft := sys.zoom.resultPos[0] - scaledOffset - sys.cam.halfWidth/sys.zoom.resultScale
+	x, _, scl := sys.zoom.modifyCamera(sys.cam.Pos[0], sys.cam.Pos[1], sys.cam.Scale/sys.cam.BaseScale())
+	scaledOffset := sys.cam.Offset[0] / scl
+	camLeft := x - scaledOffset - sys.cam.halfWidth/scl
 	return c.pos[0] - camLeft/c.localscl
 }
 
 func (c *Char) screenPosY() float32 {
+	_, y, scl := sys.zoom.modifyCamera(sys.cam.Pos[0], sys.cam.Pos[1], sys.cam.Scale/sys.cam.BaseScale())
 	groundRef := sys.cam.GroundLevel() + sys.cam.Offset[1]
-	camTop := (sys.zoom.resultPos[1] - groundRef) / sys.zoom.resultScale
+	camTop := (y - groundRef) / scl
 	return c.pos[1] - camTop/c.localscl
 }
 
