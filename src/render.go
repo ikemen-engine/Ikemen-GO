@@ -414,19 +414,11 @@ func applyRotation(modelview mgl.Mat4, rp RenderParams) mgl.Mat4 {
 		Mat4()
 
 	if Abs(aspectGame-aspectWindow) > 0.01 {
-		if aspectWindow > aspectGame {
-			// Window wider: normalize X
-			scaleX := aspectWindow / aspectGame
-			modelview = modelview.Mul4(mgl.Scale3D(scaleX, rp.vs, 1)) // pre-scale
-			modelview = modelview.Mul4(rotMatrix)                     // rotate
-			modelview = modelview.Mul4(mgl.Scale3D(1/scaleX, 1, 1))   // restore
-		} else {
-			// Window taller: normalize Y
-			scaleY := aspectGame / aspectWindow
-			modelview = modelview.Mul4(mgl.Scale3D(1, scaleY*rp.vs, 1))
-			modelview = modelview.Mul4(rotMatrix)
-			modelview = modelview.Mul4(mgl.Scale3D(1, 1/scaleY, 1))
-		}
+		// Focal length is in height pixels, so depth must be too: rotate in unstretched height-pixel space
+		scaleX := aspectWindow / aspectGame
+		modelview = modelview.Mul4(mgl.Scale3D(scaleX, rp.vs, 1)) // pre-scale
+		modelview = modelview.Mul4(rotMatrix)                     // rotate
+		modelview = modelview.Mul4(mgl.Scale3D(1/scaleX, 1, 1))   // restore
 	} else {
 		// Same aspect: simple rotation
 		modelview = modelview.Mul4(mgl.Scale3D(1, rp.vs, 1))
