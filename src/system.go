@@ -3083,6 +3083,24 @@ func (s *System) action() {
 		s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	}
 
+	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
+	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
+	if s.xmin > s.xmax {
+		s.xmin = (s.xmin + s.xmax) / 2
+		s.xmax = s.xmin
+	}
+	if Abs(s.cam.maxRight-s.xmax) < 0.0001 {
+		s.xmax = s.cam.maxRight
+	}
+	if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
+		s.xmin = s.cam.minLeft
+	}
+
+	// Screen bound pass 1/2: bind chars to the camera that just moved, before hit detection
+	if s.tickFrame() {
+		s.charList.screenBound()
+	}
+
 	if s.tickNextFrame() {
 		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
@@ -3099,19 +3117,7 @@ func (s *System) action() {
 		s.runIntroSkip()
 	}
 
-	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
-	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
-	if s.xmin > s.xmax {
-		s.xmin = (s.xmin + s.xmax) / 2
-		s.xmax = s.xmin
-	}
-	if Abs(s.cam.maxRight-s.xmax) < 0.0001 {
-		s.xmax = s.cam.maxRight
-	}
-	if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
-		s.xmin = s.cam.minLeft
-	}
-	// After hit detection, so it sees the chars bound to last tick's camera at any frame rate
+	// Screen bound pass 2/2: bind again after hit detection, since hits can move chars
 	if s.tickNextFrame() {
 		s.charList.screenBound()
 	}
