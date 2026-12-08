@@ -10709,8 +10709,7 @@ func (c *Char) usesZScreenBound() bool {
 
 // Top and bottom of the standing box on screen at the given Z
 // Use the standing box for consistent Z screen limits across stances
-func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
-	localZ := worldZ / c.localscl
+func (c *Char) zScreenBodyBounds(localZ float32) (top, bottom float32) {
 	depthScale := sys.updateZScale(localZ, c.localscl)
 	base := sys.cam.BaseScale()
 	top = Min(0, Min(c.size.standbox[1], c.size.standbox[3])) * c.baselocalscl
@@ -10725,38 +10724,42 @@ func (c *Char) zScreenBound() {
 	if !c.usesZScreenBound() {
 		return
 	}
-	z := c.pos[2] * c.localscl
+
+	z := c.pos[2]
 	minY, maxY := sys.zScreenLimits()
+
 	// Like xScreenBound, clamp to the Z range where the standing box fits
 	// Its edges move linearly with Z, so one step of Z gives the exact slope
-	// If the box can't fit, Min(Max()) settles on the bottom limit instead of alternating like Clamp would
 	top, bottom := c.zScreenBodyBounds(z)
 	top2, bottom2 := c.zScreenBodyBounds(z + 1)
-	// An edge that moves up the screen as Z grows sets no limit, rather than pushing the char back
+
+	// Each edge can move either way with Z, so the limit sits on the side its slope points to
 	lo, hi := float32(math.Inf(-1)), float32(math.Inf(1))
-	if top2 > top {
-		lo = z + (minY-top)/(top2-top)
+	if d := top2 - top; d > 0 {
+		lo = Max(lo, z+(minY-top)/d)
+	} else if d < 0 {
+		hi = Min(hi, z+(minY-top)/d)
 	}
-	if bottom2 > bottom {
-		hi = z + (maxY-bottom)/(bottom2-bottom)
+	if d := bottom2 - bottom; d > 0 {
+		hi = Min(hi, z+(maxY-bottom)/d)
+	} else if d < 0 {
+		lo = Max(lo, z+(maxY-bottom)/d)
 	}
+
+	// If the box can't fit, Min(Max()) settles on the bottom limit instead of alternating like Clamp would
 	newz := Min(Max(z, lo), hi)
-	// Leave unclamped chars alone, since setPosZ resets interpolation
-	if newz == z {
-		return
-	}
-	posz := newz / c.localscl
+
 	// The stage depth limits win if the screen correction overshoots them
-	if c.csf(CSF_depthbound) {
-		posz = c.clampDepth(posz)
+	if newz != z && c.csf(CSF_depthbound) {
+		newz = c.clampDepth(newz)
 	}
-	// The depth limits can undo the correction
-	if posz == c.pos[2] {
-		return
+
+	// Leave unclamped chars alone, since setPosZ resets interpolation
+	if newz != z {
+		c.setPosZ(newz, true)
+		// Z scale is otherwise only refreshed right after movement, which already happened this tick
+		c.zScale = sys.updateZScale(newz, c.localscl)
 	}
-	c.setPosZ(posz, true)
-	// Z scale is otherwise only refreshed right after movement, which already happened this tick
-	c.zScale = sys.updateZScale(posz, c.localscl)
 }
 
 func (c *Char) xPlatformBound(pxmin, pxmax float32) {
@@ -13398,8 +13401,8 @@ func (c *Char) track() {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
-	if c.csf(CSF_movecamera_z) && sys.zEnabled() && !math.IsInf(float64(c.pos[2]), 0) {
-		top, bottom := c.zScreenBodyBounds(c.pos[2] * c.localscl)
+	if c.csf(CSF_movecamera_z) && sys.zEnabled() {
+		top, bottom := c.zScreenBodyBounds(c.pos[2])
 		sys.cam.standtop = Min(top, sys.cam.standtop)
 		sys.cam.standbottom = Max(bottom, sys.cam.standbottom)
 		var jump float32
