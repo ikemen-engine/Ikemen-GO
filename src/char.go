@@ -11466,7 +11466,7 @@ func (c *Char) checkHitBySlot(hb HitBy, getterno int, getterid, ghdattr, attrsca
 	return allMatch
 }
 
-// checkHitByAllSlots evaluates all of the character's HitBy/NotHitBy slots
+// Evaluates all of the character's HitBy/NotHitBy slots
 // to determine if the character is vulnerable to the current attack.
 func (c *Char) checkHitByAllSlots(getterno int, getterid, ghdattr, attrsca, boxgroup, boxindex int32) bool {
 	// No HitBy works like "HitBy everything", which still needs an SCA flag

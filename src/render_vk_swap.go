@@ -8,7 +8,7 @@ import (
 	vk "github.com/Eiton/vulkan"
 )
 
-// SwapOutTextures evicts cold DEVICE_LOCAL textures to HOST_VISIBLE memory
+// Evicts cold DEVICE_LOCAL textures to HOST_VISIBLE memory
 // to free up device-local VRAM. It iterates swappableTextures sorted by
 // lastUsedFrame (coldest first), copies each texture's image data from
 // DEVICE_LOCAL to a new HOST_VISIBLE image, then destroys the old resources.
@@ -299,7 +299,7 @@ func (r *Renderer_VK) SwapOutTextures(budgetBytes vk.DeviceSize) (vk.DeviceSize,
 	return freedBytes, nil
 }
 
-// SwapInTexture transitions a texture back to DEVICE_LOCAL memory.
+// Transitions a texture back to DEVICE_LOCAL memory.
 //
 // Handles two cases:
 //   - ResidentHostVisible: copies data from HOST_VISIBLE image to new DEVICE_LOCAL
@@ -366,7 +366,7 @@ func (r *Renderer_VK) SwapInTexture(t *Texture_VK) error {
 	}
 }
 
-// EvictTexture evicts a texture from GPU memory. The texture's pixel data
+// Evicts a texture from GPU memory. The texture's pixel data
 // is preserved in hostBackingBuffer and residency is set to ResidentEvicted.
 // TouchTexture will recreate the texture from hostBackingBuffer when it is
 // next accessed.
@@ -410,7 +410,7 @@ func (r *Renderer_VK) EvictTexture(t *Texture_VK) error {
 	return nil
 }
 
-// evictDeviceLocal reads back DEVICE_LOCAL texture data into hostBackingBuffer
+// Reads back DEVICE_LOCAL texture data into hostBackingBuffer
 // via a staging buffer, then destroys GPU resources.
 func (r *Renderer_VK) evictDeviceLocal(t *Texture_VK) error {
 	if t.img == nil || t.allocation == nil {
@@ -554,7 +554,7 @@ func (r *Renderer_VK) evictDeviceLocal(t *Texture_VK) error {
 	return nil
 }
 
-// evictHostVisible delegates to TransitionToSwappedOut for the copy-and-destroy,
+// Delegates to TransitionToSwappedOut for the copy-and-destroy,
 // then marks the texture as evicted.
 func (r *Renderer_VK) evictHostVisible(t *Texture_VK) error {
 	if err := r.TransitionToSwappedOut(t); err != nil {
@@ -571,7 +571,7 @@ func (r *Renderer_VK) evictHostVisible(t *Texture_VK) error {
 	return nil
 }
 
-// swapInAsHostVisible creates a HOST_VISIBLE image and uploads data from
+// Creates a HOST_VISIBLE image and uploads data from
 // hostBackingBuffer. Used as a fallback when DEVICE_LOCAL allocation fails
 // during swap-in, ensuring the texture always has valid GPU resources.
 func (r *Renderer_VK) swapInAsHostVisible(t *Texture_VK) error {
@@ -700,7 +700,7 @@ func (r *Renderer_VK) swapInAsHostVisible(t *Texture_VK) error {
 	return nil
 }
 
-// CheckMemoryBudgetAndSwap monitors VRAM usage and triggers texture swap-out
+// Monitors VRAM usage and triggers texture swap-out
 // when usage exceeds the configured threshold.
 //
 // Two modes:
@@ -772,7 +772,7 @@ func (r *Renderer_VK) CheckMemoryBudgetAndSwap() {
 	r.lastSwapFrame = r.currentFrameNumber
 }
 
-// evictColdestTextures evicts the coldest swappable textures (destroying all
+// Evicts the coldest swappable textures (destroying all
 // GPU resources, keeping data in hostBackingBuffer for TouchTexture reload)
 // until the estimated freed bytes meet or exceed the budget.
 // Only textures still in swappableTextures (DEVICE_LOCAL, not yet swapped)

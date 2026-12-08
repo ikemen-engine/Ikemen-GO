@@ -103,7 +103,7 @@ func (s *StatsLog) reset() {
 	s.Matches = nil
 }
 
-// startMatch begins a new match in the stats log.
+// Begins a new match in the stats log.
 // It captures the current round-time setting and team modes at match start.
 func (s *StatsLog) startMatch() {
 	m := StatsMatch{
@@ -113,7 +113,7 @@ func (s *StatsLog) startMatch() {
 	s.Matches = append(s.Matches, m)
 }
 
-// addRound appends a round snapshot to the most recent match.
+// Appends a round snapshot to the most recent match.
 func (s *StatsLog) addRound(index int32, timer int32, score [2]int32, fighters [2][]StatsFighterState) {
 	m := s.currentStatsMatch()
 	if m == nil {
@@ -132,7 +132,7 @@ func (s *StatsLog) addRound(index int32, timer int32, score [2]int32, fighters [
 	m.Rounds = append(m.Rounds, r)
 }
 
-// finalizeMatch fills remaining fields (per-round timers, totals, winner).
+// Fills remaining fields (per-round timers, totals, winner).
 func (s *StatsLog) finalizeMatch() {
 	m := s.currentStatsMatch()
 	if m == nil {
@@ -182,7 +182,7 @@ func (s *StatsLog) finalizeMatch() {
 		}*/
 }
 
-// currentStatsMatch returns a pointer to the active (most recently started) match.
+// Returns a pointer to the active (most recently started) match.
 func (s *StatsLog) currentStatsMatch() *StatsMatch {
 	if len(s.Matches) == 0 {
 		return nil
@@ -190,7 +190,7 @@ func (s *StatsLog) currentStatsMatch() *StatsMatch {
 	return &s.Matches[len(s.Matches)-1]
 }
 
-// discardCurrentMatch removes the most recent match, even if it already contains rounds.
+// Removes the most recent match, even if it already contains rounds.
 func (s *StatsLog) discardCurrentMatch() {
 	if len(s.Matches) == 0 {
 		return

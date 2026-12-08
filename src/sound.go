@@ -625,7 +625,7 @@ func (bgm *Bgm) SetFreqMul(freqmul float32) {
 	}
 }
 
-// OpenFromStreamer wires an arbitrary Beep streamer (e.g. Reisen-backed audio)
+// Wires an arbitrary Beep streamer (e.g. Reisen-backed audio)
 // into the existing BGM path so the video BGM replaces/uses the same channel.
 func (bgm *Bgm) OpenFromStreamer(stream beep.Streamer, srcSampleRate beep.SampleRate, bgmVolume int) {
 	// Right away, cancel any running goroutines.
@@ -1016,7 +1016,7 @@ func (s *SoundEffect) publishGains() {
 	s.panner.set(s.lastPan, s.volume*s.duckMul/256)
 }
 
-// updatePan runs on the game thread. The audio thread sees only a numeric
+// Updates the pan on the game thread. The audio thread sees only a numeric
 // snapshot, never a character pointer, camera, or stage.
 func (s *SoundEffect) updatePan(view soundPanView) {
 	x := s.pan

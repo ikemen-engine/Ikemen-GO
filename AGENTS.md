@@ -34,7 +34,7 @@ Ikemen GO is an open source fighting game engine written in Go, with menus, mode
 ## Code
 
 - Keep the code plain and readable. Prefer a straightforward solution over a clever or heavily abstracted one.
-- Comments are in English, short and to the point, usually 1-2 lines. Say why the code is there or what it prevents, not what each line does, and skip comments the code makes obvious. Write them for a reader of the final code, without references to the change, the task or the conversation. Keep existing comments unless your change makes them wrong.
+- Comments are in English, short and to the point, usually 1-2 lines. Say why the code is there or what it prevents, not what each line does, and skip comments the code makes obvious. Write them for a reader of the final code, without references to the change, the task or the conversation. Keep existing comments unless your change makes them wrong. Don't start comments with the function's name.
 - Format the code you write, but don't reformat existing lines around it, such as realigning struct fields with gofmt. It clutters the diff, and gofmt runs on `develop` after merge.
 - Keep M.U.G.E.N content working. Gate a change that would alter how existing characters or stages play behind `ikemenversion` or a compatibility option.
 - Match logic must be deterministic, or netplay, rollback and replays desync. Don't use map iteration order, wall-clock time or `math/rand` there. Use the engine's `Rand`/`RandI`/`RandF`.
@@ -57,8 +57,10 @@ Ikemen GO is an open source fighting game engine written in Go, with menus, mode
 
 ## Commits and pull requests
 
-- PR titles follow Conventional Commits: `<type>(<scope>): <summary>`. Types: `build`, `chore`, `docs`, `feat`, `fix`, `other`, `perf`, `refactor`, `style`, `test`. The scope is optional. The summary is imperative, lowercase, with no period at the end. CI checks the title, and it goes into the changelog.
-- Commit messages and PR descriptions: a short title and a few plain sentences or bullets on what changes for users and why. No headings, file-by-file change lists, checklists, emoji, test plans or tool output.
+- PR titles follow Conventional Commits: `<type>(<scope>): <summary>`. Types: `build`, `chore`, `docs`, `feat`, `fix`, `other`, `perf`, `refactor`, `style`, `test`. The scope is optional. The summary is imperative, lowercase, with no period at the end. CI checks the title. It goes into the changelog, so it should say what changes, even if that makes it longer.
+- Commit titles should be at most 72 characters. Conventional Commits is optional for them. A revert starts with `revert: ` and the reverted commit's title, and its body says `This reverts commit <SHA>` and why.
+- Commit messages and PR descriptions: a few plain sentences or bullets on what changes for users and why. Don't break lines by hand inside a sentence. No headings, file-by-file change lists, checklists, emoji, test plans or tool output.
+- If the change fixes a GitHub issue, write `Fixes #<issue number>` in the PR description or commit message, so the issue closes on merge.
 - Don't open a PR with code nobody has tested. The person submitting builds the engine ([BUILDING.md](BUILDING.md)), tests the change in the menus and matches it affects, and takes responsibility for it, including bugs found after merge (see Contributor Responsibilities in CONTRIBUTING.md). If that hasn't happened, stop and tell the user.
 - Branch from `develop` and open the PR against it. Release branches only take cherry-picked fixes.
 - One topic per PR. Link the related issue. Discuss major features first, on [GitHub Discussions](https://github.com/ikemen-engine/Ikemen-GO/discussions) or the [Ikemen GO Discord](https://discord.com/invite/QWxxwjE).

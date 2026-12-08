@@ -174,7 +174,7 @@ func IsNumeric(s string) bool {
 	return err == nil
 }
 
-// IsInt reports whether s is a valid base-10 integer literal (optional +/-).
+// Reports whether s is a valid base-10 integer literal (optional +/-).
 func IsInt(s string) bool {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -646,7 +646,7 @@ func FileExist(filename string) string {
 	return ""
 }
 
-// SearchFile searches for 'file' in 'dirs'.
+// Searches for 'file' in 'dirs'.
 // 'dirs' elements are lookup roots: directory paths or logical paths to files such as .def files.
 // Optional defaultDirs are subdirectories checked under each root after direct lookup, e.g. "font/" or "sound/".
 func SearchFile(file string, dirs []string, defaultDirs ...string) string {
@@ -1265,7 +1265,7 @@ func (is IniSection) readF32CsvForStage(name string) (ary []float32) {
 	return
 }
 
-// ReadAutoType reads a scalar INI value as a string, int32, or float32.
+// Reads a scalar INI value as a string, int32, or float32.
 // The bool reports whether the key exists; unquoted non-numeric values are invalid.
 func (is IniSection) ReadAutoType(name string) (any, bool, error) {
 	raw, ok := is[name]
@@ -1792,7 +1792,7 @@ func (ats *AnimTextSnd) End(dt int32, inf bool) bool {
 	return dt >= ats.displaytime
 }
 
-// compareNatural compares two strings using natural order
+// Compares two strings using natural order
 func compareNatural(a, b string) bool {
 	re := regexp.MustCompile(`^([a-zA-Z_]+)(\d*)$`)
 
@@ -1819,7 +1819,7 @@ func compareNatural(a, b string) bool {
 	return Atoi(aNumStr) < Atoi(bNumStr)
 }
 
-// SortedKeys returns the keys of the map sorted in natural order.
+// Returns the keys of the map sorted in natural order.
 // It works with any map where the key is a string.
 func SortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
@@ -1879,7 +1879,7 @@ func (zmfr *zipMemFileReader) Close() error {
 	return zmfr.zipArchive.Close()
 }
 
-// joinSearchPath joins paths used by SearchFile without allowing a relative reference to escape a zip archive.
+// Joins paths used by SearchFile without allowing a relative reference to escape a zip archive.
 func joinSearchPath(base, name string) string {
 	base = filepath.ToSlash(base)
 	name = filepath.ToSlash(name)
@@ -1897,7 +1897,7 @@ func joinSearchPath(base, name string) string {
 	return filepath.ToSlash(filepath.Join(base, name))
 }
 
-// OpenFile opens a regular file or a file within a zip archive.
+// Opens a regular file or a file within a zip archive.
 // For zip files, it reads the entire entry into memory to ensure full io.Seeker compatibility.
 // It returns an io.ReadSeekCloser that must be closed by the caller.
 func OpenFile(filename string) (io.ReadSeekCloser, error) {

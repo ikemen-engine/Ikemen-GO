@@ -134,7 +134,7 @@ func splitMusicParamValue(v string) (path string, extras []string) {
 	return path, extras
 }
 
-// expandMusicKV turns: music=path 80 100 200 into:
+// Expands music=path 80 100 200 into:
 // music=path, bgmvolume=80, bgmloopstart=100, bgmloopend=200
 func expandMusicKV(key, value string) []string {
 	key = strings.TrimSpace(key)

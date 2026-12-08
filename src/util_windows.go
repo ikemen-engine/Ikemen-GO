@@ -15,7 +15,7 @@ import (
 	"golang.org/x/text/encoding/traditionalchinese"
 )
 
-// osPreferredLanguage returns a BCP-47-like tag via Win32, e.g. "en-US".
+// Returns a BCP-47-like tag via Win32, e.g. "en-US".
 func osPreferredLanguage() string {
 	k32 := syscall.NewLazyDLL("kernel32.dll")
 	proc := k32.NewProc("GetUserDefaultLocaleName")

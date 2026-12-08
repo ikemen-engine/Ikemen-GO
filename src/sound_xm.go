@@ -33,7 +33,7 @@ type xmStreamer struct {
 	totalFrames int // estimated total frames (from total_time)
 }
 
-// Stream fills the provided buffer with audio frames (Optimized version).
+// Fills the provided buffer with audio frames (Optimized version).
 func (x *xmStreamer) Stream(samples [][2]float64) (int, bool) {
 	if x.closed || x.err != nil {
 		return 0, false
@@ -60,10 +60,10 @@ func (x *xmStreamer) Stream(samples [][2]float64) (int, bool) {
 	return frameCount, true
 }
 
-// Err returns the last error that occurred.
+// Returns the last error that occurred.
 func (x *xmStreamer) Err() error { return x.err }
 
-// Close releases all libxmp resources.
+// Releases all libxmp resources.
 func (x *xmStreamer) Close() error {
 	if x.closed {
 		return nil
@@ -79,7 +79,7 @@ func (x *xmStreamer) Position() int {
 	return 0
 }
 
-// Seek attempts to position to absolute frame p.
+// Attempts to position to absolute frame p.
 // Beep's Seek uses sample-frame positions (frames == sample pairs).
 func (x *xmStreamer) Seek(p int) error {
 	return nil
@@ -89,7 +89,7 @@ func (x *xmStreamer) Len() int {
 	return x.totalFrames
 }
 
-// newXMStreamer initializes a libxmp context for a given XM file.
+// Initializes a libxmp context for a given XM file.
 func newXMStreamer(f *os.File) (*xmStreamer, error) {
 	ctx := C.xmp_create_context()
 	if ctx == nil {

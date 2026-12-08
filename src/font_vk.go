@@ -341,7 +341,7 @@ func (r *FontRenderer_VK) LoadFont(file string, scale int32, windowWidth int, wi
 	return f, err
 }
 
-// GenerateGlyphs builds a set of textures based on a ttf files glyphs
+// Builds a set of textures from the glyphs of a ttf file
 func (f *Font_VK) GenerateGlyphs(low, high rune) error {
 	//create a freetype context for drawing
 	c := freetype.NewContext()
@@ -585,7 +585,7 @@ func (f *Font_VK) SetColor(red float32, green float32, blue float32, alpha float
 	return
 }
 
-// SetBlending sets how Printf blends the text when blending is on.
+// Sets how Printf blends the text when blending is on.
 func (f *Font_VK) SetBlending(eq BlendEquation, src, dst BlendFunc) {
 	f.blendEq, f.blendSrc, f.blendDst = eq, src, dst
 }
@@ -796,7 +796,7 @@ func (f *Font_VK) Printf(x, y float32, xscl, yscl float32, spacingXAdd float32, 
 	return nil
 }
 
-// printfCustom draws text through the sprite pipeline using a custom shader, instead of the font pipeline
+// Draws text through the sprite pipeline using a custom shader, instead of the font pipeline
 func (f *Font_VK) printfCustom(x, y float32, xscl, yscl float32, spacingXAdd float32, align int32,
 	blend bool, window [4]int32, rxadd float32, rot Rotation, projectionMode int32, fLength float32,
 	rcx, rcy float32, fs string, argv ...interface{}) error {

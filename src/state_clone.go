@@ -113,7 +113,7 @@ func (a *Animation) Clone(gsp *GameStatePool) (result *Animation) {
 	return
 }
 
-// CloneState copies an animation's mutable playback state while sharing its immutable frame/interpolation data.
+// Copies an animation's mutable playback state while sharing its immutable frame/interpolation data.
 func (anim *Animation) CloneState() *Animation {
 	if anim == nil {
 		return nil
@@ -848,7 +848,7 @@ func (ss *stageRollbackState) Load(s *Stage) {
 	}
 }
 
-// cloneStageList snapshots all loaded stage definitions as one object graph.
+// Snapshots all loaded stage definitions as one object graph.
 // Multiple roundXdef entries may alias the same Stage, so preserve pointer identity.
 func cloneStageList(gsp *GameStatePool, src map[int32]*Stage, active *Stage) (map[int32]*Stage, *Stage) {
 	result := make(map[int32]*Stage, len(src))
@@ -988,7 +988,7 @@ func cloneTextSprite(ts *TextSprite) *TextSprite {
 	return dst
 }
 
-// CloneState shares loaded assets but preserves all mutable playback state.
+// Shares loaded assets but preserves all mutable playback state.
 func (anim *Anim) CloneState() *Anim {
 	if anim == nil {
 		return nil
@@ -1213,7 +1213,7 @@ func cloneStoryboards(src []*Storyboard) []*Storyboard {
 	return result
 }
 
-// Storyboard.Clone:
+// Copies the storyboard state:
 // - Only meant to be used when storyboard is active (caller gates it).
 // - Deep-copies runtime-mutated layers, backgrounds and fades.
 // - Keeps static resources and video decoders shared.

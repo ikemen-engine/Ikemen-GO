@@ -594,7 +594,7 @@ func (bgv *bgVideo) SetSpeed(speed float64) {
 	}
 }
 
-// SetPlaying toggles decode/audio production and (re)anchors the pacing clock.
+// Toggles decode/audio production and (re)anchors the pacing clock.
 func (bgv *bgVideo) SetPlaying(on bool) {
 	// Refresh even when playback state is unchanged (e.g. volume menu changes).
 	bgv.updateAudioVolume()
@@ -644,7 +644,7 @@ func (bgv *bgVideo) SetPlaying(on bool) {
 	}
 }
 
-// SetVisible controls whether decoded A/V is presented.
+// Controls whether decoded A/V is presented.
 // When turning invisible, drain any queued audio so the mixer goes silent immediately.
 func (bgv *bgVideo) SetVisible(on bool) {
 	if on == bgv.visible {
@@ -659,7 +659,7 @@ func (bgv *bgVideo) SetVisible(on bool) {
 	}
 }
 
-// Reset rewinds streams to t=0 and clears pacing; playback remains paused.
+// Rewinds streams to t=0 and clears pacing; playback remains paused.
 func (bgv *bgVideo) Reset() {
 	if bgv.videoStream != nil {
 		_ = bgv.videoStream.Rewind(0)
@@ -684,7 +684,7 @@ func (bgv *bgVideo) Reset() {
 	bgv.elapsedPTS = 0
 }
 
-// buildFFFilterGraph builds a scale(+optional crop/pad)+format filtergraph string for FFmpeg.
+// Builds a scale(+optional crop/pad)+format filtergraph string for FFmpeg.
 func buildFFFilterGraph(sw, sh, ww, wh int, sm BgVideoScaleMode, sf BgVideoScaleFilter) string {
 	if ww <= 0 || wh <= 0 || sw <= 0 || sh <= 0 {
 		return ""
@@ -807,7 +807,7 @@ func buildFFFilterGraph(sw, sh, ww, wh int, sm BgVideoScaleMode, sf BgVideoScale
 	return strings.Join(parts, ",")
 }
 
-// updateAudioVolume applies the same dB mapping as BGM so video audio
+// Applies the same dB mapping as BGM so video audio
 // behaves like music but on a separate mixer path.
 func (bgv *bgVideo) updateAudioVolume() {
 	if bgv.videoVol == nil {
@@ -831,13 +831,13 @@ func (bgv *bgVideo) updateAudioVolume() {
 	})
 }
 
-// MixerCleared should be called when sys.videoMixer.Clear() is executed,
+// Call this when sys.videoMixer.Clear() is executed,
 // so the next SetPlaying(true) can re-attach this stream.
 func (bgv *bgVideo) MixerCleared() {
 	bgv.inMixer = false
 }
 
-// Close stops decoding and frees resources. Safe to call multiple times.
+// Stops decoding and frees resources. Safe to call multiple times.
 func (bgv *bgVideo) Close() {
 	// Quiesce producers and renderer first.
 	bgv.SetPlaying(false)

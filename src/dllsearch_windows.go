@@ -117,7 +117,7 @@ func init() {
 	}
 }
 
-// firstMatchAcross returns the first match for a glob pattern across dirs.
+// Returns the first match for a glob pattern across dirs.
 func firstMatchAcross(dirs []string, pattern string) string {
 	for _, d := range dirs {
 		if matches, _ := filepath.Glob(filepath.Join(d, pattern)); len(matches) > 0 {
@@ -127,7 +127,7 @@ func firstMatchAcross(dirs []string, pattern string) string {
 	return ""
 }
 
-// windowsDefaultAndPathDirs returns System32, SysWOW64 (if present), and each PATH dir.
+// Returns System32, SysWOW64 (if present), and each PATH dir.
 func windowsDefaultAndPathDirs() []string {
 	var dirs []string
 
