@@ -692,7 +692,7 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 		zoff := float32(sys.cam.zoffset) * stglscl
 		y = y*bgscl + ((zoff-shakeY)/zoomY-zoff)/stglscl/stgscl[1]
 		y -= sys.cam.aspectcorrection / (zoomY * stglscl * stgscl[1])
-		y -= (sys.cam.zoomanchorcorrection / (zoomY * stglscl * stgscl[1])) * yZoomDelta
+		y -= (sys.cam.zoomAnchorCorrection(drawscl) / (zoomY * stglscl * stgscl[1])) * yZoomDelta
 	} else if !applyTransform {
 		y = y*bgscl + ((float32(sys.gameHeight)-shakeY)/stglscl/zoomY-240)/stgscl[1]
 	} else {
@@ -740,7 +740,7 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 		zoff := float32(sys.cam.zoffset) * stglscl
 		winY += (zoff-shakeY)/scly - zoff/stglscl/stgscl[1]
 		winY -= sys.cam.aspectcorrection / scly
-		winY -= (sys.cam.zoomanchorcorrection / scly) * yZoomDelta
+		winY -= (sys.cam.zoomAnchorCorrection(drawscl) / scly) * yZoomDelta
 	}
 	winY *= sys.heightScale * wscl[1]
 	winY -= shakeY

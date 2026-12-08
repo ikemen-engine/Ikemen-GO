@@ -231,9 +231,14 @@ func (c *Camera) interpolatePosition(snap bool) {
 	}
 }
 
-// View after the Zoom sctrl. Drawing calls it while the camera holds the interpolated position
-func (c *Camera) view() (x, y, scl float32) {
+// Camera after the Zoom sctrl, at the game tick's position
+func (c *Camera) logicView() (x, y, scl float32) {
 	return sys.zoom.modifyCamera(c.Pos[0], c.Pos[1], c.Scale/c.BaseScale())
+}
+
+// Camera after the Zoom sctrl, at the position drawn between game ticks
+func (c *Camera) renderView() (x, y, scl float32) {
+	return sys.zoom.modifyCamera(c.interPos[0], c.interPos[1], c.interPos[2])
 }
 
 func (c *Camera) ResetTracking() {
@@ -249,9 +254,7 @@ func (c *Camera) ResetTracking() {
 }
 
 func (c *Camera) setScreenPos(x, y, scl float32) {
-	for i := 0; i < 2; i++ {
-		c.Offset[i] = sys.stage.bga.offset[i] * sys.stage.localscl * scl
-	}
+	c.Offset = c.offsetAt(scl)
 	c.ScreenPos[0] = x - c.halfWidth/c.Scale - c.Offset[0]
 	c.ScreenPos[1] = y - (c.GroundLevel()-float32(sys.gameHeight-240)*scl)/c.Scale - c.Offset[1]
 	c.Pos[0] = x
@@ -300,10 +303,21 @@ func (c *Camera) SaveRestoreTracking() {
 func (c *Camera) Update(scl, x, y float32) {
 	c.Scale = c.BaseScale() * scl
 	c.zoff = float32(c.zoffset) * c.localscl
-	if sys.stage.stageCamera.zoomanchor {
-		c.zoomanchorcorrection = c.zoff - (float32(sys.gameHeight) + c.aspectcorrection - (float32(sys.gameHeight)-c.zoff+c.aspectcorrection)*scl)
-	}
+	c.zoomanchorcorrection = c.zoomAnchorCorrection(scl)
 	c.setScreenPos(x, y, scl)
+}
+
+// The stage's bga offset on screen, which scales with the camera
+func (c *Camera) offsetAt(scl float32) [2]float32 {
+	return [2]float32{sys.stage.bga.offset[0] * sys.stage.localscl * scl, sys.stage.bga.offset[1] * sys.stage.localscl * scl}
+}
+
+// How far zoomanchor moves the ground line at this scale
+func (c *Camera) zoomAnchorCorrection(scl float32) float32 {
+	if !sys.stage.stageCamera.zoomanchor {
+		return 0
+	}
+	return c.zoff - (float32(sys.gameHeight) + c.aspectcorrection - (float32(sys.gameHeight)-c.zoff+c.aspectcorrection)*scl)
 }
 
 // Area the stage camera can ever show, at its widest zoom. For Zoom stageBound parameter
@@ -313,11 +327,10 @@ func (c *Camera) StageViewArea() (left, right, top, bottom float32) {
 	if c.zoomEnabled() {
 		minScl, outScl = c.MinScale, c.zoomout
 	}
-	above := c.GroundLevel()
-	below := float32(sys.gameHeight) - above
 	left, right = c.minLeft, c.maxRight
-	top = float32(c.boundhigh)*c.localscl - above/outScl
-	bottom = float32(c.boundlow)*c.localscl + below/minScl
+	// Zoomanchor moves the ground line with the scale, so each edge uses the ground level at its own scale
+	top = float32(c.boundhigh)*c.localscl - c.groundLevelAt(outScl)/outScl
+	bottom = float32(c.boundlow)*c.localscl + (float32(sys.gameHeight)-c.groundLevelAt(minScl))/minScl
 	if sys.zEnabled() {
 		zTop, zBottom := c.projectedZBounds()
 		top += zTop
@@ -378,7 +391,7 @@ func (c *Camera) boundZOffset(offset, scale float32) float32 {
 
 func (c *Camera) YBound(scl, y float32) float32 {
 	_, _, top, bottom := c.StageViewArea()
-	above := c.GroundLevel()
+	above := c.groundLevelAt(scl)
 	below := float32(sys.gameHeight) - above
 	return Clamp(y, top+above/scl, bottom-below/scl)
 }
@@ -404,6 +417,11 @@ func (c *Camera) yTensionScale() float32 {
 
 func (c *Camera) GroundLevel() float32 {
 	return c.zoff - c.aspectcorrection - c.zoomanchorcorrection
+}
+
+// Ground level at any camera scale, like GroundLevel() at the camera's own scale
+func (c *Camera) groundLevelAt(scl float32) float32 {
+	return c.zoff - c.aspectcorrection - c.zoomAnchorCorrection(scl)
 }
 
 func (c *Camera) action(x, y, scale float32) (newX, newY, newScale float32) {

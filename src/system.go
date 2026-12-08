@@ -1008,15 +1008,7 @@ func (s *System) renderFrame() {
 		return
 	}
 
-	x, y, scl := s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale()
-	// Draw the camera at its interpolated position, then restore the game position for the game logic
-	// Z perspective and left/right explod offsets are worked out before this, so they still use the game position
-	if p := s.cam.interPos; p != [3]float32{x, y, scl} {
-		s.cam.Update(p[2], p[0], p[1])
-		defer s.cam.Update(scl, x, y)
-	}
-	dx, dy, dscl := s.cam.view()
-	s.draw(dx, dy, dscl)
+	s.draw(s.cam.renderView())
 
 	// Lua
 	s.luaFlushDrawQueue()
@@ -2221,8 +2213,8 @@ func (s *System) zEnabled() bool {
 }
 
 // Convert X and Y drawing position to Z perspective
-func (s *System) drawposXYfromZ(inpos [2]float32, localscl, zpos, zscale float32) (outpos [2]float32) {
-	outpos[0] = (inpos[0]-s.cam.Pos[0])*zscale + s.cam.Pos[0]
+func (s *System) drawposXYfromZ(inpos [2]float32, localscl, zpos, zscale, camX float32) (outpos [2]float32) {
+	outpos[0] = (inpos[0]-camX)*zscale + camX
 	outpos[1] = s.drawposYfromZ(inpos[1], localscl, zpos, zscale)
 	return
 }
@@ -3904,12 +3896,12 @@ func (s *System) draw(x, y, scl float32) {
 		// Draw reflections on layer -1
 		if !s.gsf(GSF_globalnoshadow) {
 			if s.stage.reflection.layerno < 0 {
-				s.reflectionList.draw(x, y, scl*s.cam.BaseScale())
+				s.reflectionList.draw(x, y, scl)
 			}
 		}
 
 		// Draw character sprites with layerNo == -1
-		s.spriteList.draw(-1, false, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(-1, false, x, y, scl)
 
 		// Draw stage elements with layerNo == 0
 		if !s.gsf(GSF_nobg) {
@@ -3917,7 +3909,7 @@ func (s *System) draw(x, y, scl float32) {
 		}
 
 		// Draw character sprites with special under flag
-		s.spriteList.draw(0, true, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(0, true, x, y, scl)
 
 		// Draw fight screen layer -1
 		s.fightScreen.draw(-1)
@@ -3933,9 +3925,9 @@ func (s *System) draw(x, y, scl float32) {
 		// TODO: Make shadows render in same layers as their sources?
 		if !s.gsf(GSF_globalnoshadow) {
 			if s.stage.reflection.layerno >= 0 {
-				s.reflectionList.draw(x, y, scl*s.cam.BaseScale())
+				s.reflectionList.draw(x, y, scl)
 			}
-			s.shadowList.draw(x, y, scl*s.cam.BaseScale())
+			s.shadowList.draw(x, y, scl)
 		}
 
 		//off := s.envShake.getOffset()
@@ -3990,7 +3982,7 @@ func (s *System) draw(x, y, scl float32) {
 
 	// Draw character sprites in layer 0
 	if s.envcol_time == 0 || s.envcol_under {
-		s.spriteList.draw(0, false, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(0, false, x, y, scl)
 		if s.envcol_time == 0 && !s.gsf(GSF_nofg) {
 			s.stage.draw(1, bgx, bgy, scl)
 		}
@@ -4006,7 +3998,7 @@ func (s *System) draw(x, y, scl float32) {
 	s.motif.draw(1)
 
 	// Draw character sprites in layer 1 (old "ontop")
-	s.spriteList.draw(1, false, x, y, scl*s.cam.BaseScale())
+	s.spriteList.draw(1, false, x, y, scl)
 
 	// Draw fight screen layer 2
 	s.fightScreen.draw(2)
@@ -7351,8 +7343,9 @@ func (z *ZoomEffect) update(x, y, scl float32) {
 	// Keep smoothing continuous with what was actually visible, not the unclamped target
 	if z.active {
 		dx, worldY, _ := z.boundedCamera(x, y, scl)
-		z.curPos[0] = (dx - x) * sys.cam.Scale
-		z.curPos[1] = (worldY - y/scl) * sys.cam.Scale
+		camScale := scl * sys.cam.BaseScale()
+		z.curPos[0] = (dx - x) * camScale
+		z.curPos[1] = (worldY - y/scl) * camScale
 	}
 }
 
@@ -7372,7 +7365,8 @@ func (z *ZoomEffect) boundedCamera(x, y, scl float32) (dx, worldY, dscl float32)
 
 	// Position limits
 	// Pos is in screen units relative to the camera center, like screen space in explods
-	dx = x + z.curPos[0]/sys.cam.Scale
+	camScale := scl * sys.cam.BaseScale()
+	dx = x + z.curPos[0]/camScale
 
 	if z.cameraBound {
 		windowHalfWidth := Max(0, sys.cam.halfWidth/scl-sys.cam.halfWidth/dscl)
@@ -7386,17 +7380,14 @@ func (z *ZoomEffect) boundedCamera(x, y, scl float32) (dx, worldY, dscl float32)
 	// cam.Pos[1] is stored pre-multiplied by scale (see camera.go's boundY), unlike Pos[0].
 	// Work in world units, then re-apply the zoom's scale.
 	baseY := y / scl
-	worldY = baseY + z.curPos[1]/sys.cam.Scale
-
-	// The camera's Y sits on the ground line, not the screen centre, so the
-	// room above and below it isn't the same
-	above := sys.cam.GroundLevel()
-	below := float32(sys.gameHeight) - above
+	worldY = baseY + z.curPos[1]/camScale
 
 	if z.cameraBound {
 		// Keep the zoomed view inside what the unzoomed camera showed
-		slack := Max(0, 1/scl-1/dscl)
-		worldY = Clamp(worldY, baseY-above*slack, baseY+below*slack)
+		// The camera's Y sits on the ground line, not the screen centre, and zoomanchor moves that line with the scale
+		h := float32(sys.gameHeight)
+		above, zoomAbove := sys.cam.groundLevelAt(scl), sys.cam.groundLevelAt(dscl)
+		worldY = Clamp(worldY, baseY-above/scl+zoomAbove/dscl, baseY+(h-above)/scl-(h-zoomAbove)/dscl)
 	}
 
 	if z.stageBound {

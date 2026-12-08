@@ -169,12 +169,12 @@ func (p *storyboardPlacement) transform() *bgDrawTransform {
 	pos := [2]float32{p.pos[0] + p.offset[0], p.pos[1] + p.offset[1]}
 	scl := float32(1)
 	if p.space == Space_stage {
-		// Storyboards draw inside sys.draw(), where sys.cam is the drawn camera
-		x, y, zscl := sys.cam.view()
+		x, y, zscl := sys.cam.renderView()
 		scl = zscl * sys.cam.BaseScale()
 		shake := sys.envShake.getOffset()
-		pos[0] = sys.gameWidth/2 + sys.cam.Offset[0] - shake[0] + (pos[0]-x)*scl
-		pos[1] = sys.cam.GroundLevel() + sys.cam.Offset[1] - shake[1] - y + pos[1]*scl
+		camOffset := sys.cam.offsetAt(zscl)
+		pos[0] = sys.gameWidth/2 + camOffset[0] - shake[0] + (pos[0]-x)*scl
+		pos[1] = sys.cam.groundLevelAt(zscl) + camOffset[1] - shake[1] - y + pos[1]*scl
 	} else if viewport, ok := sys.fightDrawClip(); ok {
 		pos[0] += float32(viewport[0]-sys.scrrect[0]) / sys.widthScale
 		pos[1] += float32(viewport[1]-sys.scrrect[1]) / sys.heightScale

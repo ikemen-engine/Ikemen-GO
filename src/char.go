@@ -182,20 +182,24 @@ func (dc *DebugClsn) Add(boxes []ClsnFinal, x, y, facing, localscl, zpos, zScale
 		return
 	}
 
+	camX, camY, camScl := sys.cam.renderView()
+
 	// Follow the char's Z perspective when enabled. Disabled keeps boxes flat and data accurate
 	if sys.cfg.Debug.ClsnPerspective && sys.zEnabled() {
-		pos := sys.drawposXYfromZ([2]float32{x, y}, localscl, zpos, zScale)
+		pos := sys.drawposXYfromZ([2]float32{x, y}, localscl, zpos, zScale, camX)
 		x, y = pos[0], pos[1]
 	} else {
 		zScale = 1
 	}
 
 	// Apply camera transform
-	x = (x - sys.cam.Pos[0]) * sys.cam.Scale
-	y = (y*sys.cam.Scale - sys.cam.Pos[1]) + sys.cam.GroundLevel()
+	scl := camScl * sys.cam.BaseScale()
+	camOffset := sys.cam.offsetAt(camScl)
+	x = camOffset[0] + (x-camX)*scl
+	y = sys.cam.groundLevelAt(camScl) + camOffset[1] + y*scl - camY
 
-	xs := sys.cam.Scale * zScale
-	ys := sys.cam.Scale * zScale
+	xs := scl * zScale
+	ys := scl * zScale
 
 	for _, box := range boxes {
 		left := box.rect[0]
@@ -2198,14 +2202,22 @@ func (e *Explod) flagForRemoval() {
 }
 
 // Offset added to the explod's position for drawing
-func (e *Explod) drawOffset() [3]float32 {
+func (e *Explod) drawOffset(interpolate bool) [3]float32 {
 	off := e.relativePos
 	// Left and right pos types change relative position depending on stage camera zoom and game width
-	if e.space == Space_stage {
+	if e.space == Space_stage && (e.postype == PT_Left || e.postype == PT_Right) {
+		// TODO: A shared helper would cut the repetition in these functions, but the explicit choice is easier to read
+		var scl float32
+		if interpolate {
+			_, _, scl = sys.cam.renderView()
+		} else {
+			_, _, scl = sys.cam.logicView()
+		}
+		camScale := scl * sys.cam.BaseScale()
 		if e.postype == PT_Left {
-			off[0] = off[0] / sys.cam.Scale
-		} else if e.postype == PT_Right {
-			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
+			off[0] = off[0] / camScale
+		} else {
+			off[0] = (off[0] + float32(sys.gameWidth)) / camScale
 		}
 	}
 	for i := range off {
@@ -2350,7 +2362,7 @@ func (e *Explod) update() {
 	if !interpolated {
 		drawPos = e.pos
 	}
-	off := e.drawOffset()
+	off := e.drawOffset(true)
 	e.interPos = [3]float32{drawPos[0] + off[0], drawPos[1] + off[1], drawPos[2] + off[2]}
 
 	//if e.space == Space_screen && e.bindtime == 0 {
@@ -2494,7 +2506,13 @@ func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	// Apply Z axis perspective
 	if e.space == Space_stage && sys.zEnabled() {
 		zscale = sys.updateZScale(pos3[2], e.localscl)
-		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale, camX)
 	}
 
 	// Calculate base scale
@@ -2557,7 +2575,7 @@ func (e *Explod) recordAfterImage() {
 		return
 	}
 	e.aimg.shaderInherit = e.customShader.afterimage
-	off := e.drawOffset()
+	off := e.drawOffset(false)
 	tickPos := [3]float32{e.pos[0] + off[0], e.pos[1] + off[1], e.pos[2] + off[2]}
 	e.aimg.record(e.spriteData(tickPos, false), !e.pauseBool,
 		e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
@@ -3433,7 +3451,13 @@ func (p *Projectile) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale, camX)
 	}
 
 	rot := p.rot
@@ -6678,14 +6702,14 @@ func (c *Char) roundsWon() int32 {
 // But we need them to do more or less the same for backward compatibility
 // Perhaps Ikemen could have some new trigger that did return the rendering position of the chars
 func (c *Char) screenPosX() float32 {
-	x, _, scl := sys.cam.view()
+	x, _, scl := sys.cam.logicView()
 	scaledOffset := sys.cam.Offset[0] / scl
 	camLeft := x - scaledOffset - sys.cam.halfWidth/scl
 	return c.pos[0] - camLeft/c.localscl
 }
 
 func (c *Char) screenPosY() float32 {
-	_, y, scl := sys.cam.view()
+	_, y, scl := sys.cam.logicView()
 	groundRef := sys.cam.GroundLevel() + sys.cam.Offset[1]
 	camTop := (y - groundRef) / scl
 	return c.pos[1] - camTop/c.localscl
@@ -13939,8 +13963,11 @@ func (c *Char) cueDebugDraw() {
 	// Prepare information for debug text
 	if sys.debugDisplay {
 		// Add debug Clsn text
-		x = (x-sys.cam.Pos[0])*sys.cam.Scale + ((320-float32(sys.gameWidth))/2 + 1) + float32(sys.gameWidth)/2
-		y = (y*sys.cam.Scale - sys.cam.Pos[1]) + sys.cam.GroundLevel() + 1 // "1" is just for spacing
+		camX, camY, camScl := sys.cam.renderView()
+		scl := camScl * sys.cam.BaseScale()
+		camOffset := sys.cam.offsetAt(camScl)
+		x = camOffset[0] + (x-camX)*scl + ((320-float32(sys.gameWidth))/2 + 1) + float32(sys.gameWidth)/2
+		y = sys.cam.groundLevelAt(camScl) + camOffset[1] + y*scl - camY + 1 // "1" is just for spacing
 		y += sys.debugLineHeight() * sys.debugFont.yscl / sys.heightScale
 		// Name, PlayerNo and ID
 		sys.debugClsnText = append(sys.debugClsnText,
@@ -13985,7 +14012,13 @@ func (c *Char) spriteData(p [3]float32, interpolate bool) *SpriteData {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale, camX)
 	}
 
 	//if sys.zEnabled() {
