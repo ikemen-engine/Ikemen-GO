@@ -217,7 +217,8 @@ func (c *Camera) Init() {
 	c.interpolatePosition(true)
 }
 
-// Same as the characters' interpolation. A camera that jumps (round start, other views) isn't interpolated
+// Same as the characters' interpolation
+// A camera that jumps (round start, CameraCtrl pos) isn't interpolated
 func (c *Camera) interpolatePosition(snap bool) {
 	pos := [3]float32{c.Pos[0], c.Pos[1], c.Scale / c.BaseScale()}
 	if snap {
@@ -400,7 +401,7 @@ func (c *Camera) GroundLevel() float32 {
 	return c.zoff - c.aspectcorrection - c.zoomanchorcorrection
 }
 
-func (c *Camera) action(x, y, scale float32, pause bool) (newX, newY, newScale float32) {
+func (c *Camera) action(x, y, scale float32) (newX, newY, newScale float32) {
 	// Default to no change
 	newX = x
 	newY = y

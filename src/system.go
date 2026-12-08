@@ -2964,7 +2964,6 @@ func (s *System) action() {
 	s.cam.ResetTracking()
 	// Tick progress for drawing, which happens after the frame time advances
 	s.drawInterpolation = s.tickInterpolation()
-	isFightCam := s.cam.View == Fighting_View
 
 	// Update round state
 	// This is also reflected on characters (intros, win poses)
@@ -3060,13 +3059,16 @@ func (s *System) action() {
 
 	// Must run after push so drawing and the camera use resolved positions
 	s.charList.interpolatePosition()
-	s.charList.track(isFightCam)
+	// Only the camera reads the tracking, and it runs once per tick
+	if s.tickFrame() {
+		s.charList.track()
+	}
 
-	// The fight camera runs once per game tick, so it moves the same at any frame rate
+	// The camera runs once per game tick, so it moves the same at any frame rate
 	// It runs when the chars get their new positions, before hit detection, so both are drawn blending between the same two ticks
 	snapCam := s.cam.skipSmoothing
-	if !isFightCam || s.tickFrame() {
-		x, y, scl = s.cam.action(x, y, scl, s.supertime > 0 || s.pausetime > 0)
+	if s.tickFrame() {
+		x, y, scl = s.cam.action(x, y, scl)
 	}
 
 	if !s.cam.zoomEnabled() {
@@ -3074,9 +3076,12 @@ func (s *System) action() {
 		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
 	}
 	s.cam.Update(scl, x, y)
-	s.cam.interpolatePosition(!isFightCam || snapCam)
+	s.cam.interpolatePosition(snapCam)
 	// ScreenPos reads this, so it must be computed in logic, not when drawing.
-	s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
+	// Once per tick like the camera, since it writes back zoom.curPos and repeating it can change it by rounding
+	if s.tickFrame() {
+		s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
+	}
 
 	if s.tickNextFrame() {
 		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
@@ -3106,7 +3111,10 @@ func (s *System) action() {
 	if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
 		s.xmin = s.cam.minLeft
 	}
-	s.charList.screenBound()
+	// After hit detection, so it sees the chars bound to last tick's camera at any frame rate
+	if s.tickNextFrame() {
+		s.charList.screenBound()
+	}
 
 	// Note: Explod update must happen after hit detection. Because hit sparks are also explods
 	s.explodUpdate()

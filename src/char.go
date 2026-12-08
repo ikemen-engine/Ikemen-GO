@@ -2433,12 +2433,6 @@ func (e *Explod) update() {
 		e.setAllPosY(e.pos[1])
 		e.setAllPosZ(e.pos[2])
 	}
-
-	// PalFX and Explod interpolation state advance on the tickFrame() phase,
-	// which is the phase used by PalFX.tickTimers().
-	if !e.pauseBool && sys.tickFrame() {
-
-	}
 }
 
 // Build the explod's sprite data at the given position
@@ -13331,7 +13325,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track(pos [3]float32) {
+func (c *Char) track() {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13348,8 +13342,8 @@ func (c *Char) track(pos [3]float32) {
 			edgeleft, edgeright = -edgeright, -edgeleft
 		}
 
-		charleft := pos[0]*c.localscl + edgeleft*c.localscl
-		charright := pos[0]*c.localscl + edgeright*c.localscl
+		charleft := c.pos[0]*c.localscl + edgeleft*c.localscl
+		charright := c.pos[0]*c.localscl + edgeright*c.localscl
 		canmove := c.acttmp > 0 && !c.csf(CSF_posfreeze) && c.bindOnAxis(0) == nil
 		// Camera velocity follows the char, or its binder if it can't move on its own
 		bc := sys.playerID(c.bindTo.id)
@@ -13371,21 +13365,21 @@ func (c *Char) track(pos [3]float32) {
 
 	// Y axis
 	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
-		sys.cam.highest = Min(pos[1]*c.localscl, sys.cam.highest)
-		sys.cam.lowest = Max(pos[1]*c.localscl, sys.cam.lowest)
+		sys.cam.highest = Min(c.pos[1]*c.localscl, sys.cam.highest)
+		sys.cam.lowest = Max(c.pos[1]*c.localscl, sys.cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
 		// Mugen ignores characters that have infinite position
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
 	if c.csf(CSF_movecamera_z) && sys.zEnabled() && !math.IsInf(float64(c.pos[2]), 0) {
-		top, bottom := c.zScreenBodyBounds(pos[2] * c.localscl)
+		top, bottom := c.zScreenBodyBounds(c.pos[2] * c.localscl)
 		sys.cam.standtop = Min(top, sys.cam.standtop)
 		sys.cam.standbottom = Max(bottom, sys.cam.standbottom)
 		var jump float32
 		if c.csf(CSF_movecamera_y) {
 			// Jumps appear scaled by depth, like the standing box
-			jump = Max(-pos[1]*c.localscl*c.zScale*sys.cam.BaseScale(), 0)
+			jump = Max(-c.pos[1]*c.localscl*c.zScale*sys.cam.BaseScale(), 0)
 		}
 		sys.cam.jumptop = Min(top-jump, sys.cam.jumptop)
 	}
@@ -14619,20 +14613,12 @@ func (cl *CharList) interpolatePosition() {
 	}
 }
 
-func (cl *CharList) track(isFightCam bool) {
+func (cl *CharList) track() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			c.track(c.cameraPos(isFightCam))
+			c.track()
 		}
 	}
-}
-
-// Position the camera follows: the game position for the fight camera, which runs once per tick, or the drawn one
-func (c *Char) cameraPos(isFightCam bool) [3]float32 {
-	if isFightCam {
-		return c.pos
-	}
-	return c.interPos
 }
 
 // Check player vs player hits

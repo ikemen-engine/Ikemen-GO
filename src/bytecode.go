@@ -16130,9 +16130,12 @@ func (sc cameraCtrl) Run(c *Char, _ []int32) bool {
 				sys.cam.FollowChar = c
 			}
 		case cameraCtrl_pos:
-			sys.cam.Pos[0] = exp[0].evalF(c) * c.localscl
+			x := exp[0].evalF(c) * c.localscl
+			// Jump without interpolating, like PosSet. Only matters for Free view
+			sys.cam.Pos[0], sys.cam.oldPos[0], sys.cam.interPos[0] = x, x, x
 			if len(exp) > 1 {
-				sys.cam.Pos[1] = exp[1].evalF(c) * c.localscl
+				y := exp[1].evalF(c) * c.localscl
+				sys.cam.Pos[1], sys.cam.oldPos[1], sys.cam.interPos[1] = y, y, y
 			}
 		case cameraCtrl_followid:
 			if cid := sys.playerID(exp[0].evalI(c)); cid != nil {
