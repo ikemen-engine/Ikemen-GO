@@ -51,7 +51,6 @@ type stageCamera struct {
 	far                     float32
 	near                    float32
 	aspectcorrection        float32
-	zoomanchorcorrection    float32
 	ywithoutbound           float32
 	zwithoutbound           float32 // How far the view is shifted up or down to follow the chars in depth, without the base scale
 	highest                 float32
@@ -111,7 +110,6 @@ type Camera struct {
 	XMin, XMax                      float32
 	Scale, MinScale                 float32
 	boundL, boundR, boundH float32
-	zoff                            float32
 	halfWidth                       float32
 	FollowChar                      *Char
 	LegacyZoomMin                   float32
@@ -142,7 +140,6 @@ func (c *Camera) Reset() {
 	c.XMin = c.boundL - c.halfWidth/c.BaseScale()
 	c.XMax = c.boundR + c.halfWidth/c.BaseScale()
 	c.aspectcorrection = 0
-	c.zoomanchorcorrection = 0
 	c.zoomin = Max(c.zoomin, c.zoomout)
 	if c.cutlow == math.MinInt32 {
 		c.cutlow = int32(float32(c.localcoord[1]-c.zoffset) - float32(c.localcoord[1])*0.05)
@@ -302,8 +299,6 @@ func (c *Camera) SaveRestoreTracking() {
 
 func (c *Camera) Update(scl, x, y float32) {
 	c.Scale = c.BaseScale() * scl
-	c.zoff = float32(c.zoffset) * c.localscl
-	c.zoomanchorcorrection = c.zoomAnchorCorrection(scl)
 	c.setScreenPos(x, y, scl)
 }
 
@@ -317,7 +312,8 @@ func (c *Camera) zoomAnchorCorrection(scl float32) float32 {
 	if !sys.stage.stageCamera.zoomanchor {
 		return 0
 	}
-	return c.zoff - (float32(sys.gameHeight) + c.aspectcorrection - (float32(sys.gameHeight)-c.zoff+c.aspectcorrection)*scl)
+	zoff := float32(c.zoffset) * c.localscl
+	return zoff - (float32(sys.gameHeight) + c.aspectcorrection - (float32(sys.gameHeight)-zoff+c.aspectcorrection)*scl)
 }
 
 // Area the stage camera can ever show, at its widest zoom. For Zoom stageBound parameter
@@ -415,13 +411,14 @@ func (c *Camera) yTensionScale() float32 {
 	return Max(float32(sys.gameHeight)/span, c.zoomout)
 }
 
+// Ground level at the game camera's scale
 func (c *Camera) GroundLevel() float32 {
-	return c.zoff - c.aspectcorrection - c.zoomanchorcorrection
+	return c.groundLevelAt(c.Scale / c.BaseScale())
 }
 
-// Ground level at any camera scale, like GroundLevel() at the camera's own scale
+// Ground level at any camera scale, since zoomanchor moves it
 func (c *Camera) groundLevelAt(scl float32) float32 {
-	return c.zoff - c.aspectcorrection - c.zoomAnchorCorrection(scl)
+	return float32(c.zoffset)*c.localscl - c.aspectcorrection - c.zoomAnchorCorrection(scl)
 }
 
 func (c *Camera) action(x, y, scale float32) (newX, newY, newScale float32) {
@@ -814,7 +811,8 @@ func (c *Camera) reduceYScrollSpeed(newY float32, oldY float32) float32 {
 func (c *Camera) boundY(y float32, scale float32) float32 {
 	if c.boundhighzoomdelta > 0 {
 		topBound := float32(c.boundhigh)*c.localscl - c.GroundLevel()/c.zoomout
-		boundHigh := float32(c.boundhigh)*c.localscl + ((topBound+c.GroundLevel()/scale)-float32(c.boundhigh)*c.localscl-c.zoomanchorcorrection/scale)/c.boundhighzoomdelta
+		zoomAnchor := c.zoomAnchorCorrection(c.Scale / c.BaseScale())
+		boundHigh := float32(c.boundhigh)*c.localscl + ((topBound+c.GroundLevel()/scale)-float32(c.boundhigh)*c.localscl-zoomAnchor/scale)/c.boundhighzoomdelta
 		return Min(Max(y, boundHigh), float32(c.boundlow)*c.localscl) * scale
 	} else {
 		return Min(Max(y, float32(c.boundhigh)*c.localscl), float32(c.boundlow)*c.localscl) * scale

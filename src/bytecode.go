@@ -2548,7 +2548,8 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 		case OC_camerapos_x:
 			sys.bcStack.PushF(sys.cam.Pos[0] / oc.localscl)
 		case OC_camerapos_y:
-			sys.bcStack.PushF((sys.cam.Pos[1] + sys.cam.aspectcorrection + sys.cam.zoomanchorcorrection) / oc.localscl)
+			zoomAnchor := sys.cam.zoomAnchorCorrection(sys.cam.Scale / sys.cam.BaseScale())
+			sys.bcStack.PushF((sys.cam.Pos[1] + sys.cam.aspectcorrection + zoomAnchor) / oc.localscl)
 		case OC_camerazoom:
 			sys.bcStack.PushF(sys.cam.Scale)
 		case OC_canrecover:

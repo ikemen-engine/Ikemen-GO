@@ -690,9 +690,10 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 	if isStage {
 		// Apply stage logic if BG is part of a stage
 		zoff := float32(sys.cam.zoffset) * stglscl
+		zoomAnchor := sys.cam.zoomAnchorCorrection(drawscl)
 		y = y*bgscl + ((zoff-shakeY)/zoomY-zoff)/stglscl/stgscl[1]
 		y -= sys.cam.aspectcorrection / (zoomY * stglscl * stgscl[1])
-		y -= (sys.cam.zoomAnchorCorrection(drawscl) / (zoomY * stglscl * stgscl[1])) * yZoomDelta
+		y -= (zoomAnchor / (zoomY * stglscl * stgscl[1])) * yZoomDelta
 	} else if !applyTransform {
 		y = y*bgscl + ((float32(sys.gameHeight)-shakeY)/stglscl/zoomY-240)/stgscl[1]
 	} else {
@@ -738,9 +739,10 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 	if isStage {
 		// The same camera corrections as above, but against the final scly
 		zoff := float32(sys.cam.zoffset) * stglscl
+		zoomAnchor := sys.cam.zoomAnchorCorrection(drawscl)
 		winY += (zoff-shakeY)/scly - zoff/stglscl/stgscl[1]
 		winY -= sys.cam.aspectcorrection / scly
-		winY -= (sys.cam.zoomAnchorCorrection(drawscl) / scly) * yZoomDelta
+		winY -= (zoomAnchor / scly) * yZoomDelta
 	}
 	winY *= sys.heightScale * wscl[1]
 	winY -= shakeY

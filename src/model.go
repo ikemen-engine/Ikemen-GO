@@ -2386,7 +2386,8 @@ func (s *Stage) drawModel(pos [2]float32, yofs float32, scl float32, layerNumber
 	offset := [3]float32{(pos[0]*-posMul + s.model.offset[0]/scl), (((pos[1])/scl+syo)*posMul + s.model.offset[1]), s.model.offset[2] / scl}
 	rotation := [3]float32{s.model.rotation[0], s.model.rotation[1], s.model.rotation[2]}
 	scale := [3]float32{s.model.scale[0], s.model.scale[1], s.model.scale[2]}
-	proj := mgl.Translate3D(0, (sys.cam.zoomAnchorCorrection(scl)+yofs)/float32(sys.gameHeight)*2+syo2+aspectCorrection, 0)
+	zoomAnchor := sys.cam.zoomAnchorCorrection(scl)
+	proj := mgl.Translate3D(0, (zoomAnchor+yofs)/float32(sys.gameHeight)*2+syo2+aspectCorrection, 0)
 
 	// Project with the game area aspect, the same space 2D sprites use
 	// The final blit stretches it to the fight aspect, so the model is not distorted in letterbox or pillarbox
