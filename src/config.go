@@ -478,17 +478,17 @@ func (c *Config) sysSet() {
 	}
 }
 
-// GetValue retrieves the value based on the query string.
+// Retrieves the value based on the query string.
 func (c *Config) GetValue(query string) (interface{}, error) {
 	return GetValue(c, query)
 }
 
-// SetValueUpdate sets the value based on the query string and updates the IniFile.
+// Sets the value based on the query string and updates the IniFile.
 func (c *Config) SetValueUpdate(query string, value interface{}) error {
 	return SetValueUpdate(c, c.IniFile, query, value)
 }
 
-// Save writes the current IniFile to disk, preserving comments and syntax.
+// Writes the current IniFile to disk, preserving comments and syntax.
 func (c *Config) Save(file string) error {
 	return SaveINI(c.IniFile, file)
 }

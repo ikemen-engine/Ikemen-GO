@@ -175,7 +175,7 @@ const (
 	FadeStop
 )
 
-// startFadeOut starts an outgoing fade using the given policy.
+// Starts an outgoing fade using the given policy.
 // - overrideBlack: treat caller as a user interruption and force immediate cut for FadeStop.
 // - policy: controls how an in-progress fade-in is handled.
 func startFadeOut(tmpl *Fade, dest *Fade, overrideBlack bool, policy FadeStartPolicy) {
@@ -310,7 +310,7 @@ func (r *Rect) SetAlpha(alpha [2]int32) {
 	r.autoAlpha = false
 }
 
-// SetTrans sets the blending type. Alpha keeps supplying the factors, because
+// Sets the blending type. Alpha keeps supplying the factors, because
 // rectangles have no factors of their own.
 func (r *Rect) SetTrans(tt TransType) {
 	r.trans = tt

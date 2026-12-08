@@ -58,7 +58,7 @@ type Texture_VK struct {
 	needsReload         bool             // set when evicted; TouchTexture recreates from hostBackingBuffer
 }
 
-// MarkNonSwappable marks a texture as ineligible for VRAM swap-out.
+// Marks a texture as ineligible for VRAM swap-out.
 // Font atlas textures, render targets, and other critical textures must stay in DEVICE_LOCAL.
 // SwapOutTextures also checks this flag as defense-in-depth.
 func (t *Texture_VK) MarkNonSwappable() {
@@ -68,7 +68,7 @@ func (t *Texture_VK) MarkNonSwappable() {
 	}
 }
 
-// SampledLayout returns the correct image layout for shader sampling.
+// Returns the correct image layout for shader sampling.
 // HOST_VISIBLE textures with LINEAR tiling must use GENERAL layout;
 // DEVICE_LOCAL textures with OPTIMAL tiling use SHADER_READ_ONLY_OPTIMAL.
 func (t *Texture_VK) SampledLayout() vk.ImageLayout {
@@ -358,7 +358,7 @@ func (r *Renderer_VK) newGrabTexture(width, height, depth int32, filter bool) (T
 	return t, nil
 }
 
-// uploadHostVisibleData maps the texture's HOST_VISIBLE allocation, copies data
+// Maps the texture's HOST_VISIBLE allocation, copies data
 // directly into mapped memory, and issues a pipeline barrier to transition the
 // image layout to SHADER_READ_ONLY_OPTIMAL. For first uploads, the transition
 // starts from PREINITIALIZED (correct for LINEAR tiling). For subsequent updates,
@@ -1335,7 +1335,7 @@ type VulkanFreeRegion struct {
 	next   *VulkanFreeRegion
 }
 
-// findFreeRegion finds a free region that fits requiredSize at the given alignment.
+// Finds a free region that fits requiredSize at the given alignment.
 // Returns (alignedOffset, true) if found, or (0, false) otherwise.
 func (block *VulkanMemoryBlock) findFreeRegion(requiredSize vk.DeviceSize, alignment vk.DeviceSize) (offset vk.DeviceSize, found bool) {
 	if alignment == 0 {
@@ -1351,7 +1351,7 @@ func (block *VulkanMemoryBlock) findFreeRegion(requiredSize vk.DeviceSize, align
 	return 0, false
 }
 
-// allocateFromFreeRegion removes or shrinks the free region at offset by size.
+// Removes or shrinks the free region at offset by size.
 // Handles four cases: exact fit (remove), start (shrink left), end (shrink right), middle (split).
 func (block *VulkanMemoryBlock) allocateFromFreeRegion(offset vk.DeviceSize, size vk.DeviceSize) {
 	var prev *VulkanFreeRegion
@@ -1407,7 +1407,7 @@ func (block *VulkanMemoryBlock) allocateFromFreeRegion(offset vk.DeviceSize, siz
 	block.used += size
 }
 
-// freeFromRegion inserts a freed region back into the block's sorted free-list and
+// Inserts a freed region back into the block's sorted free-list and
 // coalesces with adjacent free regions. Caller must hold the allocator mutex.
 func (block *VulkanMemoryBlock) freeFromRegion(offset vk.DeviceSize, size vk.DeviceSize) {
 	freed := &VulkanFreeRegion{
@@ -1462,7 +1462,7 @@ func (block *VulkanMemoryBlock) freeFromRegion(offset vk.DeviceSize, size vk.Dev
 	block.used -= size
 }
 
-// findOrCreateBlock finds an existing block with a suitable free region, or allocates a new one.
+// Finds an existing block with a suitable free region, or allocates a new one.
 // Caller must hold allocator.mu.
 func (allocator *VulkanAllocator) findOrCreateBlock(
 	memoryTypeBits uint32,
@@ -2469,7 +2469,7 @@ func (r *Renderer_VK) checkValidationLayerSupport() bool {
 	return false
 }
 
-// hasDeviceExtension checks whether a device extension is supported by the GPU.
+// Checks whether a device extension is supported by the GPU.
 func (r *Renderer_VK) hasDeviceExtension(extensionName string) bool {
 	var extensionCount uint32
 	vk.EnumerateDeviceExtensionProperties(r.gpuDevices[r.gpuIndex], "", &extensionCount, nil)
@@ -6286,7 +6286,7 @@ func (r *Renderer_VK) DestroyResources(queueLength int) {
 	}
 }
 
-// destroyOrDeferImageResources destroys Vulkan image resources either immediately
+// Destroys Vulkan image resources either immediately
 // or deferred via the destroy queue, depending on whether the GPU is still using them.
 //
 // If lastUsedFrame <= currentFrameNumber-3, the texture hasn't been used in at least
@@ -6315,7 +6315,7 @@ func (r *Renderer_VK) destroyOrDeferImageResources(lastUsedFrame uint64, img vk.
 	}
 }
 
-// TouchTexture updates the texture's last-used frame and promotes it back to
+// Updates the texture's last-used frame and promotes it back to
 // DEVICE_LOCAL if it was swapped out or residing in HOST_VISIBLE memory.
 // For evicted textures (needsReload=true), it recreates the texture from
 // hostBackingBuffer data, restoring GPU resources in-place.
@@ -6368,7 +6368,7 @@ func (r *Renderer_VK) TouchTexture(t *Texture_VK) {
 	}
 }
 
-// TransitionToSwappedOut moves a texture from ResidentHostVisible to ResidentSwappedOut.
+// Moves a texture from ResidentHostVisible to ResidentSwappedOut.
 // It copies the pixel data from the HOST_VISIBLE image into hostBackingBuffer,
 // then destroys the Vulkan resources.
 func (r *Renderer_VK) TransitionToSwappedOut(t *Texture_VK) error {
@@ -6427,7 +6427,7 @@ func (r *Renderer_VK) TransitionToSwappedOut(t *Texture_VK) error {
 	return nil
 }
 
-// TransitionToDeviceLocal moves a texture back to device-local memory.
+// Moves a texture back to device-local memory.
 // From ResidentSwappedOut: creates a new DEVICE_LOCAL image and uploads hostBackingBuffer data.
 // From ResidentHostVisible: creates a new DEVICE_LOCAL image and copies via vk.CmdCopyImage.
 func (r *Renderer_VK) TransitionToDeviceLocal(t *Texture_VK) error {
@@ -6441,7 +6441,7 @@ func (r *Renderer_VK) TransitionToDeviceLocal(t *Texture_VK) error {
 	}
 }
 
-// transitionSwappedOutToDeviceLocal creates a new DEVICE_LOCAL image and uploads
+// Creates a new DEVICE_LOCAL image and uploads
 // data from hostBackingBuffer via staging buffer.
 func (r *Renderer_VK) transitionSwappedOutToDeviceLocal(t *Texture_VK) error {
 	if t.hostBackingBuffer == nil {
@@ -6546,7 +6546,7 @@ func (r *Renderer_VK) transitionSwappedOutToDeviceLocal(t *Texture_VK) error {
 	return nil
 }
 
-// transitionHostVisibleToDeviceLocal creates a new DEVICE_LOCAL image and copies
+// Creates a new DEVICE_LOCAL image and copies
 // data from the existing HOST_VISIBLE image via vk.CmdCopyImage.
 func (r *Renderer_VK) transitionHostVisibleToDeviceLocal(t *Texture_VK) error {
 	if t.allocation == nil || !t.allocation.isHostVisible {
@@ -10349,12 +10349,12 @@ func (r *Renderer_VK) ResolveBackBuffer() Texture {
 // ------------------------------------------------------------------
 // VulkanAllocator implementation
 
-// computeMemoryTypeCacheKey combines memoryTypeBits and properties into a 64-bit cache key.
+// Combines memoryTypeBits and properties into a 64-bit cache key.
 func computeMemoryTypeCacheKey(memoryTypeBits uint32, properties vk.MemoryPropertyFlagBits) uint64 {
 	return (uint64(memoryTypeBits) << 32) | uint64(properties)
 }
 
-// recordOOMSnapshot captures allocator state at the point of an allocation failure.
+// Captures allocator state at the point of an allocation failure.
 // Caller must hold allocator.mu.
 func (allocator *VulkanAllocator) recordOOMSnapshot(caller string, size, alignment vk.DeviceSize, properties vk.MemoryPropertyFlagBits, memTypeIdx, memTypeBits uint32, dedicated bool, vkErr error) {
 	var dedicatedBytes, suballocBytes vk.DeviceSize
@@ -10381,7 +10381,7 @@ func (allocator *VulkanAllocator) recordOOMSnapshot(caller string, size, alignme
 	}
 }
 
-// AllocateImageMemoryWithFallback allocates device memory for a VkImage with optional fallback.
+// Allocates device memory for a VkImage with optional fallback.
 // When fallbackProperties != 0 and the primary allocation fails, a second attempt is made
 // using the fallback memory properties (typically HOST_VISIBLE | HOST_COHERENT).
 // Fallback allocations are always dedicated (no suballocation for HOST_VISIBLE memory).
@@ -10549,14 +10549,14 @@ func (allocator *VulkanAllocator) AllocateImageMemoryWithFallback(img vk.Image, 
 	return alloc, nil
 }
 
-// AllocateImageMemory allocates device memory for a VkImage (no fallback).
+// Allocates device memory for a VkImage (no fallback).
 // Small images (≤ smallImageThreshold) are suballocated from shared blocks;
 // large images get dedicated allocations.
 func (allocator *VulkanAllocator) AllocateImageMemory(img vk.Image, memoryProperty vk.MemoryPropertyFlagBits) (*VulkanAllocation, error) {
 	return allocator.AllocateImageMemoryWithFallback(img, memoryProperty, 0)
 }
 
-// FreeImageAllocation releases device memory for a VkImage.
+// Releases device memory for a VkImage.
 // Dedicated allocations (blockID == 0) free vk memory directly;
 // suballocated allocations (blockID > 0) return the region to the block's free-list with coalescing.
 func (allocator *VulkanAllocator) FreeImageAllocation(img vk.Image, alloc *VulkanAllocation) {
@@ -10596,7 +10596,7 @@ func (allocator *VulkanAllocator) FreeImageAllocation(img vk.Image, alloc *Vulka
 	// Block not found — should not happen under normal operation.
 }
 
-// AllocateBufferMemory allocates device memory for a VkBuffer (dedicated only)
+// Allocates device memory for a VkBuffer (dedicated only)
 func (allocator *VulkanAllocator) AllocateBufferMemory(buffer vk.Buffer, memoryTypeBits uint32, properties vk.MemoryPropertyFlagBits) (*VulkanAllocation, error) {
 	r := allocator.renderer
 

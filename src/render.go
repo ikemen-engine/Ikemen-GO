@@ -1176,7 +1176,7 @@ func FillRect(rect [4]int32, color uint32, alpha [2]int32, fx *PalFX) {
 	FillRectTrans(rect, color, TT_add, alpha, fx)
 }
 
-// FillRectTrans fills a rectangle with the given blending, as in stage backgrounds.
+// Fills a rectangle with the given blending, as in stage backgrounds.
 func FillRectTrans(rect [4]int32, color uint32, trans TransType, alpha [2]int32, fx *PalFX) {
 	if trans == TT_default {
 		trans = TT_add

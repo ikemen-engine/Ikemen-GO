@@ -19,7 +19,7 @@ import (
 	"gopkg.in/ini.v1"
 )
 
-// ExecFunc executes a Lua function by name and returns its boolean result.
+// Executes a Lua function by name and returns its boolean result.
 func ExecFunc(l *lua.LState, funcName string) (bool, error) {
 	// Retrieve the Lua function by name
 	luaFunc := l.GetGlobal(funcName)

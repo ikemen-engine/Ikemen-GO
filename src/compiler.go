@@ -8588,7 +8588,7 @@ func (c *CharCompiler) stateCompileZSS(states map[int32]*StateBytecode, filename
 	return nil
 }
 
-// Compile a character definition file
+// Loads a character definition file and compiles its states
 func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int32]*StateBytecode, error) {
 	pn := p.playerNo
 	constants := gi.constants

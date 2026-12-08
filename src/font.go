@@ -517,7 +517,7 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 	f.spritePals = f.BankType == "sprite"
 }
 
-// CharWidth returns the width that has a specified character
+// Returns the width of the given character
 func (f *Fnt) CharWidth(c rune, bt int32) int32 {
 	fci := f.images[bt][c]
 	// A no-break space without its own glyph is as wide as a space
@@ -530,7 +530,7 @@ func (f *Fnt) CharWidth(c rune, bt int32) int32 {
 	return int32(fci.w)
 }
 
-// TextWidth returns the width that has a specified text.
+// Returns the width of the given text.
 // This depends on each char's width and font spacing
 func (f *Fnt) TextWidth(txt string, bank int32, spacingXAdd int32) (w int32) {
 	if len(txt) == 0 {
@@ -658,7 +658,7 @@ func (f *Fnt) Print(txt string, x, y, xscl, yscl, rxadd float32, rot Rotation, p
 	}
 }
 
-// DrawText prints on screen a specified text with the current font sprites
+// Draws the given text with the current font sprites
 func (f *Fnt) DrawText(txt string, x, y, xscl, yscl, rxadd float32,
 	rot Rotation, projectionMode int32, fLength float32, bank, align int32, window *[4]int32,
 	frgba [4]float32, trans TransType, alpha [2]int32, palfx *PalFX, spacingXAdd int32, shader CustomShaderRenderData) {
@@ -1059,7 +1059,7 @@ func (ts *TextSprite) SetColor(r, g, b, a int32) {
 	ts.frgba = [4]float32{float32(r) / 255, float32(g) / 255, float32(b) / 255, float32(a) / 255}
 }
 
-// SetTextWrap: empty, n or 0 disable wrapping, c wraps at any character,
+// Wrap mode: empty, n or 0 disable wrapping, c wraps at any character,
 // any other value wraps between words.
 func (ts *TextSprite) SetTextWrap(mode string) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -1150,7 +1150,7 @@ func (ts *TextSprite) decodeEscapes(text string) string {
 	return strings.ReplaceAll(text, "\\n", "\n")
 }
 
-// wrapText wraps the fullLine text based on the typedLen and other parameters
+// Wraps the fullLine text based on the typedLen and other parameters
 func (ts *TextSprite) wrapText(fullLine string, typedLen int) {
 	// If typedLen <= 0, nothing to display
 	if ts.fnt == nil || ts.window[2] <= 0 {
@@ -1384,7 +1384,7 @@ loop:
 	ts.text = strings.TrimRight(result.String(), "\n")
 }
 
-// StepTypewriter advances a "typewriter" cursor (typedLen / charDelayCounter / lineFullyRendered)
+// Advances a "typewriter" cursor (typedLen / charDelayCounter / lineFullyRendered)
 // for a given line of text. It does not touch ts.text directly; callers are expected to feed the
 // resulting typedLen into wrapText() or their own rendering logic.
 func StepTypewriter(fullLine string, typedLen *int, charDelayCounter *int32,

@@ -15,7 +15,7 @@ import (
 // Language helpers
 // -------------------------------------------------------------------
 
-// SelectedLanguage returns the effective 2-letter language code to use.
+// Returns the effective 2-letter language code to use.
 func SelectedLanguage() string {
 	lang := strings.ToLower(strings.TrimSpace(sys.cfg.Config.Language))
 	if lang == "system" {
@@ -41,7 +41,7 @@ func SelectedLanguage() string {
 	return lang
 }
 
-// ResolveLangSectionName returns the section name to read, honoring language prefixes.
+// Returns the section name to read, honoring language prefixes.
 func ResolveLangSectionName(f *ini.File, section string, lang string) string {
 	if f == nil || section == "" {
 		return section
@@ -60,7 +60,7 @@ func ResolveLangSectionName(f *ini.File, section string, lang string) string {
 	return section
 }
 
-// ResolveLangSectionNames returns section names in overlay order:
+// Returns section names in overlay order:
 // base [Section] first, then [<lang>.Section] (if present).
 func ResolveLangSectionNames(f *ini.File, section string, lang string) []string {
 	if f == nil || section == "" {
@@ -89,7 +89,7 @@ func ResolveLangSectionNames(f *ini.File, section string, lang string) []string 
 	return out
 }
 
-// pickLangSectionMerged returns a synthetic section that behaves like:
+// Returns a synthetic section that behaves like:
 // [Section] with keys overwritten by [<lang>.Section] (if present).
 func pickLangSectionMerged(f *ini.File, sec string) *ini.Section {
 	if f == nil || sec == "" {
@@ -131,7 +131,7 @@ func pickLangSectionMerged(f *ini.File, sec string) *ini.Section {
 	return merged
 }
 
-// pickLangSection returns the INI section to use for a logical section name,
+// Returns the INI section to use for a logical section name,
 // honoring language-specific overrides if present.
 func pickLangSection(f *ini.File, sec string) *ini.Section {
 	if f == nil || sec == "" {
@@ -177,7 +177,7 @@ func iniFirstValue(k *ini.Key) (val string, dupCount int) {
 	return val, dupCount
 }
 
-// overlayUserFirstWins overlays values from user into dst.
+// Overlays values from user into dst.
 // If user contains duplicate keys (AllowShadows=true), the first occurrence wins.
 func overlayUserFirstWins(dst, user *ini.File) {
 	if dst == nil || user == nil {
@@ -209,7 +209,7 @@ func tagInsensitiveKeys(sf reflect.StructField) bool {
 	return !(v == "false" || v == "0" || v == "no")
 }
 
-// tagKeyFirstMap returns true if a map field opts into "key-first" query syntax:
+// Returns true if a map field opts into "key-first" query syntax:
 //
 //	"<key>.<mapField>[.<subfield>...]"  ->  "<mapField>.<key>[.<subfield>...]"
 //
@@ -274,7 +274,7 @@ func isLiteralSectionFor(root interface{}, sec string) bool {
 	return false
 }
 
-// parseQueryPath parses a query string into a slice of queryPart
+// Parses a query string into a slice of queryPart
 func parseQueryPath(query string) []queryPart {
 	var parts []queryPart
 	for _, part := range strings.Split(query, ".") {
@@ -293,7 +293,7 @@ func parseQueryPath(query string) []queryPart {
 // Field Retrieval Functions
 // -------------------------------------------------------------------
 
-// findFieldByINITag locates a field by its `ini` tag, supporting anonymous
+// Locates a field by its `ini` tag, supporting anonymous
 // embedded structs. If no `ini` tag is present, it falls back to matching by field name.
 func findFieldByINITag(v reflect.Value, tag string) (reflect.Value, reflect.StructField, bool) {
 	val := v
@@ -361,7 +361,7 @@ func findFieldByINITag(v reflect.Value, tag string) (reflect.Value, reflect.Stru
 	return reflect.Value{}, reflect.StructField{}, false
 }
 
-// findMapFieldWithTag searches for a map field in a struct with a specific INI tag
+// Searches for a map field in a struct with a specific INI tag
 func findMapFieldWithTag(v reflect.Value, tag string) (reflect.Value, reflect.StructField, bool) {
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {
@@ -377,7 +377,7 @@ func findMapFieldWithTag(v reflect.Value, tag string) (reflect.Value, reflect.St
 	return reflect.Value{}, reflect.StructField{}, false
 }
 
-// findDefaultField returns the first struct field without an INI tag
+// Returns the first struct field without an INI tag
 func findDefaultField(v reflect.Value) (reflect.Value, reflect.StructField, bool) {
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {
@@ -434,7 +434,7 @@ func initMaps(v reflect.Value) {
 	}
 }
 
-// applyDefaultsToValue applies default-tagged values to any zero fields.
+// Applies default-tagged values to any zero fields.
 // This works recursively on structs, pointers, slices, and arrays.
 func applyDefaultsToValue(v reflect.Value) {
 	if !v.IsValid() {
@@ -478,7 +478,7 @@ func applyDefaultsToValue(v reflect.Value) {
 	}
 }
 
-// setDefaultFieldValue tries to parse `defTag` and set it into fieldVal
+// Tries to parse `defTag` and set it into fieldVal
 func setDefaultFieldValue(fieldVal reflect.Value, fieldType reflect.StructField, defTag string) {
 	if !fieldVal.CanSet() {
 		return
@@ -528,7 +528,7 @@ func setDefaultFieldValue(fieldVal reflect.Value, fieldType reflect.StructField,
 	}
 }
 
-// isZeroValue returns true if the reflect.Value is a zero value
+// Returns true if the reflect.Value is a zero value
 func isZeroValue(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Array:
@@ -557,7 +557,7 @@ func isZeroValue(v reflect.Value) bool {
 // Value Assignment Functions
 // -------------------------------------------------------------------
 
-// buildLookupDirs expands a lookup tag like "def,,data/" into concrete dirs.
+// Expands a lookup tag like "def,,data/" into concrete dirs.
 func buildLookupDirs(lookupTag string, baseDef string) []string {
 	if lookupTag == "" {
 		return nil
@@ -578,7 +578,7 @@ func buildLookupDirs(lookupTag string, baseDef string) []string {
 	return dirs
 }
 
-// resolveWithLookup runs SearchFile using dirs derived from lookupTag.
+// Runs SearchFile using dirs derived from lookupTag.
 func resolveWithLookup(in string, lookupTag string, baseDef string) string {
 	if lookupTag == "" {
 		return in
@@ -590,7 +590,7 @@ func resolveWithLookup(in string, lookupTag string, baseDef string) string {
 	return SearchFile(in, dirs)
 }
 
-// setFieldValue assigns a value to a field based on its type, honoring default and lookup tags.
+// Assigns a value to a field based on its type, honoring default and lookup tags.
 func setFieldValue(fieldVal reflect.Value, value interface{}, defTag string, keyPath string, lookupTag string, baseDef string) error {
 	// Helper to zero-out the field
 	setNil := func(fieldVal reflect.Value) {
@@ -931,7 +931,7 @@ func assignToPatternMap(v reflect.Value, lastPartName string, value interface{},
 	return false, v, nil
 }
 
-// assignToFlattenMapField handles map fields with `flatten:"true"`.
+// Handles map fields with `flatten:"true"`.
 func assignToFlattenMapField(fieldVal reflect.Value, sf reflect.StructField, parts []queryPart, currentIndex int, value interface{},
 	baseDef string, extractNames func([]queryPart) []string) (bool, error) {
 
@@ -1028,7 +1028,7 @@ func assignToFlattenMapField(fieldVal reflect.Value, sf reflect.StructField, par
 	return true, nil
 }
 
-// elemHasFieldWithINITag reports whether elemType (or its Elem for pointers)
+// Reports whether elemType (or its Elem for pointers)
 // has an exported field whose ini:"..." tag equals 'name' (case-insensitive).
 func elemHasFieldWithINITag(elemType reflect.Type, name string) bool {
 	if elemType.Kind() == reflect.Ptr {
@@ -1044,7 +1044,7 @@ func elemHasFieldWithINITag(elemType reflect.Type, name string) bool {
 	return found
 }
 
-// assignField assigns a value to a struct field based on query parts
+// Assigns a value to a struct field based on query parts
 func assignField(structPtr interface{}, parts []queryPart, value interface{}, baseDef string) error {
 	v := reflect.ValueOf(structPtr)
 	if v.Kind() != reflect.Ptr || v.IsNil() {
@@ -1414,7 +1414,7 @@ func assignField(structPtr interface{}, parts []queryPart, value interface{}, ba
 	return nil
 }
 
-// resolveSectionForWrite tries to map an internal/tag section name (using underscores instead of spaces)
+// Tries to map an internal/tag section name (using underscores instead of spaces)
 // onto the actual section name present in the INI (which can have spaces).
 // If a matching existing section is found, it returns that canonical name.
 // Otherwise it returns a best-effort name for creation (preferring spaces).
@@ -1443,7 +1443,7 @@ func resolveSectionForWrite(f *ini.File, sec string) string {
 	return sec
 }
 
-// updateINIFile updates the INI file based on the struct, query, and value
+// Updates the INI file based on the struct, query, and value
 func updateINIFile(obj interface{}, iniFile *ini.File, query string, value string) error {
 	parts := parseQueryPath(query)
 	if len(parts) == 0 {
@@ -1685,7 +1685,7 @@ finalize:
 // Core Operations
 // -------------------------------------------------------------------
 
-// getValueFromPatternMap checks if the struct has a map field with ini:"map:REGEX"
+// Checks if the struct has a map field with ini:"map:REGEX"
 func getValueFromPatternMap(v reflect.Value, partName string) (bool, reflect.Value) {
 	if v.Kind() != reflect.Struct {
 		return false, reflect.Value{}
@@ -1734,7 +1734,7 @@ func getValueFromPatternMap(v reflect.Value, partName string) (bool, reflect.Val
 	return false, reflect.Value{}
 }
 
-// GetValue retrieves a value from the struct based on the query and returns it as an interface{}
+// Retrieves a value from the struct based on the query and returns it as an interface{}
 func GetValue(structPtr interface{}, query string) (interface{}, error) {
 	parts := parseQueryPath(query)
 	if len(parts) == 0 {
@@ -1832,7 +1832,7 @@ func GetValue(structPtr interface{}, query string) (interface{}, error) {
 	}
 }
 
-// SetValue assigns a value to a struct field based on the query
+// Assigns a value to a struct field based on the query
 func SetValue(structPtr interface{}, query string, val interface{}) error {
 	parts := parseQueryPath(query)
 	if len(parts) == 0 {
@@ -1858,7 +1858,7 @@ func SetValue(structPtr interface{}, query string, val interface{}) error {
 	return assignField(structPtr, parts, val, baseDef)
 }
 
-// SetValueUpdate sets a value and updates the INI file accordingly
+// Sets a value and updates the INI file accordingly
 func SetValueUpdate(obj interface{}, iniFile *ini.File, query string, value interface{}) error {
 	err := SetValue(obj, query, value)
 	if err != nil {
@@ -1890,7 +1890,7 @@ func SetValueUpdate(obj interface{}, iniFile *ini.File, query string, value inte
 	return nil
 }
 
-// SaveINI saves the INI file to the specified path
+// Saves the INI file to the specified path
 func SaveINI(iniFile *ini.File, filePath string) error {
 	if iniFile == nil {
 		return fmt.Errorf("iniFile is not initialized")
@@ -1912,7 +1912,7 @@ func SaveINI(iniFile *ini.File, filePath string) error {
 // Font utilities
 // -------------------------------------------------------------------
 
-// syncFontsMap ensures the destination FontProperties map mirrors the actual
+// Ensures the destination FontProperties map mirrors the actual
 // loaded fonts (Fnt) and any inline-defined fonts that were appended via
 // resolveInlineFonts. It fills filename/height when possible and copies
 // extended properties from the Fnt into FontProperties.
@@ -1958,7 +1958,7 @@ func syncFontsMap(dst *map[string]*FontProperties, fonts map[int]*Fnt, fntIndexB
 // Generic Setter Functions
 // -------------------------------------------------------------------
 
-// getFieldFromHierarchy finds field name on primary or, if missing, on parent.
+// Finds the named field on primary or, if missing, on parent.
 // This lets SetAnim/SetTextSprite/etc see both embedded and wrapper fields.
 func getFieldFromHierarchy(primary, parent reflect.Value, name string) (reflect.Value, bool) {
 	// Unwrap pointers.
@@ -1982,7 +1982,7 @@ func getFieldFromHierarchy(primary, parent reflect.Value, name string) (reflect.
 	return reflect.Value{}, false
 }
 
-// SetAnim sets the Anim field generically for any struct that contains AnimTable and Sff fields.
+// Sets the Anim field generically for any struct that contains AnimTable and Sff fields.
 func SetAnim(obj interface{}, fVal, structVal, parent reflect.Value, sffOverride *Sff, warnMissing bool, param string) {
 	anim := int32(-1)
 	spr := [2]int32{-1, 0}
@@ -2218,7 +2218,7 @@ func SetAnim(obj interface{}, fVal, structVal, parent reflect.Value, sffOverride
 	fVal.Set(reflect.ValueOf(a))
 }
 
-// SetTextSprite sets the TextSprite field generically for any struct.
+// Sets the TextSprite field generically for any struct.
 func SetTextSprite(obj interface{}, fVal, structVal, parent reflect.Value) {
 	offset := [2]float32{0, 0}
 	font := [8]int32{-1, 0, 0, 255, 255, 255, 255, -1}
@@ -2419,7 +2419,7 @@ func SetTextSprite(obj interface{}, fVal, structVal, parent reflect.Value) {
 	fVal.Set(reflect.ValueOf(ts))
 }
 
-// SetPalFx sets the PalFX field generically for any struct.
+// Sets the PalFX field generically for any struct.
 func SetPalFx(obj interface{}, fVal, structVal, parent reflect.Value) {
 	time := int32(-1)
 	color := float32(256)
@@ -2557,7 +2557,7 @@ func SetPalFx(obj interface{}, fVal, structVal, parent reflect.Value) {
 	fVal.Set(reflect.ValueOf(palfx))
 }
 
-// SetRect sets the Rect field generically for any struct.
+// Sets the Rect field generically for any struct.
 func SetRect(obj interface{}, fVal, structVal, parent reflect.Value) {
 	time := int32(0)
 	layerno := int16(0)
@@ -2647,7 +2647,7 @@ func SetRect(obj interface{}, fVal, structVal, parent reflect.Value) {
 	fVal.Set(reflect.ValueOf(rect))
 }
 
-// SetFade sets the Fade field generically for any struct.
+// Sets the Fade field generically for any struct.
 func SetFade(obj interface{}, fVal, structVal, parent reflect.Value) {
 	time := int32(0)
 	col := [3]int32{0, 0, 0}
@@ -2704,7 +2704,7 @@ func SetFade(obj interface{}, fVal, structVal, parent reflect.Value) {
 	fVal.Set(reflect.ValueOf(fade))
 }
 
-// PopulateDataPointers initializes all *Anim, *TextSprite, *PalFX, *Rect, *Fade pointers in the struct.
+// Initializes all *Anim, *TextSprite, *PalFX, *Rect, *Fade pointers in the struct.
 func PopulateDataPointers(obj interface{}, rootLocalcoord [2]int32) {
 	// Resolve root SFF once (defaults for subtrees without an override).
 	rootObjVal := reflect.ValueOf(obj).Elem()
@@ -3162,13 +3162,13 @@ func parseMusicSection(section *ini.Section) Music {
 // Inline font helpers
 // -------------------------------------------------------------------
 
-// fontKey builds a deduplication key "normalizedPath|height".
+// Builds a deduplication key "normalizedPath|height".
 func fontKey(path string, height int32) string {
 	p := filepath.ToSlash(path)
 	return fmt.Sprintf("%s|%d", p, height)
 }
 
-// registerFontIndex records that (path,height) is served by font index idx.
+// Records that (path,height) is served by font index idx.
 func registerFontIndex(indexByKey map[string]int, path string, height int32, idx int) {
 	if indexByKey == nil || path == "" {
 		return
@@ -3176,7 +3176,7 @@ func registerFontIndex(indexByKey map[string]int, path string, height int32, idx
 	indexByKey[fontKey(path, height)] = idx
 }
 
-// ensureFontIndex resolves/loads a font and returns its index in the provided map.
+// Resolves/loads a font and returns its index in the provided map.
 // It deduplicates by (resolved filepath, height).
 func ensureFontIndex(fnt map[int]*Fnt, indexByKey map[string]int, baseDef string, reqPath string, height int32) int {
 	if fnt == nil {
@@ -3211,7 +3211,7 @@ func ensureFontIndex(fnt map[int]*Fnt, indexByKey map[string]int, baseDef string
 	return idx
 }
 
-// resolveInlineFonts scans all non-[Files]/non-[Music] sections for keys that end
+// Scans all non-[Files]/non-[Music] sections for keys that end
 // with ".font" (or equal "font"), and when the first element isn't an int, treats
 // it as a filename, loads/attaches a font at the next free index, and replaces
 // that first element with the index (updating both struct and INI via setValueUpdate).

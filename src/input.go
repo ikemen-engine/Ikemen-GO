@@ -2970,7 +2970,7 @@ func NormalizeAxes(axes *[6]int8) [6]float32 {
 	return normalizedAxes
 }
 
-// Assert commands with a given name for a given time
+// Sets the buffer time of every command with the given name
 func (cl *CommandList) Assert(name string, time int32) bool {
 	i, ok := cl.Names[name]
 	if !ok {

@@ -9,7 +9,7 @@ import (
 	"golang.org/x/text/encoding"
 )
 
-// osPreferredLanguage reads the first entry of AppleLanguages, e.g. "en-US".
+// Reads the first entry of AppleLanguages, e.g. "en-US".
 func osPreferredLanguage() string {
 	out, err := exec.Command("/usr/bin/defaults", "read", "-g", "AppleLanguages").Output()
 	if err != nil {

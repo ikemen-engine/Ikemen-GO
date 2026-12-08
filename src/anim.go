@@ -2346,7 +2346,7 @@ func (a *Anim) Copy() *Anim {
 	return newAnim
 }
 
-// PaletteCopy makes this animation's palette data private without copying images
+// Makes this animation's palette data private without copying images
 // It preserves playback, remapping and PalFX, and leaves other instances unchanged
 func (a *Anim) PaletteCopy() bool {
 	if a == nil || a.anim == nil || a.anim.sff == nil {

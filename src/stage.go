@@ -2318,7 +2318,7 @@ func (s *Stage) reset() {
 	// No need to reset BGCtrl at the moment. Tied to stagetime
 }
 
-// destroy stops any background video media so the stage can be safely discarded.
+// Stops any background video media so the stage can be safely discarded.
 func (s *Stage) destroy() {
 	for _, b := range s.bg {
 		if b != nil && b._type == BG_Video && b.video != nil {
