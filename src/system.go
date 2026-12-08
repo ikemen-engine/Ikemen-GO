@@ -7342,19 +7342,18 @@ func (z *ZoomEffect) update(x, y, scl float32) {
 
 	// Keep smoothing continuous with what was actually visible, not the unclamped target
 	if z.active {
-		dx, worldY, _ := z.boundedCamera(x, y, scl)
+		dx, worldY, dscl := z.boundedCamera(x, y, scl)
 		camScale := scl * sys.cam.BaseScale()
 		z.curPos[0] = (dx - x) * camScale
 		z.curPos[1] = (worldY - y/scl) * camScale
+		z.curScale = dscl / scl
 	}
 }
 
 // Zoomed camera within the bounds, with Y in world units
 func (z *ZoomEffect) boundedCamera(x, y, scl float32) (dx, worldY, dscl float32) {
-	finalScale := z.curScale * scl
-
 	// Scale limits
-	dscl = finalScale / sys.cam.BaseScale()
+	dscl = z.curScale * scl
 	if z.cameraBound {
 		// The zoomed view has to fit inside the unzoomed one, so it can never be wider
 		dscl = Max(dscl, scl)
