@@ -6,7 +6,7 @@
 fntversion = 2,00
 ; Name of the font.
 name = "Debug"
-; This font contains the full ANSI character set.
+; This font contains printable ASCII (U+0021-U+007E) and Latin-1 U+00A1-U+00BF.
 
 [Def]
 ; This is a bitmap font
@@ -21,4 +21,5 @@ Offset = -1,0
 File = default-3x5-bold.sff
 
 ; Note: All units are in pixels.
-; Text rendered with bitmap fonts may be in ASCII only.
+; Sprite numbers are Unicode code points, so glyphs are not limited to ASCII.
+; Characters without a glyph are drawn as spaces.
