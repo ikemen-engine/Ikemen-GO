@@ -519,10 +519,11 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 
 // CharWidth returns the width that has a specified character
 func (f *Fnt) CharWidth(c rune, bt int32) int32 {
-	if c == ' ' {
+	fci := f.images[bt][c]
+	// A no-break space without its own glyph is as wide as a space
+	if c == ' ' || (c == '\u00a0' && fci == nil) {
 		return int32(f.Size[0])
 	}
-	fci := f.images[bt][c]
 	if fci == nil {
 		return 0
 	}
@@ -674,13 +675,14 @@ func (f *Fnt) DrawText(txt string, x, y, xscl, yscl, rxadd float32,
 		bank = 0
 	}
 
-	// not existing characters treated as space
-	for i, c := range txt {
+	// Characters without a glyph are drawn as spaces. Replaced per rune, so
+	// multi-byte characters don't leave stray bytes behind.
+	txt = strings.Map(func(c rune) rune {
 		if c != ' ' && f.images[bt][c] == nil {
-			//txt = strings.Replace(txt, string(c), " ", -1)
-			txt = txt[:i] + string(' ') + txt[i+1:]
+			return ' '
 		}
-	}
+		return c
+	}, txt)
 
 	x += float32(f.offset[0])*xscl + float32(sys.gameWidth-320)/2
 	y += float32(f.offset[1]-int32(f.Size[1])+1)*yscl + float32(sys.gameHeight-240)
