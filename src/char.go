@@ -2286,10 +2286,7 @@ func (e *Explod) update() {
 			// Logic stays on the tick position so movement doesn't depend on game speed
 			// Only the drawn position is interpolated
 			e.pos = e.newPos
-			spd := sys.tickInterpolation()
-			for i := range drawPos {
-				drawPos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
-			}
+			drawPos = sys.interpolatePos(e.oldPos, e.newPos)
 			interpolated = true
 		}
 	}
@@ -3085,10 +3082,7 @@ func (p *Projectile) update() {
 			p.pos = [...]float32{p.pos[0] + p.velocity[0]*p.facing, p.pos[1] + p.velocity[1], p.pos[2] + p.velocity[2]}
 			p.interPos = [...]float32{p.pos[0], p.pos[1], p.pos[2]}
 		}
-		spd := sys.tickInterpolation()
-		for i := 0; i < 3; i++ {
-			p.interPos[i] = p.pos[i] - (p.pos[i]-p.oldPos[i])*(1-spd)
-		}
+		p.interPos = sys.interpolatePos(p.oldPos, p.pos)
 		if sys.tickNextFrame() {
 			p.oldPos = p.pos
 			for i := range p.velocity {
@@ -14667,12 +14661,9 @@ func (cl *CharList) update() {
 }
 
 func (cl *CharList) interpolatePosition() {
-	spd := sys.tickInterpolation()
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			for i := 0; i < 3; i++ {
-				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
-			}
+			c.interPos = sys.interpolatePos(c.oldPos, c.pos)
 			// Reset interpolation reference position
 			// Must happen after interpolating, or the last frame of each tick jumps to the final position
 			if sys.tickNextFrame() {
@@ -14683,17 +14674,17 @@ func (cl *CharList) interpolatePosition() {
 	}
 }
 
-func (cl *CharList) track(logic bool) {
+func (cl *CharList) track(isFightCam bool) {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			c.track(sys.cam.fightView(), c.cameraPos(logic))
+			c.track(sys.cam.fightView(), c.cameraPos(isFightCam))
 		}
 	}
 }
 
-// Position the camera follows: the drawn one, or the game position when the camera runs once per tick
-func (c *Char) cameraPos(logic bool) [3]float32 {
-	if logic {
+// Position the camera follows: the game position for the fight camera, which runs once per tick, or the drawn one
+func (c *Char) cameraPos(isFightCam bool) [3]float32 {
+	if isFightCam {
 		return c.pos
 	}
 	return c.interPos

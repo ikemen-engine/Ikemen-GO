@@ -137,6 +137,7 @@ type Camera struct {
 	ScreenPos, Offset            [2]float32
 	FollowChar                   *Char
 	LegacyZoomMin, LegacyZoomMax float32
+	oldPos, interPos             [3]float32 // x, y and scale, interpolated between game ticks like the characters
 }
 
 func (c *Camera) fightView() fightFraming {
@@ -258,6 +259,20 @@ func (c *Camera) Init() {
 	// Set screen position immediately so that char triggers and postype will be correct in the first frame of the round
 	// https://github.com/ikemen-engine/Ikemen-GO/issues/3600
 	c.Update(c.Scale/c.BaseScale(), c.Pos[0], c.Pos[1])
+	c.interpolatePosition(true)
+}
+
+// Same as the characters' interpolation. A camera that jumps (round start, other views) isn't interpolated
+func (c *Camera) interpolatePosition(snap bool) {
+	pos := [3]float32{c.Pos[0], c.Pos[1], c.Scale / c.BaseScale()}
+	if snap {
+		c.oldPos, c.interPos = pos, pos
+	} else {
+		c.interPos = sys.interpolatePos(c.oldPos, pos)
+	}
+	if sys.tickNextFrame() {
+		c.oldPos = pos
+	}
 }
 
 func (c *framingState) ResetTracking() {
@@ -353,18 +368,6 @@ func (c fightFraming) updateScale(scl float32) {
 	if sys.stage.stageCamera.zoomanchor {
 		c.zoomanchorcorrection = (c.zoff - c.aspectcorrection) - c.groundLevelAt(scl)
 	}
-}
-
-func (c *cameraSetup) ScaleBound(scl, sclmul float32) float32 {
-	if c.zoomEnabled() {
-		if sys.debugPaused() {
-			sclmul = 1
-		} else if sys.turbo < 1 {
-			sclmul = Pow(sclmul, sys.turbo)
-		}
-		return Max(c.MinScale, Min(c.zoomin, scl*sclmul))
-	}
-	return 1
 }
 
 // Area the stage camera can ever show, at its widest zoom. For Zoom stageBound parameter
@@ -743,15 +746,6 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 	newLeft, newRight := oldLeft, oldRight
 	logicScale := 60.0 / float32(sys.gameLogicSpeed())
 
-	// Char velocity is per logic tick, so scale it to one rendered frame
-	// Otherwise the camera outruns the chars during KO slowdown and moves in bursts
-	velScale := Min(sys.turbo, 1)
-	if sys.cameraPerTick() {
-		velScale = 1
-	}
-	leftestvel := c.leftestvel * velScale
-	rightestvel := c.rightestvel * velScale
-
 	if c.skipSmoothing {
 		newLeft, newRight = targetLeft, targetRight
 	} else {
@@ -769,10 +763,10 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 			} else {
 				newLeft -= diff * logicScale * c.tensionvel
 			}
-			if newLeft-oldLeft > 0 && newLeft-oldLeft < rightestvel {
-				newLeft = Min(oldLeft+rightestvel, targetLeft)
-			} else if newLeft-oldLeft < 0 && newLeft-oldLeft > leftestvel {
-				newLeft = Max(oldLeft+leftestvel, targetLeft)
+			if newLeft-oldLeft > 0 && newLeft-oldLeft < c.rightestvel {
+				newLeft = Min(oldLeft+c.rightestvel, targetLeft)
+			} else if newLeft-oldLeft < 0 && newLeft-oldLeft > c.leftestvel {
+				newLeft = Max(oldLeft+c.leftestvel, targetLeft)
 			}
 
 			if Abs(diffRight) <= diff*logicScale*c.tensionvel {
@@ -782,10 +776,10 @@ func (c fightFraming) advance(x, y, scale float32) (newX, newY, newScale float32
 			} else {
 				newRight -= diff * logicScale * c.tensionvel
 			}
-			if newRight-oldRight > 0 && newRight-oldRight < rightestvel {
-				newRight = Min(oldRight+rightestvel, targetRight)
-			} else if newRight-oldRight < 0 && newRight-oldRight > leftestvel {
-				newRight = Max(oldRight+leftestvel, targetRight)
+			if newRight-oldRight > 0 && newRight-oldRight < c.rightestvel {
+				newRight = Min(oldRight+c.rightestvel, targetRight)
+			} else if newRight-oldRight < 0 && newRight-oldRight > c.leftestvel {
+				newRight = Max(oldRight+c.leftestvel, targetRight)
 			}
 		}
 	}

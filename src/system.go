@@ -117,7 +117,6 @@ type SystemStateVars struct {
 	reloadCharSlot          [MaxPlayerNo]bool
 	turbo                   float32
 	zoom                    ZoomEffect
-	camBlend, camBlendDraw  cameraBlend
 	drawInterpolation       float32
 	finishType              FinishType
 	winwaittime             int32
@@ -1017,13 +1016,12 @@ func (s *System) renderFrame() {
 	}
 
 	x, y, scl := s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale()
-	// Between game ticks the camera is blended like the characters' positions, then restored for the game logic
-	if b := s.camBlendDraw; b.valid && s.cfg.Config.TickInterpolation && s.cameraPerTick() && !s.zoom.active {
-		f := s.drawInterpolation
-		bx, by, bscl := b.from[0]+(b.to[0]-b.from[0])*f, b.from[1]+(b.to[1]-b.from[1])*f, b.from[2]+(b.to[2]-b.from[2])*f
-		s.cam.Update(bscl, bx, by)
+	// Draw the camera at its interpolated position, then restore the game position for the game logic
+	// Z perspective and left/right explod offsets are worked out before this, so they still use the game position
+	if p := s.cam.interPos; !s.zoom.active && p != [3]float32{x, y, scl} {
+		s.cam.Update(p[2], p[0], p[1])
 		defer s.cam.Update(scl, x, y)
-		x, y, scl = bx, by, bscl
+		x, y, scl = p[0], p[1], p[2]
 	}
 	dx, dy, dscl := s.zoom.drawCamera(x, y, scl)
 	s.draw(dx, dy, dscl)
@@ -2735,30 +2733,6 @@ func (s *System) tickNextFrame() bool {
 		(!s.paused || s.frameStepFlag || s.oldTickCount >= s.tickCount)
 }
 
-// Frames are drawn between game ticks when drawing faster than the game logic runs
-func (s *System) drawsBetweenTicks() bool {
-	return s.gameRenderSpeed() > int(s.gameLogicSpeed())
-}
-
-func (s *System) cameraPerTick() bool {
-	return s.cam.View == Fighting_View && s.drawsBetweenTicks()
-}
-
-// Camera of the last two game ticks, to draw the frames between them
-type cameraBlend struct {
-	from, to [3]float32 // x, y, scale
-	valid    bool
-}
-
-func (b *cameraBlend) push(cam [3]float32, snap bool) {
-	b.from, b.to = b.to, cam
-	// A camera that jumps (round start, reset) isn't blended
-	if snap || !b.valid {
-		b.from = cam
-	}
-	b.valid = true
-}
-
 // Returns interpolation progress between two tickFrame()'s
 // It divides the logical frame into fractions for the purpose of drawing position interpolation
 // Ticks run as soon as time passes the previous tick, so every frame sits between the last two ticks
@@ -2770,6 +2744,12 @@ func (s *System) tickInterpolation() float32 {
 		return Clamp(progress, 0, 1)
 	}
 	return 1
+}
+
+// Position to draw between the previous and current game tick
+func (s *System) interpolatePos(old, cur [3]float32) [3]float32 {
+	f := s.tickInterpolation()
+	return [3]float32{Lerp(old[0], cur[0], f), Lerp(old[1], cur[1], f), Lerp(old[2], cur[2], f)}
 }
 
 func (s *System) uiTick() bool {
@@ -3064,9 +3044,8 @@ func (s *System) action() {
 	var x, y, scl float32 = s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale / s.cam.BaseScale()
 	s.cam.ResetTracking()
 	// Tick progress for drawing, which happens after the frame time advances
-	s.camBlendDraw = s.camBlend
 	s.drawInterpolation = s.tickInterpolation()
-	camPerTick := s.cameraPerTick()
+	isFightCam := s.cam.View == Fighting_View
 
 	// Update round state
 	// This is also reflected on characters (intros, win poses)
@@ -3164,19 +3143,28 @@ func (s *System) action() {
 
 	// Must run after push so drawing and the camera use resolved positions
 	s.charList.interpolatePosition()
-	s.charList.track(camPerTick)
+	s.charList.track(isFightCam)
+
+	// The fight camera runs once per game tick, so it moves the same at any frame rate
+	// It runs when the chars get their new positions, before hit detection, so both are drawn blending between the same two ticks
+	snapCam := s.cam.skipSmoothing
+	if !isFightCam || s.tickFrame() {
+		x, y, scl = s.cam.action(x, y, scl, s.supertime > 0 || s.pausetime > 0)
+	}
+
+	if !s.cam.zoomEnabled() {
+		// Lower the precision to prevent errors in Pos X.
+		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
+	}
+	s.cam.Update(scl, x, y)
+	s.cam.interpolatePosition(!isFightCam || snapCam)
+	// ScreenPos reads this, so it must be computed in logic, not when drawing.
+	s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 
 	if s.tickNextFrame() {
 		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
 		s.globalTick()
-		if s.zScreenApply() {
-			s.cam.ResetTracking()
-			for _, c := range s.charList.runOrder {
-				if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
-					c.track(s.cam.fightView(), c.cameraPos(camPerTick))
-				}
-			}
-		}
+		s.zScreenApply()
 	}
 
 	for i := range s.projs {
@@ -3185,29 +3173,11 @@ func (s *System) action() {
 		}
 	}
 
-	// Run camera once per game tick, so it moves the same at any frame rate
-	snapCam := s.cam.skipSmoothing
-	if !camPerTick || s.tickNextFrame() {
-		x, y, scl = s.cam.action(x, y, scl, s.supertime > 0 || s.pausetime > 0)
-	}
-
 	// Character intro skipping
 	if s.tickNextFrame() {
 		s.runIntroSkip()
 	}
 
-	if !s.cam.zoomEnabled() {
-		// Lower the precision to prevent errors in Pos X.
-		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
-	}
-	s.cam.Update(scl, x, y)
-	if !camPerTick {
-		s.camBlend.valid = false
-	} else if s.tickNextFrame() {
-		s.camBlend.push([3]float32{x, y, scl}, snapCam)
-	}
-	// ScreenPos reads this, so it must be computed in logic, not when drawing.
-	s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
 	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
 	if s.xmin > s.xmax {
