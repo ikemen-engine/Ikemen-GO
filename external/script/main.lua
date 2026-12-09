@@ -2640,6 +2640,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			main.f_unlock(false)
 			if main.menu.f ~= nil then
 				main.menu.f()
+				unloadMatch()
 			end
 			main.f_default()
 			main.f_unlock(false)
@@ -2681,6 +2682,8 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			elseif main.menu.f ~= nil then
 				main.f_unlock(false)
 				main.menu.f()
+				-- If the item was a game mode, free the characters and stages it loaded
+				unloadMatch()
 				main.f_default()
 				main.f_unlock(false)
 				t = main.f_hiddenItems(tbl.items)
@@ -3528,6 +3531,7 @@ function main.f_demoStart()
 	if previousPlayers then
 		start.p = previousPlayers
 	end
+	unloadMatch()
 	if not motif.attract_mode.enabled then
 		if proceed and introWaitCycles >= demo.intro.waitcycles then
 			main.f_hiscore("arcade", -1)

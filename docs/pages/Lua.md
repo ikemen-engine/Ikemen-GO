@@ -5654,6 +5654,14 @@ Toggle wireframe rendering mode (debug only).
 | --- | --- | --- | --- |
 | 1 | `state`* | `boolean` | Optional. If provided, sets wireframe display on/off; otherwise toggles it. |
 
+### `unloadMatch` (nightly build only)
+
+```lua
+unloadMatch()
+```
+
+Free the characters and stages loaded for the last game mode. Call it when going back to the menus.
+
 ### `updateVolume`
 
 ```lua

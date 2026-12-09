@@ -1960,6 +1960,26 @@ func (fa *FightScreenFace) reset() {
 	}
 }
 
+// Drops the character sprites the lifebars copied, as they keep whole SFFs alive
+func (fs *FightScreen) releaseCharData() {
+	for _, tm := range fs.faces {
+		for _, fa := range tm {
+			if fa != nil {
+				fa.face = nil
+				fa.teammate_face = nil
+				// The face is copied again when the next match starts
+				fa.old_spr = [2]int32{-1, -1}
+			}
+		}
+	}
+	// Action messages can show the character's own animations
+	for _, ac := range fs.actions {
+		if ac != nil {
+			ac.messages = nil
+		}
+	}
+}
+
 func (fa *FightScreenFace) bgDraw(layerno int16) {
 	fa.bg.Draw(float32(fa.pos[0])+sys.fightScreen.offsetX, float32(fa.pos[1]), layerno, sys.fightScreen.scale)
 	fa.bg0.Draw(float32(fa.pos[0])+sys.fightScreen.offsetX, float32(fa.pos[1]), layerno, sys.fightScreen.scale)

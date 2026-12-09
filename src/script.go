@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -2632,7 +2633,8 @@ func systemScriptInit(l *lua.LState) {
 			}
 			// Frames run only part of the queued uploads, so finish them before the match starts
 			sys.runMainThreadTask()
-			runtime.GC()
+			// Also gives the memory of the previous match's characters and stage back to the system
+			debug.FreeOSMemory()
 			return nil
 		}
 
@@ -6417,6 +6419,10 @@ func systemScriptInit(l *lua.LState) {
 		} else {
 			sys.wireframeDisplay = !sys.wireframeDisplay
 		}
+		return 0
+	})
+	luaRegister(l, "unloadMatch", func(*lua.LState) int {
+		sys.unloadMatch()
 		return 0
 	})
 	luaRegister(l, "updateVolume", func(l *lua.LState) int {
