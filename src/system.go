@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ikemen-engine/beep/v2"
@@ -938,7 +939,7 @@ func (s *System) await(fps int) bool {
 		defer gfx.BeginFrame(sys.netConnection == nil)
 	}
 
-	s.runMainThreadTask()
+	s.runMainThreadTaskFor(mainThreadTaskFrameBudget)
 
 	now := time.Now()
 	diff := s.redrawWait.nextTime.Sub(now)
@@ -982,6 +983,22 @@ func (s *System) await(fps int) bool {
 	s.eventUpdate()
 
 	return !s.gameEnd
+}
+
+// How long each frame may spend on queued main thread tasks, so loading can't freeze a frame
+const mainThreadTaskFrameBudget = 8 * time.Millisecond
+
+// Runs queued main thread tasks until the queue is empty or the time is up
+func (s *System) runMainThreadTaskFor(budget time.Duration) {
+	deadline := time.Now().Add(budget)
+	for time.Now().Before(deadline) {
+		select {
+		case f := <-s.mainThreadTask:
+			f()
+		default:
+			return
+		}
+	}
 }
 
 func (s *System) soundPanView() (view soundPanView) {
@@ -5995,6 +6012,12 @@ type Loader struct {
 	err        error
 	cancelCh   chan struct{}
 	cancelOnce sync.Once
+	uploaded   atomic.Bool // Set once the last load's texture uploads have run
+}
+
+// Reports if a load is running, or has finished but its textures are still being uploaded
+func (l *Loader) busy() bool {
+	return l.state == LS_Loading || l.state == LS_Complete && !l.uploaded.Load()
 }
 
 func newLoader() *Loader {
@@ -6997,6 +7020,12 @@ func (l *Loader) load() {
 	// Drop a preloaded opponent that this match didn't use
 	if !stagedTurns {
 		sys.clearPreloadedChars()
+	}
+
+	// Queued after every upload of this load, so it runs when they're all done
+	l.uploaded.Store(false)
+	sys.mainThreadTask <- func() {
+		l.uploaded.Store(true)
 	}
 
 	// Flag loading state as complete
