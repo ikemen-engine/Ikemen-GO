@@ -1251,8 +1251,9 @@ function main.f_commandLine()
 	end
 	main.f_startPreloads()
 	loadStart(table.concat(t_params, ', '))
+	-- Keep the window responding and run the texture uploads while loading
 	while loading() do
-		-- do nothing
+		refresh()
 	end
 	game()
 	if flags['-log'] ~= nil then
