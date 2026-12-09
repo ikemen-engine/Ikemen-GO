@@ -652,110 +652,7 @@ end
 
 main.t_selChars = {}
 main.t_selStages = {}
-main.preload = {
-	started = false,
-	lowQueued = false,
-	charState = {},
-	stageState = {},
-	charHighlight = {},
-}
-
-function main.f_waitForPreloads(force)
-	if gameOption('Config.BootLoadingMode') ~= 1 and not force then
-		return
-	end
-	if not preloading() then
-		-- Loading may have finished while in other menus; cells are still placed only a few per frame,
-		-- so place every remaining one now instead of letting the select screen fill in.
-		main.f_preloadTick(math.huge)
-		return
-	end
-	local path = motif.title_info.loading.storyboard
-	if path ~= '' and loadStoryboard(path) ~= nil then
-		while preloading() do
-			if not runStoryboard() or storyboardCanceled() then
-				break
-			end
-			main.f_preloadTick(2)
-			refresh()
-		end
-	end
-	while preloading() do
-		clearColor(0, 0, 0)
-		main.f_animPosDraw(motif.title_info.loading.wait.AnimData)
-		textImgDraw(motif.title_info.loading.wait.TextSpriteData)
-		main.f_preloadTick(2)
-		refresh()
-	end
-	-- Everything is loaded, but cells were only placed 2 per frame above; place the rest now so the
-	-- select screen does not open with empty cells that fill in afterwards.
-	main.f_preloadTick(math.huge)
-end
-
-function main.f_syncCharPaletteData(ref)
-	if ref == nil then return false end
-	local t_info = getCharInfo(ref)
-	if t_info == nil then return false end
-	local changed = false
-	for row, ch in ipairs(main.t_selChars) do
-		if ch.playable and ch.char_ref == ref then
-			local oldPalCount = ch.pal and #ch.pal or 0
-			local oldDefaultCount = ch.pal_defaults and #ch.pal_defaults or 0
-			ch.pal = t_info.pal
-			ch.pal_defaults = t_info.pal_defaults
-			ch.pal_keymap = t_info.pal_keymap
-			if oldPalCount ~= #ch.pal or oldDefaultCount ~= #ch.pal_defaults then
-				changed = true
-			end
-		end
-	end
-	if changed and start ~= nil and start.p ~= nil then
-		for side = 1, 2 do
-			if start.p[side] ~= nil and start.p[side].t_selTemp ~= nil then
-				for _, st in ipairs(start.p[side].t_selTemp) do
-					if st ~= nil and st.ref == ref then
-						-- Force palette menu to rebuild using the refreshed palette list.
-						st.validPals = nil
-						st.validPalsCharRef = nil
-						st.currentIdx = nil
-					end
-				end
-			end
-		end
-	end
-	return changed
-end
-
-function main.f_preloadSetCharHighlight(player, ref)
-	if gameOption('Config.BootLoadingMode') == 0 then
-		return
-	end
-	if player == nil then return end
-	local old = main.preload.charHighlight[player]
-	if old == ref then
-		return
-	end
-	main.preload.charHighlight[player] = ref
-	if old ~= nil then
-		local stillHighlighted = false
-		for _, v in pairs(main.preload.charHighlight) do
-			if v == old then
-				stillHighlighted = true
-				break
-			end
-		end
-		if not stillHighlighted then
-			queueCharPreload(old, 1)
-		end
-	end
-	if ref ~= nil then
-		queueCharPreload(ref, 2)
-		if getCharPreloadStatus(ref) == 'ready' then
-			main.f_syncCharPaletteData(ref)
-			main.f_materializeCharByRef(ref)
-		end
-	end
-end
+main.preloadsStarted = false
 
 -- Anims from an anim list, without -1 entries.
 local function f_animList(anims)
@@ -808,8 +705,8 @@ end
 
 function main.f_materializeCharCell(row)
 	local ch = main.t_selChars[row]
-	if ch == nil or ch.playable ~= true or ch.char_ref == nil or ch.cell_data_ready then
-		return ch and ch.cell_data_ready or false
+	if ch == nil or ch.playable ~= true or ch.char_ref == nil then
+		return
 	end
 	local params = motif.select_info.portrait
 	for _, v in ipairs(main.f_animSprLookups(params)) do
@@ -834,17 +731,15 @@ function main.f_materializeCharCell(row)
 			animSetWindow(a, params.window[1], params.window[2], params.window[3], params.window[4])
 			animUpdate(a)
 			ch.cell_data = a
-			ch.cell_data_ready = true
-			return true
+			return
 		end
 	end
-	return false
 end
 
 function main.f_materializeStagePortrait(stageNo)
 	local st = main.t_selStages[stageNo]
-	if st == nil or st.anim_data_ready then
-		return st and st.anim_data_ready or false
+	if st == nil then
+		return
 	end
 	local function f_makeStageAnim(params, fieldName)
 		for _, v in ipairs(main.f_animSprLookups(params)) do
@@ -873,147 +768,33 @@ function main.f_materializeStagePortrait(stageNo)
 				animSetWindow(a, wnd[1], wnd[2], wnd[3], wnd[4])
 				animUpdate(a)
 				st[fieldName] = a
-				return true
-			end
-		end
-		return false
-	end
-	local ok1 = f_makeStageAnim(motif.select_info.stage.portrait, "anim_data")
-	local ok2 = f_makeStageAnim(motif.vs_screen.stage.portrait, "vs_anim_data")
-	st.anim_data_ready = ok1 or ok2
-	return st.anim_data_ready
-end
-
-function main.f_preloadTick(limit)
-	if gameOption('Config.BootLoadingMode') == 0 then
-		return
-	end
-	limit = limit or 4
-	local n = 0
-
-	for row, ch in ipairs(main.t_selChars) do
-		if n >= limit then break end
-		if ch.playable and ch.char_ref ~= nil and not ch.cell_data_ready then
-			local state, err = getCharPreloadStatus(ch.char_ref)
-			local prev = main.preload.charState[ch.char_ref]
-			if state ~= prev then
-				main.preload.charState[ch.char_ref] = state
-				if state == 'ready' then
-					-- print("Char preload ready ref=" .. tostring(ch.char_ref) .. " row=" .. tostring(row))
-					main.f_syncCharPaletteData(ch.char_ref)
-					-- elseif state == 'error' then
-					-- print("Char preload error ref=" .. tostring(ch.char_ref) .. " row=" .. tostring(row) .. ": " .. tostring(err))
-				end
-			end
-			if state == 'ready' then
-				if main.f_materializeCharCell(row) then
-					start.needUpdateDrawList = true
-					n = n + 1
-				end
+				return
 			end
 		end
 	end
-	for stageNo, st in ipairs(main.t_selStages) do
-		if n >= limit then break end
-		if not st.anim_data_ready then
-			local state, err = getStagePreloadStatus(stageNo)
-			local prev = main.preload.stageState[stageNo]
-			if state ~= prev then
-				main.preload.stageState[stageNo] = state
-				if state == 'ready' then
-					-- print("Stage preload ready stage=" .. tostring(stageNo))
-					-- elseif state == 'error' then
-					-- print("Stage preload error stage=" .. tostring(stageNo) .. ": " .. tostring(err))
-				end
-			end
-			if state == 'ready' then
-				if main.f_materializeStagePortrait(stageNo) then
-					start.needUpdateDrawList = true
-					n = n + 1
-				end
-			end
-		end
-	end
-end
-
-function main.f_queueAllPreloadsLow()
-	if gameOption('Config.BootLoadingMode') == 0 then
-		return
-	end
-	if main.preload.lowQueued then
-		return
-	end
-	main.preload.lowQueued = true
-	for _, ch in ipairs(main.t_selChars) do
-		if ch.playable and ch.char_ref ~= nil then
-			queueCharPreload(ch.char_ref, 1)
-		end
-	end
-	for stageNo = 1, #main.t_selStages do
-		queueStagePreload(stageNo, 1)
-	end
+	f_makeStageAnim(motif.select_info.stage.portrait, "anim_data")
+	f_makeStageAnim(motif.vs_screen.stage.portrait, "vs_anim_data")
 end
 
 -- Starts preloading once modules are loaded, so their preloadList* calls apply to everything
 function main.f_startPreloads()
-	if main.preload.started then
+	if main.preloadsStarted then
 		return
 	end
-	main.preload.started = true
+	main.preloadsStarted = true
 	startPreloads()
-	if gameOption('Config.BootLoadingMode') == 0 then
-		-- assets are already loaded at this point
-		for row, ch in ipairs(main.t_selChars) do
-			if ch.playable and ch.char_ref ~= nil then
-				main.f_syncCharPaletteData(ch.char_ref)
-				main.f_materializeCharCell(row)
-			end
-		end
-		for stageNo = 1, #main.t_selStages do
-			main.f_materializeStagePortrait(stageNo)
-		end
-	else
-		main.f_queueAllPreloadsLow()
-	end
-end
-
-function main.f_materializeCharByRef(ref)
-	if ref == nil then return false end
-	local ok = false
 	for row, ch in ipairs(main.t_selChars) do
-		if ch.playable and ch.char_ref == ref and not ch.cell_data_ready then
-			main.f_syncCharPaletteData(ref)
-			if main.f_materializeCharCell(row) then
-				start.needUpdateDrawList = true
-				ok = true
-			end
+		if ch.playable and ch.char_ref ~= nil then
+			-- Palettes are only known once the character is preloaded
+			local t_info = getCharInfo(ch.char_ref)
+			ch.pal = t_info.pal
+			ch.pal_defaults = t_info.pal_defaults
+			ch.pal_keymap = t_info.pal_keymap
+			main.f_materializeCharCell(row)
 		end
 	end
-	return ok
-end
-
-function main.f_preloadBoostChar(ref)
-	if gameOption('Config.BootLoadingMode') == 0 then
-		return
-	end
-	if ref == nil then return end
-	queueCharPreload(ref, 2)
-	if getCharPreloadStatus(ref) == 'ready' then
-		main.f_syncCharPaletteData(ref)
-		main.f_materializeCharByRef(ref)
-	end
-end
-
-function main.f_preloadBoostStage(stageNo)
-	if gameOption('Config.BootLoadingMode') == 0 then
-		return
-	end
-	if stageNo == nil or stageNo <= 0 then return end
-	queueStagePreload(stageNo, 2)
-	if getStagePreloadStatus(stageNo) == 'ready' then
-		if main.f_materializeStagePortrait(stageNo) then
-			start.needUpdateDrawList = true
-		end
+	for stageNo = 1, #main.t_selStages do
+		main.f_materializeStagePortrait(stageNo)
 	end
 end
 
@@ -1032,8 +813,6 @@ function main.f_commandLine()
 		start.f_selectReset(true)
 	end
 	setCredits(-1)
-	-- No need for asynchronous loading when running from command line. Fixes race conditions with Turns teammate faces
-	modifyGameOption('Config.BootLoadingMode', 0)
 	if not loadMotif then
 		loadFightScreen()
 	end
@@ -1313,8 +1092,6 @@ function main.f_warning(text, sec, background, overlay, titleData, textData, can
 		textImgDraw(textData)
 		-- draw layerno = 1 backgrounds
 		bgDraw(background.BGDef, 1)
-		-- tick preload
-		main.f_preloadTick(2)
 		-- end loop
 		refresh()
 	end
@@ -1355,8 +1132,6 @@ function main.f_drawInput(textData, text, sec, background, overlay, defaultInput
 		textImgDraw(textData)
 		-- draw layerno = 1 backgrounds
 		bgDraw(background.BGDef, 1)
-		-- tick preload
-		main.f_preloadTick(2)
 		-- end loop
 		refresh()
 	end
@@ -1506,9 +1281,7 @@ function main.f_addChar(line, playable, loading, slot)
 		end
 		-- cell data
 		main.t_selChars[row].cell_data = animNew(nil, '-1,0, 0,0, -1')
-		main.t_selChars[row].cell_data_ready = false
-		if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
-			main.f_syncCharPaletteData(main.t_selChars[row].char_ref)
+		if main.preloadsStarted then
 			main.f_materializeCharCell(row)
 		end
 	end
@@ -1576,8 +1349,7 @@ function main.f_addStage(file, hidden, line)
 	end
 	main.t_selStages[stageNo].anim_data = animNew(nil, '-1,0, 0,0, -1')
 	main.t_selStages[stageNo].vs_anim_data = animNew(nil, '-1,0, 0,0, -1')
-	main.t_selStages[stageNo].anim_data_ready = false
-	if gameOption('Config.BootLoadingMode') == 0 and main.preload.started then
+	if main.preloadsStarted then
 		main.f_materializeStagePortrait(stageNo)
 	end
 	return stageNo
@@ -1988,7 +1760,6 @@ function main.f_storyboard(path)
 		if not runStoryboard() then
 			break
 		end
-		main.f_preloadTick(2)
 		refresh()
 	end
 	return storyboardCanceled()
@@ -1999,7 +1770,6 @@ function main.f_hiscore(mode, place)
 		if not runHiscore(mode, place) then
 			break
 		end
-		main.f_preloadTick(2)
 		refresh()
 	end
 end
@@ -2424,7 +2194,6 @@ main.t_itemname = {
 	end,
 	-- SERVER CONNECT
 	['serverconnect'] = function(t, item)
-		main.f_waitForPreloads(true)
 		local doneSnd = motif[main.group].cursor.done.snd.serverconnect or motif[main.group].cursor.done.snd.default
 		sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
 		hook.run("main.t_itemname", t, item)
@@ -2441,7 +2210,6 @@ main.t_itemname = {
 	end,
 	-- SERVER HOST
 	['serverhost'] = function(t, item)
-		main.f_waitForPreloads(true)
 		local doneSnd = motif[main.group].cursor.done.snd.serverhost or motif[main.group].cursor.done.snd.default
 		sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
 		hook.run("main.t_itemname", t, item)
@@ -3324,7 +3092,6 @@ function main.f_replay()
 		elseif getKey(motif.replay_info.menu.item.rename.keycode) then
 			t, item = main.f_renameReplay(item, t)
 		elseif getInput(-1, motif.replay_info.menu.done.key) then
-			main.f_waitForPreloads(true)
 			sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 			if enterReplay(t[item].itemname) and synchronize() then
 				main.replayActive = true
@@ -3581,7 +3348,6 @@ function main.f_attractStart()
 		if fadeOutStarted and not fadeActive() then
 			return getCredits() ~= 0
 		end
-		main.f_preloadTick(2)
 		refresh()
 	end
 end
@@ -3988,7 +3754,6 @@ end
 
 -- common menu draw
 function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear, opts)
-	main.f_preloadTick(2)
 	local m = sec.menu or sec
 	-- opts:
 	--   offx, offy               : per-call offsets
