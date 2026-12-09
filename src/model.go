@@ -372,19 +372,27 @@ func loadEnvironment(filepath string) (*Environment, error) {
 		for i, j := 0, len(data)-4; i < j; i, j = i+4, j-4 {
 			data[i], data[i+1], data[i+2], data[i+3], data[j], data[j+1], data[j+2], data[j+3] = data[j], data[j+1], data[j+2], data[j+3], data[i], data[i+1], data[i+2], data[i+3]
 		}
+		// The lighting setup can keep the GPU busy for long, so it's split over several frames
+		created, ready := false, false
+		lowestMipLevel := int32(4)
+		mipmapLevels := int32(Floor(float32(math.Log2(256)))) + 1 - lowestMipLevel
+		var rowUploader hdrRowUploader
 		sys.mainThreadTask <- func() {
 			if !gfx.IsModelEnabled() {
 				return
 			}
-			lowestMipLevel := int32(4)
 			var err error
 			env.hdrTexture.tex, err = gfx.newHDRTexture(int32(bounds.Max.X), int32(bounds.Max.Y))
 			if err != nil {
 				LogMessage("[VRAM] newHDRTexture failed: %v", err)
 				return
 			}
-
-			env.hdrTexture.tex.SetPixelData(data)
+			if ru, ok := env.hdrTexture.tex.(hdrRowUploader); ok {
+				ru.AllocPixelData()
+				rowUploader = ru
+			} else {
+				env.hdrTexture.tex.SetPixelData(data)
+			}
 			env.cubeMapTexture.tex, err = gfx.newCubeMapTexture(256, true, 0)
 			if err != nil {
 				LogMessage("[VRAM] newCubeMapTexture failed: %v", err)
@@ -405,18 +413,214 @@ func loadEnvironment(filepath string) (*Environment, error) {
 				LogMessage("[VRAM] newDataTexture failed: %v", err)
 				return
 			}
-
-			gfx.RenderCubeMap(env.hdrTexture.tex, env.cubeMapTexture.tex)
-			gfx.RenderFilteredCubeMap(0, env.cubeMapTexture.tex, env.lambertianTexture.tex, 0, env.lambertianSampleCount, 0)
-			env.mipmapLevels = int32(Floor(float32(math.Log2(256)))) + 1 - lowestMipLevel
-			for i := int32(0); i < env.mipmapLevels; i++ {
-				roughness := float32(i) / float32((env.mipmapLevels - 1))
-				gfx.RenderFilteredCubeMap(1, env.cubeMapTexture.tex, env.GGXTexture.tex, int32(i), env.GGXSampleCount, roughness)
-			}
-			gfx.RenderLUT(1, env.cubeMapTexture.tex, env.GGXLUT.tex, env.GGXLUTSampleCount)
+			created = true
 		}
+		width := bounds.Max.X
+		forEachUploadPart(bounds.Max.Y, width*16, uploadChunkBytes, func(y, n int) {
+			part := data[y*width*4 : (y+n)*width*4]
+			queueGPUTask(func() {
+				if created && rowUploader != nil {
+					rowUploader.SetPixelDataRows(int32(y), int32(n), part)
+				}
+			})
+		})
+		queueGPUTask(func() {
+			if created {
+				gfx.RenderCubeMap(env.hdrTexture.tex, env.cubeMapTexture.tex)
+				env.mipmapLevels = mipmapLevels
+				ready = true
+			}
+		})
+		queueGPUTask(func() {
+			if ready {
+				gfx.RenderFilteredCubeMap(0, env.cubeMapTexture.tex, env.lambertianTexture.tex, 0, env.lambertianSampleCount, 0)
+			}
+		})
+		for i := int32(0); i < mipmapLevels; i++ {
+			queueGPUTask(func() {
+				if ready {
+					roughness := float32(i) / float32((mipmapLevels - 1))
+					gfx.RenderFilteredCubeMap(1, env.cubeMapTexture.tex, env.GGXTexture.tex, i, env.GGXSampleCount, roughness)
+				}
+			})
+		}
+		queueGPUTask(func() {
+			if ready {
+				gfx.RenderLUT(1, env.cubeMapTexture.tex, env.GGXLUT.tex, env.GGXLUTSampleCount)
+			}
+		})
 	}
 	return env, nil
+}
+
+// Textures that can receive HDR pixels in parts
+type hdrRowUploader interface {
+	AllocPixelData()
+	SetPixelDataRows(y, rows int32, data []float32)
+}
+
+// Renderers that can receive model geometry in parts
+type modelBufferUploader interface {
+	AllocModelBuffers(bufferIndex uint32, vertexBytes, indexBytes int)
+	SetModelVertexDataRange(bufferIndex uint32, offset int, data []byte)
+	SetModelIndexDataRange(bufferIndex uint32, offset int, data []byte)
+}
+
+// Queues a stage model's geometry upload, optionally split over several frames
+func queueStageModelUpload(model *Model, inParts bool) {
+	sys.stageModelUploaded = model
+	vb := model.vertexBuffer
+	mu, ok := gfx.(modelBufferUploader)
+	if !inParts || !ok || len(vb) == 0 || len(model.elementBuffer) == 0 {
+		sys.mainThreadTask <- func() {
+			gfx.SetModelVertexData(0, model.vertexBuffer)
+			gfx.SetModelIndexData(0, model.elementBuffer...)
+		}
+		return
+	}
+	ib := make([]byte, 4*len(model.elementBuffer))
+	for i, v := range model.elementBuffer {
+		binary.LittleEndian.PutUint32(ib[4*i:], v)
+	}
+	sys.mainThreadTask <- func() {
+		mu.AllocModelBuffers(0, len(vb), len(ib))
+	}
+	uploadParts := func(data []byte, set func(uint32, int, []byte)) {
+		forEachUploadPart(len(data), 1, uploadChunkBytes, func(off, n int) {
+			part := data[off : off+n]
+			queueGPUTask(func() {
+				set(0, off, part)
+			})
+		})
+	}
+	uploadParts(vb, mu.SetModelVertexDataRange)
+	uploadParts(ib, mu.SetModelIndexDataRange)
+}
+
+// Big GPU uploads are split into pieces of about this size
+const uploadChunkBytes = 1 << 20
+
+// Texture pieces are small to keep each frame close to its time limit
+const textureChunkBytes = 256 << 10
+
+// Queues GPU work and waits for it, so a series of these spreads over several frames
+func queueGPUTask(f func()) {
+	sys.mainThreadTask <- func() {
+		f()
+		gfx.Await()
+	}
+}
+
+// Splits an upload into pieces of whole rows, each about the given size
+func forEachUploadPart(rows, rowBytes, chunkBytes int, f func(y, n int)) {
+	step := max(1, chunkBytes/max(1, rowBytes))
+	for y := 0; y < rows; y += step {
+		f(y, min(step, rows-y))
+	}
+}
+
+// Textures that can receive ready-made mipmap levels in parts
+type mipmapUploader interface {
+	AllocMipmaps(levels int32, mag, min, ws, wt TextureSamplingParam)
+	SetMipmapRows(level, y, rows int32, px []byte)
+}
+
+// A model image ready to upload. Textures that use the same image share it
+type preparedModelTexture struct {
+	rgba    *image.RGBA
+	mipmaps [][]byte // OpenGL only
+}
+
+// Converts a model image for upload. For OpenGL it also makes the mipmaps, as glGenerateMipmap is slow
+func prepareModelTexture(img image.Image) *preparedModelTexture {
+	rgba := image.NewRGBA(img.Bounds())
+	draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
+	p := &preparedModelTexture{rgba: scaleTextureToLimit(rgba, maxModelTextureDim)}
+	if strings.HasPrefix(gfx.GetName(), "OpenGL") {
+		p.mipmaps = buildMipmaps(p.rgba)
+	}
+	return p
+}
+
+// Queues a model texture upload. With OpenGL it's split over several frames
+func queueModelTextureUpload(texture *GLTFTexture, p *preparedModelTexture, mag, minFilter, ws, wt TextureSamplingParam) {
+	rgba, mipmaps := p.rgba, p.mipmaps
+	w, h := rgba.Bounds().Dx(), rgba.Bounds().Dy()
+	sys.mainThreadTask <- func() {
+		var err error
+		texture.tex, err = gfx.newModelTexture(int32(w), int32(h), 32, false)
+		if err != nil {
+			LogMessage("[VRAM] newModelTexture failed: %v", err)
+			return
+		}
+		if mu, ok := texture.tex.(mipmapUploader); ok && mipmaps != nil {
+			mu.AllocMipmaps(int32(len(mipmaps)), mag, minFilter, ws, wt)
+		} else {
+			texture.tex.SetDataG(rgba.Pix, mag, minFilter, ws, wt)
+		}
+	}
+	if mipmaps == nil {
+		return
+	}
+	// Small pieces share a task, so tiny mipmap levels don't take a frame each
+	var parts []func(mipmapUploader)
+	size := 0
+	flush := func() {
+		if len(parts) == 0 {
+			return
+		}
+		batch := parts
+		parts, size = nil, 0
+		sys.mainThreadTask <- func() {
+			if mu, ok := texture.tex.(mipmapUploader); ok {
+				for _, f := range batch {
+					f(mu)
+				}
+			}
+		}
+	}
+	for level, px := range mipmaps {
+		lw, lh := max(1, w>>level), max(1, h>>level)
+		forEachUploadPart(lh, lw*4, textureChunkBytes, func(y, n int) {
+			part := px[y*lw*4 : (y+n)*lw*4]
+			if size > 0 && size+len(part) > textureChunkBytes {
+				flush()
+			}
+			parts = append(parts, func(mu mipmapUploader) {
+				mu.SetMipmapRows(int32(level), int32(y), int32(n), part)
+			})
+			size += len(part)
+		})
+	}
+	flush()
+}
+
+// Makes the mipmap levels of an image down to 1x1
+func buildMipmaps(img *image.RGBA) [][]byte {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if w <= 0 || h <= 0 || img.Stride != w*4 {
+		return nil
+	}
+	src := img.Pix[:w*h*4]
+	levels := [][]byte{src}
+	for w > 1 || h > 1 {
+		nw, nh := max(1, w/2), max(1, h/2)
+		dst := make([]byte, nw*nh*4)
+		for y := 0; y < nh; y++ {
+			y0, y1 := min(2*y, h-1), min(2*y+1, h-1)
+			for x := 0; x < nw; x++ {
+				x0, x1 := min(2*x, w-1), min(2*x+1, w-1)
+				a, b, c, d := (y0*w+x0)*4, (y0*w+x1)*4, (y1*w+x0)*4, (y1*w+x1)*4
+				o := (y*nw + x) * 4
+				for k := 0; k < 4; k++ {
+					dst[o+k] = byte((int(src[a+k]) + int(src[b+k]) + int(src[c+k]) + int(src[d+k]) + 2) / 4)
+				}
+			}
+		}
+		levels = append(levels, dst)
+		src, w, h = dst, nw, nh
+	}
+	return levels
 }
 
 // Downscales img to fit within maxDim (0 = no limit). Metal aborts the process
@@ -471,7 +675,8 @@ func loadglTFModel(filepath string) (*Model, error) {
 		}
 	}
 
-	var images = make([]image.Image, 0, len(doc.Images))
+	// Image data is gathered here and decoded on several threads below
+	var imageData = make([][]byte, 0, len(doc.Images))
 	for _, img := range doc.Images {
 		var buffer *bytes.Buffer
 		if len(img.URI) > 0 {
@@ -515,11 +720,27 @@ func loadglTFModel(filepath string) (*Model, error) {
 			}
 			buffer = bytes.NewBuffer(source)
 		}
-		res, _, err := image.Decode(buffer)
-		if err != nil {
-			return nil, err
+		imageData = append(imageData, buffer.Bytes())
+	}
+	// Images used by textures are converted once, even when several textures use them
+	used := make([]bool, len(imageData))
+	for _, t := range doc.Textures {
+		if t.Source != nil && int(*t.Source) < len(used) {
+			used[*t.Source] = true
 		}
-		images = append(images, res)
+	}
+	prepared := make([]*preparedModelTexture, len(imageData))
+	if err := parallelFor(len(imageData), loadWorkerCount(), false, func(i int) error {
+		img, _, err := image.Decode(bytes.NewReader(imageData[i]))
+		if err != nil {
+			return err
+		}
+		if used[i] {
+			prepared[i] = prepareModelTexture(img)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	mdl.textures = make([]*GLTFTexture, 0, len(doc.Textures))
 	textureMap := map[[2]int32]*GLTFTexture{}
@@ -555,19 +776,7 @@ func loadglTFModel(filepath string) (*Model, error) {
 					gltf.WrapRepeat:         TextureSamplingWrapRepeat,
 				}[s.WrapT]
 
-				img := images[*t.Source]
-				rgba := image.NewRGBA(img.Bounds())
-				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
-				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
-				sys.mainThreadTask <- func() {
-					var err error
-					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
-					if err != nil {
-						LogMessage("[VRAM] newModelTexture failed: %v", err)
-						return
-					}
-					texture.tex.SetDataG(rgba.Pix, mag, min, wrapS, wrapT)
-				}
+				queueModelTextureUpload(texture, prepared[*t.Source], mag, min, wrapS, wrapT)
 				textureMap[[2]int32{int32(*t.Source), int32(*t.Sampler)}] = texture
 				mdl.textures = append(mdl.textures, texture)
 			}
@@ -580,19 +789,7 @@ func loadglTFModel(filepath string) (*Model, error) {
 				min := TextureSamplingFilterNearest
 				wrapS := TextureSamplingWrapRepeat
 				wrapT := TextureSamplingWrapRepeat
-				img := images[*t.Source]
-				rgba := image.NewRGBA(img.Bounds())
-				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
-				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
-				sys.mainThreadTask <- func() {
-					var err error
-					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
-					if err != nil {
-						LogMessage("[VRAM] newModelTexture failed: %v", err)
-						return
-					}
-					texture.tex.SetDataG(rgba.Pix, mag, min, wrapS, wrapT)
-				}
+				queueModelTextureUpload(texture, prepared[*t.Source], mag, min, wrapS, wrapT)
 				textureMap[[2]int32{int32(*t.Source), -1}] = texture
 				mdl.textures = append(mdl.textures, texture)
 			}

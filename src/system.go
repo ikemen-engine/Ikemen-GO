@@ -291,6 +291,7 @@ type System struct {
 	workingState        *StateBytecode // State currently running
 	stage               *Stage
 	stageList           map[int32]*Stage
+	stageModelUploaded  *Model // Stage model whose geometry is currently uploaded
 	stageLocalcoords    map[string][2]int32
 	wireframeDisplay    bool
 	shortcutScripts     map[ShortcutKey]*ShortcutScript
@@ -1335,6 +1336,7 @@ drained:
 		s.stage = nil
 	}
 	s.stageList = make(map[int32]*Stage)
+	s.stageModelUploaded = nil
 	s.stageLoop = false
 }
 
@@ -2544,11 +2546,11 @@ func (s *System) handleStageSwap() bool {
 		if s.roundNo > 1 && !s.roundResetFlg {
 			swap = true
 		}
-		if s.stage.model != nil {
-			sys.mainThreadTask <- func() {
-				gfx.SetModelVertexData(0, s.stage.model.vertexBuffer)
-				gfx.SetModelIndexData(0, s.stage.model.elementBuffer...)
-			}
+		// The loader already uploaded the first round's geometry
+		if s.stage.model != nil && s.stage.model != s.stageModelUploaded {
+			queueStageModelUpload(s.stage.model, false)
+			// Finish queued uploads so the new stage draws right away
+			s.runMainThreadTask()
 		}
 	}
 	return swap
@@ -6844,6 +6846,8 @@ func (l *Loader) loadStage() bool {
 			sys.stage.destroy()
 		}
 		sys.stageList = make(map[int32]*Stage)
+		// Forget the old model, so its textures and geometry can be freed
+		sys.stageModelUploaded = nil
 		sys.stageLoop = false
 		sys.stageList[0], l.err = loadStage(def, true)
 
@@ -6854,6 +6858,10 @@ func (l *Loader) loadStage() bool {
 		}
 
 		sys.stage = sys.stageList[0]
+		if sys.stage.model != nil {
+			// Upload it during the VS screen, not when the first round starts
+			queueStageModelUpload(sys.stage.model, true)
+		}
 		tstr = fmt.Sprintf("New stage loaded: %v", def)
 	}
 

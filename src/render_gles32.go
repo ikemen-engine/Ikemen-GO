@@ -477,6 +477,38 @@ func (t *Texture_GLES32) SetDataG(data []byte, mag, min, ws, wt TextureSamplingP
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
 }
 
+// Creates a texture for mipmap levels made on the CPU, see queueModelTextureUpload
+func (t *Texture_GLES32) AllocMipmaps(levels int32, mag, min, ws, wt TextureSamplingParam) {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	// Fixed storage (part of GLES since 3.0)
+	gl.TexStorage2D(gl.TEXTURE_2D, levels, t.MapSizedInternalFormat(Max(t.depth, 8)), t.width, t.height)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels-1)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, t.MapTextureSamplingParam(mag))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, t.MapTextureSamplingParam(min))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, t.MapTextureSamplingParam(ws))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
+}
+
+// Uploads some rows of one level of a texture made by AllocMipmaps
+func (t *Texture_GLES32) SetMipmapRows(level, y, rows int32, px []byte) {
+	bits := Max(t.depth, 8)
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	// Through a pixel buffer, so the driver can convert the pixels on the GPU instead of on this thread
+	if r.uploadBuffer == 0 {
+		gl.GenBuffers(1, &r.uploadBuffer)
+	}
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, r.uploadBuffer)
+	gl.BufferData(gl.PIXEL_UNPACK_BUFFER, len(px), unsafe.Pointer(&px[0]), gl.STREAM_DRAW)
+	gl.TexSubImage2D(gl.TEXTURE_2D, level, 0, y, Max(1, t.width>>level), rows, t.MapUploadFormat(bits), t.MapUploadType(bits), nil)
+	// Other uploads pass CPU pointers, which a bound pixel buffer would turn into offsets
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, 0)
+}
+
 func (t *Texture_GLES32) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 	var SamplingParam = map[TextureSamplingParam]int32{
 		TextureSamplingFilterNearest:              gl.NEAREST,
@@ -490,6 +522,22 @@ func (t *Texture_GLES32) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 		TextureSamplingWrapRepeat:                 gl.REPEAT,
 	}
 	return SamplingParam[i]
+}
+
+// Creates an HDR texture without pixels, to be filled by SetPixelDataRows
+func (t *Texture_GLES32) AllocPixelData() {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, t.width, t.height, 0, gl.RGBA, gl.FLOAT, nil)
+}
+
+// Uploads some rows of an HDR texture made by AllocPixelData
+func (t *Texture_GLES32) SetPixelDataRows(y, rows int32, data []float32) {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, y, t.width, rows, gl.RGBA, gl.FLOAT, unsafe.Pointer(&data[0]))
 }
 
 func (t *Texture_GLES32) SetPixelData(data []float32) {
@@ -601,6 +649,8 @@ func (t *Texture_GLES32) MapSizedInternalFormat(i int32) uint32 {
 // Renderer_GLES32
 
 type Renderer_GLES32 struct {
+	uploadBuffer uint32 // Pixel buffer for model texture uploads
+
 	fbo         uint32
 	fbo_texture uint32
 	// Normal rendering
@@ -2246,6 +2296,24 @@ func (r *Renderer_GLES32) SetModelVertexData(bufferIndex uint32, values []byte) 
 	gl.BufferData(gl.ARRAY_BUFFER, len(values), unsafe.Pointer(&values[0]), gl.STATIC_DRAW)
 }
 
+// Creates empty model buffers, to be filled by SetModelVertexDataRange and SetModelIndexDataRange
+func (r *Renderer_GLES32) AllocModelBuffers(bufferIndex uint32, vertexBytes, indexBytes int) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferData(gl.ARRAY_BUFFER, vertexBytes, nil, gl.STATIC_DRAW)
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes, nil, gl.STATIC_DRAW)
+}
+
+func (r *Renderer_GLES32) SetModelVertexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
+func (r *Renderer_GLES32) SetModelIndexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
 func (r *Renderer_GLES32) SetModelIndexData(bufferIndex uint32, values ...uint32) {
 	data := new(bytes.Buffer)
 	binary.Write(data, binary.LittleEndian, values)
@@ -2270,7 +2338,15 @@ func (r *Renderer_GLES32) RenderShadowMapElements(mode PrimitiveMode, count, off
 	r.RenderElements(mode, count, offset)
 }
 
+// Returns a function that restores the viewport, as tasks can run in the middle of a frame
+func (r *Renderer_GLES32) keepViewport() func() {
+	var viewport [4]int32
+	gl.GetIntegerv(gl.VIEWPORT, &viewport[0])
+	return func() { gl.Viewport(viewport[0], viewport[1], viewport[2], viewport[3]) }
+}
+
 func (r *Renderer_GLES32) RenderCubeMap(envTex Texture, cubeTex Texture) {
+	defer r.keepViewport()()
 	envTexture := envTex.(*Texture_GLES32)
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	textureSize := cubeTexture.width
@@ -2308,6 +2384,7 @@ func (r *Renderer_GLES32) RenderCubeMap(envTex Texture, cubeTex Texture) {
 }
 
 func (r *Renderer_GLES32) RenderFilteredCubeMap(distribution int32, cubeTex Texture, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	filteredTexture := filteredTex.(*Texture_GLES32)
 	textureSize := filteredTexture.width
@@ -2355,6 +2432,7 @@ func (r *Renderer_GLES32) RenderFilteredCubeMap(distribution int32, cubeTex Text
 }
 
 func (r *Renderer_GLES32) RenderLUT(distribution int32, cubeTex Texture, lutTex Texture, sampleCount int32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	lutTexture := lutTex.(*Texture_GLES32)
 	textureSize := lutTexture.width
