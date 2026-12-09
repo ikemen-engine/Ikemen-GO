@@ -426,6 +426,94 @@ func (t *Texture_GL33) SetDataG(data []byte, mag, min, ws, wt TextureSamplingPar
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
 }
 
+// Creates a texture for mipmap levels made on the CPU, see queueModelTextureUpload
+func (t *Texture_GL33) AllocMipmaps(levels int32, mag, min, ws, wt TextureSamplingParam) {
+	format := t.MapInternalFormat(Max(t.depth, 8))
+	sized := map[uint32]uint32{gl.RED: gl.R8, gl.RGB: gl.RGB8, gl.RGBA: gl.RGBA8}[format]
+
+	r := gfx.(*Renderer_GL33)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	if sized != 0 && r.hasTextureStorage() {
+		// Fixed storage, so the driver doesn't rearrange the texture when it's first drawn
+		gl.TexStorage2D(gl.TEXTURE_2D, levels, sized, t.width, t.height)
+	} else {
+		if sized == 0 {
+			sized = format
+		}
+		for i, w, h := int32(0), t.width, t.height; i < levels; i, w, h = i+1, Max(1, w/2), Max(1, h/2) {
+			gl.TexImage2D(gl.TEXTURE_2D, i, int32(sized), w, h, 0, format, gl.UNSIGNED_BYTE, nil)
+		}
+	}
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels-1)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, t.MapTextureSamplingParam(mag))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, t.MapTextureSamplingParam(min))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, t.MapTextureSamplingParam(ws))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
+}
+
+// Uploads some rows of one level of a texture made by AllocMipmaps
+func (t *Texture_GL33) SetMipmapRows(level, y, rows int32, px []byte) {
+	format := t.MapInternalFormat(Max(t.depth, 8))
+	r := gfx.(*Renderer_GL33)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	// Through a pixel buffer, so the driver can convert the pixels on the GPU instead of on this thread
+	if r.uploadBuffer == 0 {
+		gl.GenBuffers(1, &r.uploadBuffer)
+	}
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, r.uploadBuffer)
+	gl.BufferData(gl.PIXEL_UNPACK_BUFFER, len(px), unsafe.Pointer(&px[0]), gl.STREAM_DRAW)
+	gl.TexSubImage2D(gl.TEXTURE_2D, level, 0, y, Max(1, t.width>>level), rows, format, gl.UNSIGNED_BYTE, nil)
+	// Other uploads pass CPU pointers, which a bound pixel buffer would turn into offsets
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, 0)
+}
+
+// Reports if glTexStorage2D is available (OpenGL 4.2 or GL_ARB_texture_storage)
+func (r *Renderer_GL33) hasTextureStorage() bool {
+	if r.textureStorage == 0 {
+		r.textureStorage = -1
+		var major, minor int32
+		gl.GetIntegerv(gl.MAJOR_VERSION, &major)
+		gl.GetIntegerv(gl.MINOR_VERSION, &minor)
+		if major > 4 || major == 4 && minor >= 2 {
+			r.textureStorage = 1
+		} else {
+			var n int32
+			gl.GetIntegerv(gl.NUM_EXTENSIONS, &n)
+			for i := int32(0); i < n; i++ {
+				if gl.GoStr(gl.GetStringi(gl.EXTENSIONS, uint32(i))) == "GL_ARB_texture_storage" {
+					r.textureStorage = 1
+					break
+				}
+			}
+		}
+	}
+	return r.textureStorage > 0
+}
+
+// Creates an HDR texture without pixels, to be filled by SetPixelDataRows
+func (t *Texture_GL33) AllocPixelData() {
+	format := t.MapInternalFormat(Max(t.depth/4, 8))
+	internalFormat := t.MapInternalFormat(Max(t.depth, 8))
+
+	r := gfx.(*Renderer_GL33)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, int32(internalFormat), t.width, t.height, 0, uint32(format), gl.FLOAT, nil)
+}
+
+// Uploads some rows of an HDR texture made by AllocPixelData
+func (t *Texture_GL33) SetPixelDataRows(y, rows int32, data []float32) {
+	format := t.MapInternalFormat(Max(t.depth/4, 8))
+
+	r := gfx.(*Renderer_GL33)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, y, t.width, rows, uint32(format), gl.FLOAT, unsafe.Pointer(&data[0]))
+}
+
 func (t *Texture_GL33) SetPixelData(data []float32) {
 	format := t.MapInternalFormat(Max(t.depth/4, 8))
 	internalFormat := t.MapInternalFormat(Max(t.depth, 8))
@@ -505,6 +593,9 @@ func (t *Texture_GL33) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 }
 
 type Renderer_GL33 struct {
+	textureStorage int8   // glTexStorage2D support: 0 unknown, 1 available, -1 not
+	uploadBuffer   uint32 // Pixel buffer for model texture uploads
+
 	fbo         uint32
 	fbo_texture uint32
 	// Normal rendering
@@ -2279,6 +2370,24 @@ func (r *Renderer_GL33) SetModelVertexData(bufferIndex uint32, values []byte) {
 	gl.BufferData(gl.ARRAY_BUFFER, len(values), unsafe.Pointer(&values[0]), gl.STATIC_DRAW)
 }
 
+// Creates empty model buffers, to be filled by SetModelVertexDataRange and SetModelIndexDataRange
+func (r *Renderer_GL33) AllocModelBuffers(bufferIndex uint32, vertexBytes, indexBytes int) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferData(gl.ARRAY_BUFFER, vertexBytes, nil, gl.STATIC_DRAW)
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes, nil, gl.STATIC_DRAW)
+}
+
+func (r *Renderer_GL33) SetModelVertexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
+func (r *Renderer_GL33) SetModelIndexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
 func (r *Renderer_GL33) SetModelIndexData(bufferIndex uint32, values ...uint32) {
 	data := new(bytes.Buffer)
 	binary.Write(data, binary.LittleEndian, values)
@@ -2303,7 +2412,15 @@ func (r *Renderer_GL33) RenderShadowMapElements(mode PrimitiveMode, count, offse
 	r.RenderElements(mode, count, offset)
 }
 
+// Returns a function that restores the viewport, as tasks can run in the middle of a frame
+func (r *Renderer_GL33) keepViewport() func() {
+	var viewport [4]int32
+	gl.GetIntegerv(gl.VIEWPORT, &viewport[0])
+	return func() { gl.Viewport(viewport[0], viewport[1], viewport[2], viewport[3]) }
+}
+
 func (r *Renderer_GL33) RenderCubeMap(envTex Texture, cubeTex Texture) {
+	defer r.keepViewport()()
 	envTexture := envTex.(*Texture_GL33)
 	cubeTexture := cubeTex.(*Texture_GL33)
 	textureSize := cubeTexture.width
@@ -2341,6 +2458,14 @@ func (r *Renderer_GL33) RenderCubeMap(envTex Texture, cubeTex Texture) {
 }
 
 func (r *Renderer_GL33) RenderFilteredCubeMap(distribution int32, cubeTex Texture, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32) {
+	for face := int32(0); face < 6; face++ {
+		r.RenderFilteredCubeMapPart(distribution, cubeTex, filteredTex, mipmapLevel, sampleCount, roughness, face, 0, -1)
+	}
+}
+
+// Filters one face of the cube map, or only some of its rows, so the work can be spread over several frames. Negative rows mean the whole face
+func (r *Renderer_GL33) RenderFilteredCubeMapPart(distribution int32, cubeTex Texture, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32, face, y, rows int32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GL33)
 	filteredTexture := filteredTex.(*Texture_GL33)
 	textureSize := filteredTexture.width
@@ -2373,21 +2498,22 @@ func (r *Renderer_GL33) RenderFilteredCubeMap(distribution int32, cubeTex Textur
 	loc = r.cubemapFilteringShader.uniforms["isLUT"]
 	gl.Uniform1i(loc, 0)
 
-	for i := 0; i < 6; i++ {
-		gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, uint32(gl.TEXTURE_CUBE_MAP_POSITIVE_X+i), filteredTexture.handle, mipmapLevel)
-
-		gl.Clear(gl.COLOR_BUFFER_BIT)
-		loc := r.cubemapFilteringShader.uniforms["currentFace"]
-		gl.Uniform1i(loc, int32(i))
-
-		gl.DrawArrays(gl.TRIANGLE_STRIP, 0, 4)
-	}
+	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, uint32(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face), filteredTexture.handle, mipmapLevel)
+	loc = r.cubemapFilteringShader.uniforms["currentFace"]
+	gl.Uniform1i(loc, face)
+	r.drawEnvRows(currentTextureSize, y, rows)
 
 	r.bindVertexArray(0)
 	gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo)
 }
 
 func (r *Renderer_GL33) RenderLUT(distribution int32, cubeTex Texture, lutTex Texture, sampleCount int32) {
+	r.RenderLUTPart(distribution, cubeTex, lutTex, sampleCount, 0, -1)
+}
+
+// Renders some rows of the lookup texture. Negative rows mean all of it. The part at row 0 also allocates the texture
+func (r *Renderer_GL33) RenderLUTPart(distribution int32, cubeTex Texture, lutTex Texture, sampleCount, y, rows int32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GL33)
 	lutTexture := lutTex.(*Texture_GL33)
 	textureSize := lutTexture.width
@@ -2424,14 +2550,33 @@ func (r *Renderer_GL33) RenderLUT(distribution int32, cubeTex Texture, lutTex Te
 	// Reuses the same unit as "cubeMap" but a different target
 	// GL tracks those separately, so this doesn't disturb the cube map sampling used below
 	r.bindTextureToUnitForced(int32(unit), gl.TEXTURE_2D, lutTexture, 0)
-	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, lutTexture.width, lutTexture.height, 0, gl.RGBA, gl.FLOAT, nil)
+	if y == 0 {
+		gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, lutTexture.width, lutTexture.height, 0, gl.RGBA, gl.FLOAT, nil)
+	}
 
 	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lutTexture.handle, 0)
-	gl.Clear(gl.COLOR_BUFFER_BIT)
-	gl.DrawArrays(gl.TRIANGLE_STRIP, 0, 4)
+	r.drawEnvRows(textureSize, y, rows)
 
 	r.bindVertexArray(0)
 	gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo)
+}
+
+// Clears and draws the bound lighting target, limited to some rows when rows isn't negative
+func (r *Renderer_GL33) drawEnvRows(size, y, rows int32) {
+	if rows >= 0 {
+		// The scissor cache keeps tracking the normal drawing, so the state is put back afterwards
+		gl.Enable(gl.SCISSOR_TEST)
+		gl.Scissor(0, y, size, rows)
+		defer func() {
+			rect := r.scissorRect
+			gl.Scissor(rect[0], rect[1], rect[2], rect[3])
+			if !r.scissorEnabled {
+				gl.Disable(gl.SCISSOR_TEST)
+			}
+		}()
+	}
+	gl.Clear(gl.COLOR_BUFFER_BIT)
+	gl.DrawArrays(gl.TRIANGLE_STRIP, 0, 4)
 }
 
 func (r *Renderer_GL33) PerspectiveProjectionMatrix(angle, aspect, near, far float32) mgl.Mat4 {
