@@ -2096,6 +2096,11 @@ func loadWorkerCount() int {
 	return min(12, max(1, runtime.GOMAXPROCS(0)/2))
 }
 
+// Threads that can decode at once, keeping one for the main thread
+func decodeThreadCount() int {
+	return max(1, runtime.GOMAXPROCS(0)-1)
+}
+
 // Runs a loop on several threads and returns the first error. On the main thread, it keeps running queued tasks
 func parallelFor(n, workers int, onMainThread bool, f func(i int) error) error {
 	var next atomic.Int64
