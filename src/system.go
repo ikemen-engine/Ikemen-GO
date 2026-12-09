@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -1297,6 +1298,11 @@ func (s *System) dropCanceledLoadData() {
 		}
 	}
 drained:
+	s.releaseLoadedData()
+}
+
+// Drops the loaded characters and stages, so nothing of them stays in memory
+func (s *System) releaseLoadedData() {
 	s.loadMutex.Lock()
 	defer s.loadMutex.Unlock()
 
@@ -1313,6 +1319,9 @@ drained:
 		s.cgi[i].palettedata = nil
 		s.cgi[i].snd = nil
 		s.cgi[i].states = nil
+		// Animations point to the SFF, and fonts have their own
+		s.cgi[i].animTable = NewAnimationTable()
+		s.cgi[i].fnt = make(map[int]*Fnt)
 		s.chars[i] = nil
 		s.cgi[i].palno = -1
 	}
@@ -1324,6 +1333,37 @@ drained:
 	s.stageList = make(map[int32]*Stage)
 	s.stageModelUploaded = nil
 	s.stageLoop = false
+}
+
+// Frees everything the last game mode loaded, when going back to the menus
+func (s *System) unloadMatch() {
+	if !s.loader.hasLoaded {
+		return
+	}
+	s.loader.hasLoaded = false
+	s.loader.reset()
+	s.clearPreloadedChars()
+	// Helpers, projectiles, explods and every list that still points to the characters
+	s.resetMatchData(true)
+	s.charList.clear()
+	s.workingChar = nil
+	// Lua functions expect a character here
+	s.debugWC = newChar(0, 0)
+	// Lifebars, victory and dialogue portraits and the last frame's draw lists hold character sprites
+	s.fightScreen.releaseCharData()
+	s.clearSpriteData()
+	// Old entries past the length would keep their sprites and SFFs alive
+	clear(s.spriteList[:cap(s.spriteList)])
+	clear(s.shadowList[:cap(s.shadowList)])
+	clear(s.reflectionList[:cap(s.reflectionList)])
+	s.motif.vi.clear(&s.motif)
+	s.motif.di.clear(&s.motif)
+	s.hitDetectionSort, s.projectileTradeSort = nil, nil
+	s.releaseLoadedData()
+	s.roundBackup = RoundStartBackup{}
+	s.matchBackup = RoundStartBackup{}
+	// The garbage collector would give the memory back to the system only over minutes
+	debug.FreeOSMemory()
 }
 
 func (s *System) loadCancel() {
@@ -2879,7 +2919,6 @@ func (s *System) runIntroSkip() {
 	}
 }
 
-// TODO: Maybe these could get a more thorough clear between matches, to prevent holding onto previous character sprites
 func (s *System) clearSpriteData() {
 	// Main sprites
 	s.spriteList = s.spriteList[:0]
@@ -6064,6 +6103,7 @@ type Loader struct {
 	cancelCh   chan struct{}
 	cancelOnce sync.Once
 	uploaded   atomic.Bool // Set once the last load's texture uploads have run
+	hasLoaded  bool        // Set when a load starts, cleared by unloadMatch
 }
 
 // Reports if a load is running, or has finished but its textures are still being uploaded
@@ -7147,6 +7187,7 @@ func (l *Loader) runTread() bool {
 	l.cancelCh = make(chan struct{})
 	l.cancelOnce = sync.Once{}
 	l.state = LS_Loading
+	l.hasLoaded = true
 	SafeGo(func() {
 		l.load()
 	})
