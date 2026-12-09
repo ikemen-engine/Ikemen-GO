@@ -964,7 +964,10 @@ func (s *System) await(fps int) bool {
 		defer gfx.BeginFrame(sys.netConnection == nil)
 	}
 
+	// Uploads outside frames, like the boot preload, would skew the measured speed
+	uploaded := uploadedSpriteBytes.Load()
 	s.runMainThreadTaskFor(mainThreadTaskFrameBudget)
+	updateSpriteUploadLimit(uploadedSpriteBytes.Load() - uploaded)
 
 	now := time.Now()
 	diff := s.redrawWait.nextTime.Sub(now)
@@ -1336,6 +1339,8 @@ func (s *System) dropCanceledLoadData() {
 		}
 	}
 drained:
+	// The dropped uploads never run, so they no longer wait either
+	pendingSpriteUploadBytes.Store(0)
 	s.releaseLoadedData()
 }
 
