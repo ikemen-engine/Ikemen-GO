@@ -2630,6 +2630,8 @@ func systemScriptInit(l *lua.LState) {
 				}
 				sys.await(sys.gameRenderSpeed())
 			}
+			// Frames run only part of the queued uploads, so finish them before the match starts
+			sys.runMainThreadTask()
 			runtime.GC()
 			return nil
 		}
@@ -2853,6 +2855,8 @@ func systemScriptInit(l *lua.LState) {
 							l.RaiseError(err.Error())
 						}
 					}
+					// Frames run only part of the queued uploads, so finish the incoming member's textures first
+					sys.runMainThreadTask()
 					sys.activateNextTurnsFighters()
 				} else {
 					// Legacy Turns behavior: reload the next fighter between rounds.
@@ -3723,7 +3727,7 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "loading", func(l *lua.LState) int {
-		l.Push(lua.LBool(sys.loader.state == LS_Loading))
+		l.Push(lua.LBool(sys.loader.busy()))
 		return 1
 	})
 	luaRegister(l, "loadIni", func(l *lua.LState) int {
