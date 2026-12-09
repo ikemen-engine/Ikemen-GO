@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -984,6 +985,49 @@ func (s *Sprite) GetPalTex(pl *PaletteList) Texture {
 	return pl.PalTex[mapIdx]
 }
 
+// Decoding pauses while too many sprites wait for upload. The limit follows the measured upload speed
+const (
+	minPendingSpriteUploadBytes = 64 << 20
+	maxPendingSpriteUploadBytes = 256 << 20
+)
+
+var (
+	pendingSpriteUploadBytes atomic.Int64 // Decoded, not uploaded yet
+	pendingSpriteUploadLimit atomic.Int64 // The minimum applies until the first frame is measured
+	uploadedSpriteBytes      atomic.Int64 // Total so far, to measure the upload speed
+	spriteUploadsPerFrame    int64        // Average, main thread only
+)
+
+func spriteUploaded(n int64) {
+	pendingSpriteUploadBytes.Add(-n)
+	uploadedSpriteBytes.Add(n)
+}
+
+// Sets the limit to about 8 frames of uploads, so the main thread doesn't run out of work
+func updateSpriteUploadLimit(n int64) {
+	// A frame that ran out of uploads underrates the speed, so it only counts if it raises the average
+	if n == 0 || pendingSpriteUploadBytes.Load() == 0 && n <= spriteUploadsPerFrame {
+		return
+	}
+	if spriteUploadsPerFrame == 0 {
+		spriteUploadsPerFrame = n
+	} else {
+		spriteUploadsPerFrame += (n - spriteUploadsPerFrame) / 8
+	}
+	pendingSpriteUploadLimit.Store(min(max(8*spriteUploadsPerFrame, minPendingSpriteUploadBytes), maxPendingSpriteUploadBytes))
+}
+
+// Waits while too many decoded sprites wait for upload. Not for the main thread, as it does the uploads
+func waitForSpriteUploads() {
+	for !loadingCanceled() {
+		limit := max(pendingSpriteUploadLimit.Load(), minPendingSpriteUploadBytes)
+		if pendingSpriteUploadBytes.Load() <= limit {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (s *Sprite) SetPxl(px []byte) {
 	if len(px) == 0 {
 		return
@@ -991,8 +1035,10 @@ func (s *Sprite) SetPxl(px []byte) {
 	if int64(len(px)) != int64(s.Size[0])*int64(s.Size[1]) {
 		return
 	}
+	pending := int64(len(px))
+	pendingSpriteUploadBytes.Add(pending)
 	sys.mainThreadTask <- func() {
-
+		defer spriteUploaded(pending)
 		if s.textureAtlas != nil && int32(s.Size[0]) < s.textureAtlas.textureSize/2 && int32(s.Size[1]) < s.textureAtlas.textureSize/2 {
 			// Pack into texture atlas
 			textureIndex := -1
@@ -1037,7 +1083,10 @@ func (s *Sprite) SetRaw(data []byte, sprWidth int32, sprHeight int32, sprDepth i
 			data[i+2] = uint8((uint32(data[i+2]) * 0x101 * uint32(a) / 0xff) >> 8)
 		}
 	}
+	pending := int64(len(data))
+	pendingSpriteUploadBytes.Add(pending)
 	sys.mainThreadTask <- func() {
+		defer spriteUploaded(pending)
 		if s.textureAtlas != nil && int32(sprWidth) < s.textureAtlas.textureSize/2 && int32(sprHeight) < s.textureAtlas.textureSize/2 {
 			// Pack into texture atlas
 			var data32 []byte
@@ -1919,7 +1968,8 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 	var prev *Sprite
 	shofs := int64(s.header.FirstSpriteHeaderOffset)
 	// Sprites decode on other threads while the file is read. Links are set up after, to get the finished textures
-	dec := newSffDecoder(isMainThread)
+	// Characters and stages load off the main thread, so their decoding can wait for uploads
+	dec := newSffDecoder(isMainThread, !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage))
 	defer dec.finish()
 	var decodeJobs []*sffDecodeJob
 	var links [][2]int
@@ -2032,21 +2082,25 @@ type sffDecoder struct {
 	wg           sync.WaitGroup
 	canceled     atomic.Bool
 	isMainThread bool
+	throttle     bool // waits while too many decoded sprites wait for upload
 	finishOnce   sync.Once
 }
 
-func newSffDecoder(isMainThread bool) *sffDecoder {
+func newSffDecoder(isMainThread, throttle bool) *sffDecoder {
 	workers := loadWorkerCount()
 	if isMainThread {
 		// The main thread only reads the file, so all the other threads can decode
 		workers = max(1, runtime.NumCPU()-1)
 	}
-	d := &sffDecoder{jobs: make(chan *sffDecodeJob, 4*workers), isMainThread: isMainThread}
+	d := &sffDecoder{jobs: make(chan *sffDecodeJob, 4*workers), isMainThread: isMainThread, throttle: throttle}
 	for w := 0; w < workers; w++ {
 		d.wg.Add(1)
 		SafeGo(func() {
 			defer d.wg.Done()
 			for j := range d.jobs {
+				if d.throttle {
+					waitForSpriteUploads()
+				}
 				if loadingCanceled() {
 					d.canceled.Store(true)
 				}
