@@ -187,7 +187,7 @@ func (r *Renderer_GL33) bindTextureToUnit(unit int32, target uint32, tex *Textur
 	var root *Texture_GL33
 	if tex != nil {
 		handle = tex.handle
-		root = tex.root
+		root = tex.owner()
 	}
 
 	cur := &r.boundTex[unit]
@@ -210,7 +210,7 @@ func (r *Renderer_GL33) bindTextureToUnitForced(unit int32, target uint32, tex *
 	var root *Texture_GL33
 	if tex != nil {
 		handle = tex.handle
-		root = tex.root
+		root = tex.owner()
 	}
 
 	gl.ActiveTexture(gl.TEXTURE0 + uint32(unit))
@@ -230,8 +230,16 @@ type Texture_GL33 struct {
 	uvst   [4]float32
 	filter bool
 	handle uint32 // GL side handle
-	// Texture that owns the handle. Atlas sub-textures share it
+	// Texture that owns the handle, for atlas sub-textures and palette slots. Nil when it owns it
 	root *Texture_GL33
+}
+
+// Returns the texture that owns the handle. Owners leave root nil, as pointing to themselves blocks the finalizer
+func (t *Texture_GL33) owner() *Texture_GL33 {
+	if t.root != nil {
+		return t.root
+	}
+	return t
 }
 
 // Helper that wraps the actual GL call to generate a texture
@@ -248,7 +256,6 @@ func (r *Renderer_GL33) generateTexture(width, height, depth int32, filter bool)
 		filter: filter,
 		handle: h,
 	}
-	tex.root = tex
 
 	runtime.SetFinalizer(tex, func(t *Texture_GL33) {
 		sys.mainThreadTask <- func() {
@@ -273,7 +280,7 @@ func (r *Renderer_GL33) newTexture(width, height, depth int32, filter bool) (Tex
 
 func (r *Renderer_GL33) newPaletteTexture(slot [2]uint32, offset [2]int32, uvst [4]float32) Texture {
 	parent := (*(sys.palTexture.textures[slot[0]])).(*Texture_GL33)
-	t := &Texture_GL33{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.root}
+	t := &Texture_GL33{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.owner()}
 	runtime.SetFinalizer(t, func(t *Texture_GL33) {
 		sys.mainThreadTask <- func() {
 			sys.palTexture.emptySlot.PushFront(slot)
@@ -284,7 +291,7 @@ func (r *Renderer_GL33) newPaletteTexture(slot [2]uint32, offset [2]int32, uvst 
 
 func (r *Renderer_GL33) newSubTexture(tex Texture, width, height int32, uvst [4]float32) Texture {
 	p := tex.(*Texture_GL33)
-	t := &Texture_GL33{width: width, height: height, depth: p.depth, uvst: uvst, filter: p.filter, handle: p.handle, root: p.root}
+	t := &Texture_GL33{width: width, height: height, depth: p.depth, uvst: uvst, filter: p.filter, handle: p.handle, root: p.owner()}
 	return t
 }
 
@@ -2262,7 +2269,7 @@ func (r *Renderer_GL33) SetTextureSub(uMap map[string]int32, tMap map[string]int
 
 		// Look for a hit or the oldest slot
 		for i, bound := range r.boundTex {
-			if bound.tex == t.root {
+			if bound.tex == t.owner() {
 				r.texCacheLastUsed[i] = r.texCacheTimer
 				r.SetUniformISub(loc, int32(i))
 				return
