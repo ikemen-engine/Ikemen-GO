@@ -5083,51 +5083,7 @@ type Select struct {
 	sdefOverwrite      string
 	music              Music
 	gameParams         *GameParams
-	preloadMu          sync.Mutex
-	preloadCond        *sync.Cond
-	preloadWorkerRun   bool
-	preloadOrder       int64
-	charPreload        []PreloadEntry
-	stagePreload       []PreloadEntry
 	preloadStarted     bool
-}
-
-type PreloadState int32
-
-const (
-	PS_Idle PreloadState = iota
-	PS_Queued
-	PS_Loading
-	PS_Ready
-	//PS_Error // We simply crash when preloading invalid assets
-)
-
-func (ps PreloadState) String() string {
-	switch ps {
-	case PS_Idle:
-		return "idle"
-	case PS_Queued:
-		return "queued"
-	case PS_Loading:
-		return "loading"
-	case PS_Ready:
-		return "ready"
-		// case PS_Error:
-		// return "error"
-	}
-	return "idle"
-}
-
-const (
-	PreloadPriorityLow  = 1
-	PreloadPriorityHigh = 2
-)
-
-type PreloadEntry struct {
-	State    PreloadState
-	Priority int
-	Order    int64
-	//Err      string
 }
 
 func newSelect() *Select {
@@ -5145,249 +5101,12 @@ func newSelect() *Select {
 	}
 }
 
-func (s *Select) initPreloadSync() {
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if s.preloadCond == nil {
-		s.preloadCond = sync.NewCond(&s.preloadMu)
-	}
-}
-
-func (s *Select) ensurePreloadWorker() {
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	if s.preloadWorkerRun {
-		s.preloadMu.Unlock()
-		return
-	}
-	s.preloadWorkerRun = true
-	s.preloadMu.Unlock()
-	SafeGo(func() {
-		s.preloadWorkerLoop()
-	})
-}
-
-func (s *Select) ensureCharPreloadSlot(ref int) {
-	if ref < 0 {
-		return
-	}
-	for len(s.charPreload) <= ref {
-		s.charPreload = append(s.charPreload, PreloadEntry{})
-	}
-}
-
-func (s *Select) ensureStagePreloadSlot(ref int) {
-	if ref <= 0 {
-		return
-	}
-	idx := ref - 1
-	for len(s.stagePreload) <= idx {
-		s.stagePreload = append(s.stagePreload, PreloadEntry{})
-	}
-}
-
-func (s *Select) QueueCharPreload(ref int, priority int) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return
-	}
-	if ref < 0 || ref >= len(s.charlist) {
-		return
-	}
-	s.initPreloadSync()
-	s.ensurePreloadWorker()
-	s.preloadMu.Lock()
-	defer func() {
-		s.preloadCond.Broadcast()
-		s.preloadMu.Unlock()
-	}()
-	s.ensureCharPreloadSlot(ref)
-	e := &s.charPreload[ref]
-	if e.State == PS_Ready {
-		return
-	}
-	if e.State == PS_Loading {
-		e.Priority = priority
-		return
-	}
-	if e.State == PS_Idle { // || e.State == PS_Error {
-		e.State = PS_Queued
-	}
-	if e.Priority == priority {
-		return
-	}
-	e.Priority = priority
-	if priority <= PreloadPriorityLow {
-		e.Order = 0
-	} else {
-		s.preloadOrder++
-		e.Order = s.preloadOrder
-	}
-}
-
-func (s *Select) QueueStagePreload(ref int, priority int) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return
-	}
-	if ref <= 0 || ref > len(s.stagelist) {
-		return
-	}
-	s.initPreloadSync()
-	s.ensurePreloadWorker()
-	s.preloadMu.Lock()
-	defer func() {
-		s.preloadCond.Broadcast()
-		s.preloadMu.Unlock()
-	}()
-	s.ensureStagePreloadSlot(ref)
-	e := &s.stagePreload[ref-1]
-	if e.State == PS_Ready {
-		return
-	}
-	if e.State == PS_Loading {
-		e.Priority = priority
-		return
-	}
-	if e.State == PS_Idle { // || e.State == PS_Error {
-		e.State = PS_Queued
-	}
-	if e.Priority == priority {
-		return
-	}
-	e.Priority = priority
-	if priority <= PreloadPriorityLow {
-		e.Order = 0
-	} else {
-		s.preloadOrder++
-		e.Order = s.preloadOrder
-	}
-}
-
-func (s *Select) CharPreloadStatus(ref int) PreloadState { // (PreloadState, string) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return PS_Ready //, ""
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if ref < 0 || ref >= len(s.charPreload) {
-		return PS_Idle //, ""
-	}
-	return s.charPreload[ref].State //, s.charPreload[ref].Err
-}
-
-func (s *Select) StagePreloadStatus(ref int) PreloadState { // (PreloadState, string) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return PS_Ready //, ""
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if ref <= 0 || ref-1 >= len(s.stagePreload) {
-		return PS_Idle //, ""
-	}
-	return s.stagePreload[ref-1].State //, s.stagePreload[ref-1].Err
-}
-
-func (s *Select) AllPreloadsReady() bool {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return true
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	for _, e := range s.charPreload {
-		switch e.State {
-		case PS_Queued, PS_Loading:
-			return false
-		}
-	}
-	for _, e := range s.stagePreload {
-		switch e.State {
-		case PS_Queued, PS_Loading:
-			return false
-		}
-	}
-	return true
-}
-
-func (s *Select) preloadWorkerLoop() {
-	s.initPreloadSync()
-	for {
-		s.preloadMu.Lock()
-		for {
-			kind := ""
-			ref := -1
-			bestPriority := -1
-			bestOrder := int64(-1)
-			for i, e := range s.charPreload {
-				if e.State != PS_Queued {
-					continue
-				}
-				if e.Priority > bestPriority || (e.Priority == bestPriority && e.Order > bestOrder) {
-					bestPriority = e.Priority
-					bestOrder = e.Order
-					kind = "char"
-					ref = i
-				}
-			}
-			for i, e := range s.stagePreload {
-				if e.State != PS_Queued {
-					continue
-				}
-				if e.Priority > bestPriority || (e.Priority == bestPriority && e.Order > bestOrder) {
-					bestPriority = e.Priority
-					bestOrder = e.Order
-					kind = "stage"
-					ref = i + 1
-				}
-			}
-			if ref >= 0 {
-				if kind == "char" {
-					s.charPreload[ref].State = PS_Loading
-					//s.charPreload[ref].Err = ""
-				} else {
-					s.stagePreload[ref-1].State = PS_Loading
-					//s.stagePreload[ref-1].Err = ""
-				}
-				s.preloadMu.Unlock()
-
-				var err error
-				if kind == "char" {
-					err = s.preloadCharAssets(ref)
-				} else {
-					err = s.preloadStageAssets(ref)
-				}
-
-				// Panic before relocking, otherwise the main thread deadlocks on preloadMu and never shows the error
-				if err != nil {
-					panic(fmt.Sprintf("Preloading error: %s", err))
-				}
-
-				s.preloadMu.Lock()
-
-				if kind == "char" {
-					s.charPreload[ref].State = PS_Ready
-				} else {
-					s.stagePreload[ref-1].State = PS_Ready
-				}
-				s.preloadCond.Broadcast()
-				break
-			}
-			s.preloadCond.Wait()
-		}
-		s.preloadMu.Unlock()
-	}
-}
-
-// Called once after modules load. In BootLoadingMode 0 it preloads the chars and stages added so far.
+// Called once after modules load. Preloads the chars and stages added so far.
 func (s *Select) StartPreloads() {
 	if s.preloadStarted {
 		return
 	}
 	s.preloadStarted = true
-	if sys.cfg.Config.BootLoadingMode > 0 {
-		return
-	}
 	for i := range s.charlist {
 		if !s.charlist[i].deferPreload {
 			continue
@@ -5501,13 +5220,11 @@ func (s *Select) preloadCharAssets(ref int) error {
 		}
 	}
 
-	s.preloadMu.Lock()
 	dst := &s.charlist[ref]
 	dst.sff = localSff
 	dst.anims = localAnims
 	dst.pal = sc.pal
 	dst.pal_files = sc.pal_files
-	s.preloadMu.Unlock()
 	return nil
 }
 
@@ -5570,11 +5287,9 @@ func (s *Select) preloadStageAssets(ref int) error {
 		localAnims.updateSff(localSff)
 	}
 
-	s.preloadMu.Lock()
 	dst := &s.stagelist[ref-1]
 	dst.sff = localSff
 	dst.anims = localAnims
-	s.preloadMu.Unlock()
 	return nil
 }
 
@@ -5980,14 +5695,14 @@ func (s *Select) AddChar(def string) *SelectChar {
 	if len(sprite_orig) > 0 {
 		sc.preloadSprite = sprite_orig
 	}
-	if sys.cfg.Config.BootLoadingMode > 0 || !s.preloadStarted {
-		// Placeholder, real assets are loaded later
+	if !s.preloadStarted {
+		// Placeholder, real assets are loaded by StartPreloads
 		sc.sff = newSff(SffTypeChar)
 		sc.anims.updateSff(sc.sff)
 		for k := range s.charSpritePreload {
 			sc.anims.addSprite(sc.sff, k[0], k[1])
 		}
-		sc.deferPreload = sys.cfg.Config.BootLoadingMode == 0
+		sc.deferPreload = true
 	} else {
 		if err := s.preloadCharAssets(len(s.charlist) - 1); err != nil {
 			panic(fmt.Errorf("failed to preload %v: %v", sc.def, err))
@@ -6114,14 +5829,7 @@ func (s *Select) AddStage(def string) (*SelectStage, error) {
 	if spr != "" {
 		ss.preloadSprite = spr
 	}
-	if sys.cfg.Config.BootLoadingMode > 0 {
-		ss.sff = newSff(SffTypeStage)
-		ss.anims.updateSff(ss.sff)
-		for k := range s.stageSpritePreload {
-			ss.anims.addSprite(ss.sff, k[0], k[1])
-		}
-		s.ensureStagePreloadSlot(len(s.stagelist))
-	} else if !s.preloadStarted {
+	if !s.preloadStarted {
 		// Placeholder, real assets are loaded by StartPreloads
 		ss.sff = newSff(SffTypeStage)
 		ss.anims.updateSff(ss.sff)
