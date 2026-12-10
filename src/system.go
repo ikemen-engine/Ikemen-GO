@@ -5020,6 +5020,13 @@ type SelectPortrait struct {
 	scale  *[2]float32
 }
 
+func (p SelectPortrait) sprite(sff *Sff) *Sprite {
+	if len(p.spr) != 2 || sff == nil {
+		return nil
+	}
+	return sff.GetSprite(uint16(p.spr[0]), uint16(p.spr[1]))
+}
+
 func (p SelectPortrait) transform(offset, scale [2]float32) ([2]float32, [2]float32) {
 	if p.offset != nil {
 		offset = *p.offset
@@ -5440,7 +5447,11 @@ func (s *Select) preloadCharAssets(ref int) error {
 	localAnims := NewPreloadedAnims()
 	listSpr := maps.Clone(s.charSpritePreload)
 	listAnim := maps.Clone(s.charAnimPreload)
-	for _, portrait := range sc.portraits {
+	for portraitKey, portrait := range sc.portraits {
+		// Active lifebar portraits use the character's fully loaded SFF and AIR
+		if portraitKey == "lifebar.face" {
+			continue
+		}
 		if len(portrait.spr) > 0 {
 			listSpr[[2]uint16{uint16(portrait.spr[0]), uint16(portrait.spr[1])}] = true
 		}
@@ -5811,7 +5822,7 @@ func readSffPaletteKey(value string) ([2]uint16, bool) {
 	return [2]uint16{uint16(g), uint16(n)}, gErr == nil && nErr == nil
 }
 
-func readSelectPortrait(section IniSection, portraitKey string) SelectPortrait {
+func readSelectPortrait(section IniSection, portraitKey string, allowAnim bool) SelectPortrait {
 	var params AnimationCharPreloadProperties
 	read := func(name string) bool {
 		key := portraitKey + "." + name
@@ -5824,7 +5835,7 @@ func readSelectPortrait(section IniSection, portraitKey string) SelectPortrait {
 		return ok && setFieldValue(field, value, property.Tag.Get("default"), key, "", "") == nil
 	}
 	var portrait SelectPortrait
-	if read("anim") && len(params.Anim) == 1 && params.Anim[0] >= 0 {
+	if allowAnim && read("anim") && len(params.Anim) == 1 && params.Anim[0] >= 0 {
 		portrait.anim = params.Anim
 	}
 	if read("spr") && len(params.Spr) == 2 && params.Spr[0] >= 0 && params.Spr[0] < 0xFFFF && params.Spr[1] >= 0 && params.Spr[1] <= 0xFFFF {
@@ -5965,31 +5976,33 @@ func (s *Select) AddChar(def string) *SelectChar {
 				}
 			}
 
-		case "select ", "vs ", "victory ", "hiscore ":
+		case "select ", "vs ", "victory ", "hiscore ", "lifebar":
 			sub := strings.TrimSpace(subname)
 			section := "screen"
 			if baseName == "hiscore " {
 				section = "info"
 			}
-			if !strings.EqualFold(sub, section) && !(baseName == "select " && strings.EqualFold(sub, "portraits")) {
+			if baseName != "lifebar" && !strings.EqualFold(sub, section) && !(baseName == "select " && strings.EqualFold(sub, "portraits")) {
 				continue
 			}
 			if localized, exists := portraitSections[baseName]; exists && (localized || !isLan) {
 				continue
 			}
 			portraitSections[baseName] = isLan
-			roles := []string{"face"}
-			if baseName != "hiscore " {
-				roles = append(roles, "face2")
-			}
+			portraitKeys := []string{"face"}
 			prefix := strings.TrimSpace(baseName) + "."
-			if baseName == "select " {
-				roles = append(roles, "portrait", "face.done", "face2.done", "palmenu.preview", "palmenu.preview2")
+			switch baseName {
+			case "select ":
+				portraitKeys = append(portraitKeys, "face2", "portrait", "face.done", "face2.done", "palmenu.preview", "palmenu.preview2")
 				prefix = ""
+			case "vs ", "victory ":
+				portraitKeys = append(portraitKeys, "face2")
+			case "lifebar":
+				portraitKeys = append(portraitKeys, "teammate.face")
 			}
-			for _, role := range roles {
-				portrait := readSelectPortrait(isec, role)
-				key := prefix + role
+			for _, portraitKey := range portraitKeys {
+				portrait := readSelectPortrait(isec, portraitKey, portraitKey != "teammate.face")
+				key := prefix + portraitKey
 				if len(portrait.anim) == 0 && len(portrait.spr) == 0 && portrait.offset == nil && portrait.scale == nil {
 					delete(sc.portraits, key)
 					continue
@@ -6980,6 +6993,7 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 	nm.teammate_name_strings = make([]string, nsel)
 	fa.teammate_face = make([]*Sprite, nsel)
 	fa.teammate_scale = make([]float32, nsel)
+	fa.teammate_lays = make([]Layout, nsel)
 	fa.teammate_face_pfx = make([]*PalFX, nsel)
 
 	// Wait for texture uploads before we clone the portraits. Fixes quick VS
@@ -6995,8 +7009,16 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 		// Calculate portrait scale
 		fa.teammate_scale[i] = sc.portraitscale * 320 / float32(sc.localcoord[0])
 
+		override := sc.portraits["lifebar.teammate.face"]
+		lay := fa.teammate_face_lay
+		lay.offset, lay.scale = override.transform(lay.offset, lay.scale)
+		fa.teammate_lays[i] = lay
+
 		// Get the sprite from the teammate's SFF
-		origSpr := sc.sff.GetSprite(uint16(fa.teammate_face_spr[0]), uint16(fa.teammate_face_spr[1]))
+		origSpr := override.sprite(sc.sff)
+		if origSpr == nil {
+			origSpr = sc.sff.GetSprite(uint16(fa.teammate_face_spr[0]), uint16(fa.teammate_face_spr[1]))
+		}
 		if origSpr == nil {
 			continue
 		}

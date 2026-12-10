@@ -465,6 +465,23 @@ face.spr = 9000, 11
 face.scale = 0.4, 0.4
 ```
 
+## <a name="def_lifebar">[Lifebar]</a> (nightly build only)
+
+This section can override the character's portrait in any player slot. The lifebar tries the DEF's `face.anim`, then `face.spr`, then the assets configured in `fight.def`. An animation is an AIR action number. A sprite is an SFF `group, number` pair.
+`face.offset` and `face.scale` independently replace the corresponding values from `fight.def`. The slot position, palette sharing and other lifebar settings still apply.
+For portraits of waiting or defeated teammates in Turns, use `teammate.face.spr`, `teammate.face.offset` and `teammate.face.scale`. The teammate slot and spacing still come from `fight.def`.
+
+```ini
+[Lifebar]
+face.anim = 0
+face.spr = 9000, 10
+face.offset = 8, 24
+face.scale = 0.5, 0.5
+teammate.face.spr = 9000, 10
+```
+
+[RemapSprite](State-controllers-(new).md#new_remapsprite) acts on the override sprite or the sprites used by the action. A remap of the original `fight.def` portrait sprite also works. For a static override, a remap of the override sprite takes priority. If an overridden action uses the original sprite in its frames, the remap applies to those frames. Otherwise, the remapped original sprite is displayed while that remap is active. A remap back to its original sprite clears the replacement.
+
 ## <a name="def_map">[Map]</a>
 
 This variant of associative array allows to link a string and a float value for each character. This can be used as a variable, as a tag, or as a flag for a specific technique. For example, a map can be set by adding the following description to the character def file:
