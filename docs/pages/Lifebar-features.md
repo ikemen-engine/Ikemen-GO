@@ -158,6 +158,10 @@ font assigned like this replaces default *counter.font* or *text.font* element, 
 
 ## <a name="existing_face">[Face] *(all variants)*</a>
 
+### <a name="existing_face_anim">Animated portraits</a> (nightly build only)
+
+`pX.face.anim` plays an action from the character's AIR file. The portrait starts at the beginning of the action each round and uses the same layout and palette settings as `pX.face.spr`. If the requested action is missing, the lifebar uses `pX.face.spr` when set.
+
 ### <a name="existing_face_darkenshare">Darken share</a>
 
 `pX.face.darkenshare`: set to 1 to make the portrait darken or not like the character during the effect of SuperPause `darken` parameter. If 0, the portrait will darken always. Defaults to 0 (Mugen 1.1 behavior).
