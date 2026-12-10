@@ -158,14 +158,14 @@ func newBgMusic() *bgMusic {
 // Value: ordered slice of candidates; Read() picks one at random.
 type Music map[string][]*bgMusic
 
-// HasPrefix reports whether a music prefix exists.
+// Reports whether a music prefix exists.
 func (m Music) HasPrefix(prefix string) bool {
 	nkey := normalizeMusicPrefix(prefix)
 	lst, ok := m[nkey]
 	return ok && len(lst) > 0
 }
 
-// Append merges another Music by concatenating candidate lists per prefix.
+// Merges another Music by concatenating candidate lists per prefix.
 // Use when adding sources of equal or lower priority (e.g. stage.def base
 // then select.def stage params).
 func (m Music) Append(other Music) {
@@ -175,7 +175,7 @@ func (m Music) Append(other Music) {
 	}
 }
 
-// Override replaces candidate lists per prefix. Use when raising priority
+// Replaces candidate lists per prefix. Use when raising priority
 // (e.g. char select params over stage lists, or launchFight over all).
 func (m Music) Override(other Music) {
 	//fmt.Printf("[music] Override: applying %d prefix(es) onto %d existing\n", len(other), len(m))
@@ -206,7 +206,7 @@ func musicKeyPrefix(key string) string {
 	return normalizeMusicPrefix(prefix)
 }
 
-// matchSelection reuses or chooses an automatic match candidate.
+// Reuses or chooses an automatic match candidate.
 // Stored pointers preserve choices across overlapping source lists.
 func (m Music) matchSelection(key string) *bgMusic {
 	prefix := musicKeyPrefix(key)
@@ -253,7 +253,7 @@ func (m Music) matchSelection(key string) *bgMusic {
 	return bg
 }
 
-// AppendParams parses comma-separated "key=value" pairs (as passed from
+// Parses comma-separated "key=value" pairs (as passed from
 // Lua addChar/addStage/loadStart) and appends to the proper prefix list.
 func (m Music) AppendParams(entries []string) {
 	for _, c := range entries {
@@ -321,7 +321,7 @@ func (m Music) AppendParams(entries []string) {
 	}
 }
 
-// DebugDump prints a human-readable dump of the Music contents.
+// Prints a human-readable dump of the Music contents.
 func (m Music) DebugDump(label string) {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -343,7 +343,7 @@ func (m Music) DebugDump(label string) {
 	}
 }
 
-// Read resolves a concrete file and playback params for a key like
+// Resolves a concrete file and playback params for a key like
 // "round1.bgmusic" by using its prefix ("round1") and picking one random
 // candidate from the list.
 func (m Music) Read(key, def string) (string, int, int, int, int, int, float32, int) {
@@ -368,7 +368,7 @@ func (m Music) Read(key, def string) (string, int, int, int, int, int, float32, 
 	return bgm, loop, volume, loopstart, loopend, startposition, freqmul, loopcount
 }
 
-// Play opens the chosen track in the global BGM player.
+// Opens the chosen track in the global BGM player.
 func (m Music) Play(key, path string) bool {
 	track, loop, volume, loopstart, loopend, startposition, freqmul, loopcount := m.Read(key, path)
 	//fmt.Printf("[music] Play: key='%s' def='%s' -> track='%s'\n", key, path, track)
@@ -396,7 +396,7 @@ const (
 	BGMStateVictory                 // victory track chosen/playing
 )
 
-// tryPlay handles rollbacked automatic match music.
+// Handles rollbacked automatic match music.
 // A valid track completes the transition even if it is already playing.
 func (m Music) tryPlay(key, def string) bool {
 	nkey := normalizeMusicPrefix(key)
@@ -439,7 +439,7 @@ func (m Music) tryPlay(key, def string) bool {
 	return true
 }
 
-// act drives in-fight music state transitions:
+// Drives in-fight music state transitions:
 //   - At round start: final.bgmusic (if decisive) else round{N}.bgmusic
 //   - On leader low life: life.bgmusic
 //   - On decisive victory: victory.bgmusic

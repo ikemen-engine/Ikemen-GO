@@ -601,6 +601,14 @@ float
 trigger1 = CustomBoundRight > 200
 ```
 
+## <a name="new_customboundztop">CustomBoundZTop</a> (nightly build only)
+
+Returns the configured back Z boundary for the player as a float in world coordinates. Defaults to the stage's `topbound` in world coordinates when no custom Z boundary is active. Facing, character localcoord and camera clipping do not affect the result. See [CustomBoundSet](State-controllers-(new).md#new_customboundset).
+
+## <a name="new_customboundzbottom">CustomBoundZBottom</a> (nightly build only)
+
+Returns the configured front Z boundary for the player as a float in world coordinates. Defaults to the stage's `botbound` in world coordinates when no custom Z boundary is active. Facing, character localcoord and camera clipping do not affect the result. See [CustomBoundSet](State-controllers-(new).md#new_customboundset).
+
 ## <a name="new_debugmode">DebugMode</a>
 
 Returns information related to the debug mode.

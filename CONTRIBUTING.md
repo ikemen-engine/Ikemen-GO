@@ -25,10 +25,10 @@ A difference from M.U.G.E.N is not necessarily a bug. Some behavior may intentio
 
 ## <a name="feature"></a> Missing a Feature?
 
-You can *request* a new feature by [starting a discussion](#discussions) about it in our GitHub Repository.
+You can *request* a new feature by [starting a discussion][discussions] about it in our GitHub Repository.
 If you would like to *implement* a new feature, please consider the size of the change in order to determine the right steps to proceed:
 
-* For a **Major Feature**, first open a discussion and outline your proposal so that it can be discussed.
+* For a **Major Feature**, first open a [discussion][discussions] or bring it up on [our Discord server][discord] and outline your proposal so that it can be discussed.
   This process allows us to better coordinate our efforts, prevent duplication of work, and help you to craft the change so that it is successfully accepted into the project.
 
 * **Small Features** can be crafted and directly [submitted as a Pull Request](#submit-pr).
@@ -60,9 +60,11 @@ Only the latest stable minor release line is normally maintained. Exceptions may
 To keep the codebase consistent and accessible to all contributors, please follow these rules:
 
 - **Language:** All source code comments must be written in **English**.  
-- **Clarity:** Write clear, concise comments that explain the intent of the code, not just what it does.  
+- **Clarity:** Write clear, concise comments that explain the intent of the code, not just what it does. Keep them short and plain, usually 1-2 lines.  
+- **Comment style:** Don't start comments with the function's name.  
 - **Consistency:** Follow existing formatting and naming conventions in the project.  
 - **Simplicity:** Prefer straightforward, readable code over clever but hard-to-understand solutions.  
+- **Scope:** Keep a PR focused on its change. Don't rename, refactor or reformat unrelated code in it.  
 
 Additional style or formatting rules may be introduced over time; please check existing code for guidance when in doubt.
 
@@ -195,7 +197,7 @@ The `(<scope>)` portion of the title refers to the scope of changes, such as inp
 
 ### <a name="pr-summary"></a> Summary
 
-Use the summary field to provide a succinct description of the change:
+PR titles go into the automatically generated changelog, so the summary should describe the change clearly, even if that makes it longer than a commit title. Use it to describe the change:
 
 * use the imperative, present tense: "change" not "changed" nor "changes"
 * don't capitalize the first letter
@@ -208,9 +210,11 @@ Just as in the summary, use the imperative, present tense: "fix" not "fixed" nor
 Explain the motivation for the change in the commit message body. This commit message should explain _why_ you are making the change.
 You can include a comparison of the previous behavior with the new behavior in order to illustrate the impact of the change.
 
+Write normal sentences and paragraphs without breaking lines by hand.
+
 ### <a name="commit-footer"></a> Message Footer
 
-The footer can contain information about breaking changes and deprecations and is also the place to reference GitHub issues, discussions, and other PRs that this commit closes or is related to.
+The footer can contain information about breaking changes and deprecations and is also the place to reference GitHub issues, discussions, and other PRs that this commit closes or is related to. `Fixes #<issue number>` closes the issue automatically when the PR is merged.
 For example:
 
 ```
@@ -222,6 +226,8 @@ Fixes #<issue number>
 ## <a name="commit"></a> Commit Message Format
 
 Unlike pull requests, which are used for automatic generation of changelogs, there is no strict convention for commit titles. It is optional to follow the Conventional Commits specification described in the [PR Message Format](#pr).
+
+Commit titles should be at most 72 characters. As in PRs, write the body as normal sentences without manual line breaks, and add `Fixes #<issue number>` if the commit fixes an issue.
 
 ### Revert commits
 

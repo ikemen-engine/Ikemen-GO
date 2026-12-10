@@ -19,7 +19,7 @@ import (
 	"gopkg.in/ini.v1"
 )
 
-// ExecFunc executes a Lua function by name and returns its boolean result.
+// Executes a Lua function by name and returns its boolean result.
 func ExecFunc(l *lua.LState, funcName string) (bool, error) {
 	// Retrieve the Lua function by name
 	luaFunc := l.GetGlobal(funcName)
@@ -6318,12 +6318,21 @@ func systemScriptInit(l *lua.LState) {
 		// Find reference char
 		var nextChar *Char
 		if sys.debugDisplay {
+			// Cycle relative to the char currently shown
+			// A stored ID goes stale on hard reset or when the target is clamped
+			// https://github.com/ikemen-engine/Ikemen-GO/issues/4241
+			var curID int32 = -1
+			pn, hn := sys.debugRef[0], sys.debugRef[1]
+			if pn >= 0 && pn < len(sys.chars) && hn >= 0 && hn < len(sys.chars[pn]) &&
+				sys.chars[pn][hn] != nil {
+				curID = sys.chars[pn][hn].id
+			}
 			if reverse {
 				// Search backwards
 				for i := len(sorted) - 1; i >= 0; i-- {
 					c := sorted[i]
 					isEarlierPlayer := c.playerNo < sys.debugRef[0]
-					isSamePlayerLowerID := c.playerNo == sys.debugRef[0] && c.id < sys.debugLastID
+					isSamePlayerLowerID := c.playerNo == sys.debugRef[0] && c.id < curID
 					if isEarlierPlayer || isSamePlayerLowerID {
 						nextChar = c
 						break
@@ -6333,7 +6342,7 @@ func systemScriptInit(l *lua.LState) {
 				// Search for the first character that comes after the current one
 				for _, c := range sorted {
 					isLaterPlayer := c.playerNo > sys.debugRef[0]
-					isSamePlayerHigherID := c.playerNo == sys.debugRef[0] && c.id > sys.debugLastID
+					isSamePlayerHigherID := c.playerNo == sys.debugRef[0] && c.id > curID
 					if isLaterPlayer || isSamePlayerHigherID {
 						nextChar = c
 						break
@@ -6352,13 +6361,11 @@ func systemScriptInit(l *lua.LState) {
 		if nextChar != nil {
 			sys.debugRef[0] = nextChar.playerNo
 			sys.debugRef[1] = int(nextChar.helperIndex)
-			sys.debugLastID = nextChar.id
 			sys.debugDisplay = true
 		} else {
 			// If no "next" character exists in the remainder of the list, reset and close
 			sys.debugRef[0] = 0
 			sys.debugRef[1] = 0
-			sys.debugLastID = -1
 			sys.debugDisplay = false
 		}
 		return 0
@@ -7277,6 +7284,16 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(right))
 		return 1
 	})
+	luaRegister(l, "customBoundZTop", func(*lua.LState) int {
+		top, _ := sys.debugWC.customBounds.Z.values(sys.zmin, sys.zmax)
+		l.Push(lua.LNumber(top))
+		return 1
+	})
+	luaRegister(l, "customBoundZBottom", func(*lua.LState) int {
+		_, bottom := sys.debugWC.customBounds.Z.values(sys.zmin, sys.zmax)
+		l.Push(lua.LNumber(bottom))
+		return 1
+	})
 	luaRegister(l, "debugMode", func(*lua.LState) int {
 		switch strings.ToLower(strArg(l, 1)) {
 		case "accel":
@@ -7625,6 +7642,8 @@ func triggerFunctions(l *lua.LState) {
 			lv = lua.LNumber(c.ghv.damage)
 		case "guardcount":
 			lv = lua.LNumber(c.ghv.guardcount)
+		case "hit":
+			lv = lua.LBool(c.ghv.contact == MC_Hit)
 		case "hitcount":
 			lv = lua.LNumber(c.ghv.hitcount)
 		case "fallcount":
@@ -7676,7 +7695,7 @@ func triggerFunctions(l *lua.LState) {
 		case "hitid", "chainid":
 			lv = lua.LNumber(c.ghv.chainId())
 		case "guarded":
-			lv = lua.LBool(c.ghv.guarded)
+			lv = lua.LBool(c.ghv.contact == MC_Guarded)
 		case "isbound":
 			lv = lua.LBool(c.targetBinder() != nil)
 		case "fall":
@@ -7735,6 +7754,8 @@ func triggerFunctions(l *lua.LState) {
 			lv = lua.LNumber(c.ghv.teamside + 1)
 		case "redlife":
 			lv = lua.LNumber(c.ghv.redlife)
+		case "reversed":
+			lv = lua.LBool(c.ghv.contact == MC_Reversed)
 		case "score":
 			lv = lua.LNumber(c.ghv.score)
 		case "hitdamage":

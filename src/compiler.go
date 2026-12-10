@@ -78,6 +78,7 @@ func newCharCompiler() *CharCompiler {
 		"forcefeedback":      c.forceFeedback,
 		"gamemakeanim":       c.gameMakeAnim,
 		"gravity":            c.gravity,
+		"guarddef":           c.guardDef,
 		"helper":             c.helper,
 		"hitadd":             c.hitAdd,
 		"hitby":              c.hitBy,
@@ -400,6 +401,8 @@ var triggerMap = map[string]int{
 	"const1080p":         1,
 	"customboundleft":    1,
 	"customboundright":   1,
+	"customboundztop":    1,
+	"customboundzbottom": 1,
 	"debugmode":          1,
 	"decisiveround":      1,
 	"defence":            1,
@@ -2585,6 +2588,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		out.append(OC_ex3_, OC_ex3_customboundleft)
 	case "customboundright":
 		out.append(OC_ex3_, OC_ex3_customboundright)
+	case "customboundztop":
+		out.append(OC_ex3_, OC_ex3_customboundztop)
+	case "customboundzbottom":
+		out.append(OC_ex3_, OC_ex3_customboundzbottom)
 	case "displayname":
 		out.append(OC_const_, OC_const_displayname)
 	case "drawgame":
@@ -2820,6 +2827,8 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_damage
 		case "guardcount":
 			opc = OC_ex_gethitvar_guardcount
+		case "hit":
+			opc = OC_ex_gethitvar_hit
 		case "hitcount":
 			opc = OC_ex_gethitvar_hitcount
 		case "fallcount":
@@ -2896,6 +2905,10 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_fall_envshake_mul
 		case "fall.envshake.dir":
 			opc = OC_ex_gethitvar_fall_envshake_dir
+		case "fall.envshake.diradd":
+			opc = OC_ex_gethitvar_fall_envshake_diradd
+		case "fall.envshake.decay":
+			opc = OC_ex_gethitvar_fall_envshake_decay
 		case "attr":
 			opc = OC_ex_gethitvar_attr
 			isFlag = 1
@@ -2909,6 +2922,8 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			opc = OC_ex_gethitvar_playerno
 		case "redlife":
 			opc = OC_ex_gethitvar_redlife
+		case "reversed":
+			opc = OC_ex_gethitvar_reversed
 		case "score":
 			opc = OC_ex_gethitvar_score
 		case "hitdamage":
@@ -8573,7 +8588,7 @@ func (c *CharCompiler) stateCompileZSS(states map[int32]*StateBytecode, filename
 	return nil
 }
 
-// Compile a character definition file
+// Loads a character definition file and compiles its states
 func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int32]*StateBytecode, error) {
 	pn := p.playerNo
 	constants := gi.constants
@@ -8610,12 +8625,12 @@ func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int
 			// Read files section to find the command and state filenames
 			if files {
 				files = false
-				cmd, stcommon = decodeShiftJIS(is["cmd"]), decodeShiftJIS(is["stcommon"])
+				cmd, stcommon = is["cmd"], is["stcommon"]
 				re := regexp.MustCompile(`^st[0-9]*$`)
 				// Sorted starting with "st" and followed by "st<num>" in natural order
 				for _, v := range SortedKeys(is) {
 					if re.MatchString(v) {
-						st = append(st, decodeShiftJIS(is[v]))
+						st = append(st, is[v])
 					}
 				}
 

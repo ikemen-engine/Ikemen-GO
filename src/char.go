@@ -21,7 +21,6 @@ const (
 	SCF_ctrl SystemCharFlag = 1 << iota
 	SCF_disabled
 	SCF_dizzy
-	SCF_guard
 	SCF_guardbreak
 	SCF_ko
 	SCF_over_alive // Has reached win or lose poses
@@ -398,14 +397,25 @@ type CharSize struct {
 	pushfactor float32
 }
 
+// Mugen lacked proper height and pushboxes, so we must fill in the other boxes from the standing one
+func (cs *CharSize) deriveDefaultSizeBoxes() {
+	// Stand is the base for the others
+	s := cs.standbox
+	// Crouch is 25% shorter than stand
+	cs.crouchbox = [4]float32{s[0], s[1] * 3 / 4, s[2], s[3]}
+	// Air shifts stand 25% up, while keeping its specific width from the legacy constants
+	cs.airbox = [4]float32{cs.airbox[0], s[1] * 5 / 4, cs.airbox[2], s[3] + s[1]/4}
+	// Lying down is 50% shorter than stand
+	cs.downbox = [4]float32{s[0], s[1] / 2, s[2], s[3]}
+}
+
 func (cs *CharSize) init() {
 	*cs = CharSize{}
 	cs.xscale = 1
 	cs.yscale = 1
 	cs.standbox = [4]float32{-16, -60, 16, 0}
-	cs.crouchbox = [4]float32{-16, -60, 16, 0}
 	cs.airbox = [4]float32{-12, -60, 12, 0}
-	cs.downbox = [4]float32{-16, -60, 16, 0}
+	cs.deriveDefaultSizeBoxes()
 	cs.attack.dist.width = [...]float32{160, 0}
 	cs.attack.dist.height = [...]float32{1000, 1000}
 	cs.attack.dist.depth = [...]float32{4, 4}
@@ -965,16 +975,21 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 	ifierrset(&hd.guard_pausetime[0], hd.pausetime[0])
 	ifierrset(&hd.guard_pausetime[1], hd.pausetime[1])
 
-	// In Mugen this one acts diferent from the documentation
-	// Ikemen characters follow the documentation since it makes more sense
-	if gi.ikemenver[0] == 0 && gi.ikemenver[1] == 0 {
-		ifierrset(&hd.guard_hittime, hd.ground_slidetime)
-	} else {
-		ifierrset(&hd.guard_hittime, hd.ground_hittime)
-	}
+	ifierrset(&hd.guard_hittime, hd.ground_hittime)
 
-	ifierrset(&hd.guard_slidetime, hd.guard_hittime)
-	ifierrset(&hd.guard_ctrltime, hd.guard_slidetime)
+	// In Mugen this defaults to ground.slidetime instead of guard.hittime as documented
+	// Ikemen characters used to follow the documentation, but slidetime is independent from hittime, so this makes sense in retrospect
+	// Also of note that guard.slidetime controls stopping point
+	ifierrset(&hd.guard_slidetime, hd.ground_slidetime)
+
+	// This one is the biggest trap in Mugen's defaults
+	// hittime makes the char look unable to act, but ctrltime defaults to slidetime instead, so control returns early
+	// Ikemen characters default it to hittime so that control returns when the stun ends
+	if gi.ikemenver[0] == 0 && gi.ikemenver[1] == 0 {
+		ifierrset(&hd.guard_ctrltime, hd.guard_slidetime)
+	} else {
+		ifierrset(&hd.guard_ctrltime, hd.guard_hittime)
+	}
 	ifierrset(&hd.airguard_ctrltime, hd.guard_ctrltime)
 
 	ifnanset(&hd.guard_velocity[0], hd.ground_velocity[0])
@@ -1029,7 +1044,7 @@ func (hd *HitDef) finalizeParams(c *Char, proj *Projectile) {
 	ifnanset(&hd.air_cornerpush_veloff, hd.ground_cornerpush_veloff)
 	ifnanset(&hd.down_cornerpush_veloff, hd.ground_cornerpush_veloff)
 	ifnanset(&hd.guard_cornerpush_veloff, hd.ground_cornerpush_veloff)
-	ifnanset(&hd.airguard_cornerpush_veloff, hd.ground_cornerpush_veloff)
+	ifnanset(&hd.airguard_cornerpush_veloff, hd.guard_cornerpush_veloff)
 
 	// Use Mugen's arbitrary value or modern target-based friction
 	if legacyCornerpush {
@@ -1194,7 +1209,7 @@ type GetHitVar struct {
 	playerno             int
 	projid               int32
 	fallflag             bool
-	guarded              bool
+	contact              MoveContact // Mirror of MoveHit, MoveGuarded and MoveReversed
 	p2getp1state         bool
 	forcestand           bool
 	forcecrouch          bool
@@ -1256,6 +1271,7 @@ func (ghv *GetHitVar) reset(c *Char) {
 		fall_yvelocity:  -4.5 / originLs,
 		fall_zvelocity:  float32(math.NaN()),
 		keepstate:       false,
+		contact:         MC_None,
 		stand_friction:  float32(math.NaN()),
 		crouch_friction: float32(math.NaN()),
 	}
@@ -1380,6 +1396,7 @@ type HitOverride struct {
 	guardflag     int32
 	guardflag_not int32
 	keepState     bool
+	allowPalFX    bool
 	playerNo      int
 }
 
@@ -1740,7 +1757,18 @@ func (ai *AfterImage) isActive() bool {
 	return true
 }
 
-func (ai *AfterImage) recAndCue(sd *SpriteData, playerNo int, rec bool, hitpause bool) {
+// Record the current sprite. Runs once per tick from game logic, so drawing speed doesn't affect it
+func (ai *AfterImage) record(sd *SpriteData, rec bool, hitpause bool) {
+	if len(ai.imgs) <= 0 || ai.framegap <= 0 {
+		return
+	}
+	if rec || (hitpause && ai.ignorehitpause) {
+		ai.recAfterImg(sd, hitpause)
+	}
+}
+
+// Add the recorded images to the draw list. Doesn't record or step anything
+func (ai *AfterImage) cue(sd *SpriteData, playerNo int) {
 	cgi := sys.chars[playerNo][0].stOgi()
 	oldVer := cgi.ikemenver[0] == 0 && cgi.ikemenver[1] == 0
 
@@ -1752,11 +1780,6 @@ func (ai *AfterImage) recAndCue(sd *SpriteData, playerNo int, rec bool, hitpause
 	// One draw slot per afterimage. Empty after a rollback load
 	if len(ai.drawbuf) < len(ai.palfx) {
 		ai.drawbuf = make([]SpriteData, len(ai.palfx))
-	}
-
-	// Record first
-	if rec || (hitpause && ai.ignorehitpause) {
-		ai.recAfterImg(sd, hitpause)
 	}
 
 	// Usable past frames
@@ -1957,6 +1980,11 @@ func (e *Explod) initFromChar(c *Char) *Explod {
 		reflection:        -1,
 		//aimg:              *newAfterImage(),
 	}
+
+	// Mugen 1.1 has a bug where focal length is fixed at 2000 pixels for any resolution or localcoord
+	// So we can't know for sure what the default was meant to be, but 2048 is close to it at its shipped 1280x720 resolution
+	// 512 is the base 320x240 conversion of that value
+	e.fLength = 512 / c.stOgi().rawlocalscl
 
 	// Backward compatibility
 	if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 &&
@@ -2169,6 +2197,23 @@ func (e *Explod) flagForRemoval() {
 	e.anim = nil
 }
 
+// Offset added to the explod's position for drawing
+func (e *Explod) drawOffset() [3]float32 {
+	off := e.relativePos
+	// Left and right pos types change relative position depending on stage camera zoom and game width
+	if e.space == Space_stage {
+		if e.postype == PT_Left {
+			off[0] = off[0] / sys.cam.Scale
+		} else if e.postype == PT_Right {
+			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
+		}
+	}
+	for i := range off {
+		off[i] += e.offset[i] + e.interpolate_pos[i]
+	}
+	return off
+}
+
 func (e *Explod) update() {
 	if e.id == IErr || e.anim == nil {
 		e.flagForRemoval()
@@ -2212,15 +2257,24 @@ func (e *Explod) update() {
 
 	oldVer := e.root().gi().mugenver[0] != 1 || e.root().gi().mugenver[1] != 1
 
+	// Position used for drawing. Differs from e.pos only between ticks
+	var drawPos [3]float32
+	interpolated := false
+
 	if !e.pauseBool {
 		// Bind explod to player
 		// In Mugen, this only happens while the explod is not paused
 		if e.bindtime != 0 &&
 			(e.space == Space_stage || (e.space == Space_screen && (e.postype <= PT_P2 || oldVer))) {
 			if bindchar := sys.playerID(e.bindId); bindchar != nil {
-				e.pos[0] = bindchar.interPos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
-				e.pos[1] = bindchar.interPos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
-				e.pos[2] = bindchar.interPos[2] * bindchar.localscl / e.localscl
+				// Logic follows the char's tick position. Drawing follows its interpolated position
+				e.pos[0] = bindchar.pos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
+				e.pos[1] = bindchar.pos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
+				e.pos[2] = bindchar.pos[2] * bindchar.localscl / e.localscl
+				drawPos[0] = bindchar.interPos[0]*bindchar.localscl/e.localscl + bindchar.offsetX()*bindchar.localscl/e.localscl
+				drawPos[1] = bindchar.interPos[1]*bindchar.localscl/e.localscl + bindchar.offsetY()*bindchar.localscl/e.localscl
+				drawPos[2] = bindchar.interPos[2] * bindchar.localscl / e.localscl
+				interpolated = true
 			} else {
 				// Doesn't seem necessary to do this, since MUGEN 1.1 seems to carry bindtime even if
 				// you change bindId to something that doesn't point to any character
@@ -2229,11 +2283,14 @@ func (e *Explod) update() {
 				// e.setAllPosY(e.pos[1])
 			}
 		} else {
-			// Interpolate position
+			// Logic stays on the tick position so movement doesn't depend on game speed
+			// Only the drawn position is interpolated
+			e.pos = e.newPos
 			spd := sys.tickInterpolation()
-			for i := range e.pos {
-				e.pos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
+			for i := range drawPos {
+				drawPos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
 			}
+			interpolated = true
 		}
 	}
 
@@ -2252,6 +2309,7 @@ func (e *Explod) update() {
 				e.window = syncChar.window
 				e.xshear = syncChar.xshear
 				e.projection = syncChar.projection
+				// TODO: Check if focal length needs converting when the two chars have different localcoords, like window
 				e.fLength = syncChar.fLength
 
 				e.trans = syncChar.trans
@@ -2284,16 +2342,6 @@ func (e *Explod) update() {
 		}
 	}
 
-	off := e.relativePos
-	// Left and right pos types change relative position depending on stage camera zoom and game width
-	if e.space == Space_stage {
-		if e.postype == PT_Left {
-			off[0] = off[0] / sys.cam.Scale
-		} else if e.postype == PT_Right {
-			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
-		}
-	}
-
 	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
 	// This is also oddly one of the few updates that happen in tickFrame(), which may be wrong. But chars and projectiles do the same
 	if !e.pauseBool && sys.tickFrame() {
@@ -2302,11 +2350,11 @@ func (e *Explod) update() {
 
 	// Interpolated position
 	// With z-axis it's important that we don't use localscl here yet
-	e.interPos = [3]float32{
-		e.pos[0] + e.offset[0] + off[0] + e.interpolate_pos[0],
-		e.pos[1] + e.offset[1] + off[1] + e.interpolate_pos[1],
-		e.pos[2] + e.offset[2] + off[2] + e.interpolate_pos[2],
+	if !interpolated {
+		drawPos = e.pos
 	}
+	off := e.drawOffset()
+	e.interPos = [3]float32{drawPos[0] + off[0], drawPos[1] + off[1], drawPos[2] + off[2]}
 
 	//if e.space == Space_screen && e.bindtime == 0 {
 	//	if e.space <= Space_motif {
@@ -2396,17 +2444,9 @@ func (e *Explod) update() {
 	}
 }
 
-func (e *Explod) cueDraw() {
-	if e.anim == nil {
-		return
-	}
-	if e.root().scf(SCF_disabled) {
-		return
-	}
-	if e.hidewithbars && sys.shouldHideWithBars() {
-		return
-	}
-
+// Build the explod's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	parent := e.parent()
 
 	facing := e.trueFacing()
@@ -2451,13 +2491,10 @@ func (e *Explod) cueDraw() {
 		alp[0] = -1
 	}
 
-	if fLength <= 0 {
-		fLength = 2048
-	}
 	fLength = fLength * e.localscl
 
 	// Set drawing position
-	drawpos := [2]float32{e.interPos[0] * e.localscl, e.interPos[1] * e.localscl}
+	drawpos := [2]float32{pos3[0] * e.localscl, pos3[1] * e.localscl}
 
 	// Init z-scale. Explods only need a local variable for this
 	// TODO: ExplodVar zscale?
@@ -2465,8 +2502,8 @@ func (e *Explod) cueDraw() {
 
 	// Apply Z axis perspective
 	if e.space == Space_stage && sys.zEnabled() {
-		zscale = sys.updateZScale(e.interPos[2], e.localscl)
-		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, e.interPos[2], zscale)
+		zscale = sys.updateZScale(pos3[2], e.localscl)
+		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale)
 	}
 
 	// Calculate base scale
@@ -2499,7 +2536,7 @@ func (e *Explod) cueDraw() {
 	sd.trans = e.trans
 	sd.alpha = alp
 	sd.layerno = e.layerno
-	sd.priority = e.sprpriority + int32(e.interPos[2]*e.localscl)
+	sd.priority = e.sprpriority + int32(pos3[2]*e.localscl)
 	sd.under = e.under
 	sd.rot = rot
 	sd.screen = e.space == Space_screen
@@ -2509,22 +2546,48 @@ func (e *Explod) cueDraw() {
 	sd.fLength = fLength
 	sd.window = ewin
 	sd.xshear = xshear
-	sd.customShader = e.customShader.renderData(!e.pauseBool)
+	sd.customShader = e.customShader.renderData(interpolate && !e.pauseBool)
 
 	if e.syncId > 0 {
 		sd.syncId = e.syncId
 		sd.syncLayer = e.syncLayer
 	}
 
-	// Record afterimage
-	if e.aimg != nil {
-		if e.aimg.isActive() {
-			e.aimg.shaderInherit = e.customShader.afterimage
-			e.aimg.recAndCue(sd, e.playerno, sys.tickNextFrame() && !e.pauseBool,
-				sys.tickNextFrame() && e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
-		} else {
-			e.aimg = nil
-		}
+	return sd
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (e *Explod) recordAfterImage() {
+	if e.aimg == nil || e.anim == nil || e.root().scf(SCF_disabled) || (e.hidewithbars && sys.shouldHideWithBars()) {
+		return
+	}
+	if !e.aimg.isActive() {
+		e.aimg = nil
+		return
+	}
+	e.aimg.shaderInherit = e.customShader.afterimage
+	off := e.drawOffset()
+	tickPos := [3]float32{e.pos[0] + off[0], e.pos[1] + off[1], e.pos[2] + off[2]}
+	e.aimg.record(e.spriteData(tickPos, false), !e.pauseBool,
+		e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
+}
+
+func (e *Explod) cueDraw() {
+	if e.anim == nil {
+		return
+	}
+	if e.root().scf(SCF_disabled) {
+		return
+	}
+	if e.hidewithbars && sys.shouldHideWithBars() {
+		return
+	}
+
+	sd := e.spriteData(e.interPos, true)
+
+	// Add afterimages. They're recorded in game logic
+	if e.aimg != nil && e.aimg.isActive() {
+		e.aimg.cue(sd, e.playerno)
 	}
 
 	// Add sprite to the appropriate layer's drawlist
@@ -2535,7 +2598,7 @@ func (e *Explod) cueDraw() {
 
 	// Add shadow if color is not 0
 	if sdwclr != 0 {
-		sdwalp := 255 - alp[1]
+		sdwalp := 255 - sd.alpha[1]
 		if sdwalp < 0 {
 			sdwalp = 256
 		}
@@ -2830,6 +2893,7 @@ func (p *Projectile) initFromChar(c *Char) *Projectile {
 		remove:          true,
 		localscl:        localscl,
 		baselocalscl:    c.baselocalscl,
+		fLength:         512 / c.stOgi().rawlocalscl, // Default focal length, scaled to the state owner's localcoord like localscl
 		layerno:         c.layerNo,
 		palfx:           c.getPalfx(),
 		parentAttackMul: c.attackMul, // Projectile attackmul is decided upon its creation only
@@ -2901,11 +2965,11 @@ func (p *Projectile) pauseStatus() bool {
 }
 
 // current owner's edges (or the creation time snapshot if the owner was destroyed)
-func (p *Projectile) effectiveEdges() (float32, float32) {
+func (p *Projectile) ownerBounds() *CustomBounds {
 	if owner := p.owner(); owner != nil {
-		return owner.effectiveEdges()
+		return &owner.customBounds
 	}
-	return p.customBounds.effective(sys.xmin, sys.xmax)
+	return &p.customBounds
 }
 
 func (p *Projectile) update() {
@@ -2923,7 +2987,9 @@ func (p *Projectile) update() {
 	if sys.tickFrame() && !p.pauseBool && p.hitpause == 0 {
 		// Check if timer has expired or boundaries were reached
 		if p.status == ProjActive {
-			edgeLeft, edgeRight := p.effectiveEdges()
+			bounds := p.ownerBounds()
+			edgeLeft, edgeRight := bounds.X.effective(sys.xmin, sys.xmax)
+			ztop, zbottom := bounds.depthLimits()
 			if p.removetime == 0 ||
 				p.removetime <= -2 && (p.anim == nil || p.anim.loopend) ||
 				p.pos[0] < (edgeLeft-sys.screenleft())/p.localscl-float32(p.edgebound) ||
@@ -2932,8 +2998,8 @@ func (p *Projectile) update() {
 				p.velocity[0]*p.facing > 0 && p.pos[0] > sys.cam.XMax/p.localscl+float32(p.stagebound) ||
 				p.velocity[1] > 0 && p.pos[1] > float32(p.heightbound[1]) ||
 				p.velocity[1] < 0 && p.pos[1] < float32(p.heightbound[0]) ||
-				p.pos[2] < (sys.zmin/p.localscl-float32(p.depthbound)) ||
-				p.pos[2] > (sys.zmax/p.localscl+float32(p.depthbound)) {
+				p.pos[2] < (ztop/p.localscl-float32(p.depthbound)) ||
+				p.pos[2] > (zbottom/p.localscl+float32(p.depthbound)) {
 				p.status = ProjRem
 			}
 		}
@@ -3358,35 +3424,11 @@ func (p *Projectile) stepAnim() {
 	}
 }
 
-func (p *Projectile) cueDraw() {
-	// Nothing to draw here. Not even debug
-	if p.anim == nil {
-		return
-	}
-	if p.root().scf(SCF_disabled) {
-		return
-	}
-
-	isPaused := p.hitpause > 0 || p.pauseBool
-
-	// Projectile Clsn display
-	if sys.clsnDisplay {
-		if frm := p.anim.drawFrame(); frm != nil {
-			// Clsn1
-			boxes1 := p.getClsn(1)
-			if len(boxes1) > 0 {
-				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
-			}
-			// Clsn2
-			boxes2 := p.getClsn(2)
-			if len(boxes2) > 0 {
-				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
-			}
-		}
-	}
-
+// Build the projectile's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (p *Projectile) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	// Set position
-	pos := [2]float32{p.interPos[0] * p.localscl, p.interPos[1] * p.localscl}
+	pos := [2]float32{pos3[0] * p.localscl, pos3[1] * p.localscl}
 
 	// Calculate base scale
 	// Mugen uses "p.localscl" instead of "p.baselocalscl" but that makes the scale jump in custom states of different localcoord
@@ -3403,7 +3445,7 @@ func (p *Projectile) cueDraw() {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, p.localscl, p.interPos[2], p.zScale)
+		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale)
 	}
 
 	rot := p.rot
@@ -3413,9 +3455,6 @@ func (p *Projectile) cueDraw() {
 	}
 
 	fLength := p.fLength
-	if fLength <= 0 {
-		fLength = 2048
-	}
 	fLength = fLength * p.localscl
 
 	var pwin = [4]float32{
@@ -3445,19 +3484,58 @@ func (p *Projectile) cueDraw() {
 	sd.fLength = fLength
 	sd.window = pwin
 	sd.xshear = p.xshear
-	sd.customShader = p.customShader.renderData(!p.pauseBool && p.hitpause <= 0)
+	sd.customShader = p.customShader.renderData(interpolate && !p.pauseBool && p.hitpause <= 0)
+
+	return sd
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (p *Projectile) recordAfterImage() {
+	if p.aimg == nil || p.anim == nil || p.root().scf(SCF_disabled) {
+		return
+	}
+	if !p.aimg.isActive() {
+		p.aimg = nil
+		return
+	}
+	isPaused := p.hitpause > 0 || p.pauseBool
+	p.aimg.shaderInherit = p.customShader.afterimage
+	p.aimg.record(p.spriteData(p.pos, false), !isPaused, false)
+}
+
+func (p *Projectile) cueDraw() {
+	// Nothing to draw here. Not even debug
+	if p.anim == nil {
+		return
+	}
+	if p.root().scf(SCF_disabled) {
+		return
+	}
+
+	// Projectile Clsn display
+	if sys.clsnDisplay {
+		if frm := p.anim.drawFrame(); frm != nil {
+			// Clsn1
+			boxes1 := p.getClsn(1)
+			if len(boxes1) > 0 {
+				sys.debugc1hit.Add(boxes1, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
+			}
+			// Clsn2
+			boxes2 := p.getClsn(2)
+			if len(boxes2) > 0 {
+				sys.debugc2hb.Add(boxes2, p.pos[0]*p.localscl, p.pos[1]*p.localscl, p.facing, p.localscl, p.pos[2], p.zScale)
+			}
+		}
+	}
+
+	sd := p.spriteData(p.interPos, true)
 
 	// Add sprite to the appropriate layer's drawlist
 	sys.spriteList.add(sd)
 
-	// Record afterimage
-	if p.aimg != nil {
-		if p.aimg.isActive() {
-			p.aimg.shaderInherit = p.customShader.afterimage
-			p.aimg.recAndCue(sd, p.playerno, sys.tickNextFrame() && !isPaused, false)
-		} else {
-			p.aimg = nil
-		}
+	// Add afterimages. They're recorded in game logic
+	if p.aimg != nil && p.aimg.isActive() {
+		p.aimg.cue(sd, p.playerno)
 	}
 
 	// Determine shadow color
@@ -3513,7 +3591,8 @@ func (p *Projectile) warnChar() *Char {
 type MoveContact int32
 
 const (
-	MC_Hit MoveContact = iota
+	MC_None MoveContact = iota
+	MC_Hit
 	MC_Guarded
 	MC_Reversed
 )
@@ -3553,8 +3632,8 @@ func loadMovelists(def string, is IniSection) map[int]string {
 			return nil
 		})
 	}
-	load(0, decodeShiftJIS(is["movelist"]), true)
-	load(0, decodeShiftJIS(is["movelist0"]), false)
+	load(0, is["movelist"], true)
+	load(0, is["movelist0"], false)
 	for k, v := range is {
 		kl := strings.ToLower(k)
 		if kl == "movelist" || kl == "movelist0" || !strings.HasPrefix(kl, "movelist") {
@@ -3562,7 +3641,7 @@ func loadMovelists(def string, is IniSection) map[int]string {
 		}
 		idx := kl[len("movelist"):]
 		if idx != "" && IsInt(idx) {
-			load(int(Atoi(idx)), decodeShiftJIS(v), true)
+			load(int(Atoi(idx)), v, true)
 		}
 	}
 	if len(ret) == 0 {
@@ -3788,25 +3867,29 @@ type ForceFeedbackParams struct {
 }
 
 type CustomBounds struct {
+	X, Z customBoundRange
+}
+
+type customBoundRange struct {
 	Enabled     bool
-	Left, Right float32
+	Min, Max    float32
 	Time        int32
 	CameraBound bool
 }
 
 // returns actual camera edges when no custom boundary is active.
 func (c *Char) effectiveEdges() (float32, float32) {
-	return c.customBounds.effective(sys.xmin, sys.xmax)
+	return c.customBounds.X.effective(sys.xmin, sys.xmax)
 }
 
-func (b CustomBounds) effective(cameraLeft, cameraRight float32) (float32, float32) {
+func (b customBoundRange) effective(cameraLeft, cameraRight float32) (float32, float32) {
 	if !b.Enabled {
 		return cameraLeft, cameraRight
 	}
 	if !b.CameraBound {
-		return b.Left, b.Right
+		return b.Min, b.Max
 	}
-	left, right := b.Left, b.Right
+	left, right := b.Min, b.Max
 	if cameraLeft > left {
 		left = cameraLeft
 	}
@@ -3814,21 +3897,35 @@ func (b CustomBounds) effective(cameraLeft, cameraRight float32) (float32, float
 		right = cameraRight
 	}
 	if left > right {
-		return b.Left, b.Right
+		return b.Min, b.Max
 	}
 	return left, right
 }
 
-func (c *Char) stepCustomBounds() {
-	if c.customBounds.Enabled && c.customBounds.Time > 0 {
-		c.customBounds.Time--
+func (b *customBoundRange) step() {
+	if b.Time > 0 {
+		b.Time--
 	}
 }
 
-func (c *Char) expireCustomBounds() {
-	if c.customBounds.Enabled && c.customBounds.Time == 0 {
-		c.customBounds = CustomBounds{}
+func (b *customBoundRange) expire() {
+	if b.Enabled && b.Time == 0 {
+		*b = customBoundRange{}
 	}
+}
+
+func (b customBoundRange) values(stageMin, stageMax float32) (float32, float32) {
+	if b.Enabled {
+		return b.Min, b.Max
+	}
+	return stageMin, stageMax
+}
+
+func (b *CustomBounds) depthLimits() (float32, float32) {
+	if !sys.zEnabled() {
+		return sys.zmin, sys.zmax
+	}
+	return b.Z.values(sys.zmin, sys.zmax)
 }
 
 func nativeStageEdges() (float32, float32) {
@@ -3842,10 +3939,20 @@ func nativeStageEdges() (float32, float32) {
 // without camera clipping or char localcoord scaling
 // With no active custom boundary it returns the native stage edges
 func (c *Char) customBoundValues() (float32, float32) {
-	if c.customBounds.Enabled {
-		return c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		return c.customBounds.X.Min, c.customBounds.X.Max
 	}
 	return nativeStageEdges()
+}
+
+type GuardDef struct {
+	flags   int32
+	stateno int32
+	custom  bool
+}
+
+func (gd *GuardDef) reset() {
+	*gd = GuardDef{stateno: -1}
 }
 
 type Char struct {
@@ -3924,6 +4031,8 @@ type Char struct {
 	offset               [2]float32
 	stchtmp              bool
 	inguarddist          bool
+	guarddef             GuardDef
+	pushable             bool
 	pushed               bool
 	hitdefContact        bool
 	hitActive            bool  // Snapshot of attack state after states run
@@ -4037,7 +4146,7 @@ func (c *Char) init(n int, idx int) {
 		id:          -1,
 		parentId:    -1,
 		hoverIdx:    -1,
-		mctype:      MC_Hit,
+		mctype:      MC_None,
 		ownpal:      true,
 		facing:      1,
 		minus:       3,
@@ -4100,7 +4209,7 @@ func (c *Char) clearState() {
 	for i := range c.hover {
 		c.hover[i].clear()
 	}
-	c.mctype = MC_Hit
+	c.mctype = MC_None
 	c.mctime = 0
 	c.pctype = PC_Hit
 	c.pctime = -1
@@ -4468,14 +4577,14 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 				}
 				files = false
 
-				cns = decodeShiftJIS(is["cns"])
-				sprite = decodeShiftJIS(is["sprite"])
-				anim = decodeShiftJIS(is["anim"])
-				sound = decodeShiftJIS(is["sound"])
+				cns = is["cns"]
+				sprite = is["sprite"]
+				anim = is["anim"]
+				sound = is["sound"]
 				gi.movelists = loadMovelists(def, is)
 				for i := 0; i < sys.cfg.Config.PaletteMax; i++ {
 					pal := gi.palInfo[i]
-					pal.filename = decodeShiftJIS(is[fmt.Sprintf("pal%v", i+1)])
+					pal.filename = is[fmt.Sprintf("pal%v", i+1)]
 					gi.palInfo[i] = pal
 				}
 				parseFonts(is)
@@ -4645,13 +4754,11 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 						if is.ReadF32("height", &c.size.standbox[1]) {
 							c.size.standbox[1] *= -1
 						}
-						// Default boxes to the old constants we just read
-						c.size.standbox = [4]float32{c.size.standbox[0], c.size.standbox[1], c.size.standbox[2], c.size.standbox[3]}
-						c.size.crouchbox = c.size.standbox
-						c.size.airbox = [4]float32{c.size.airbox[0], c.size.standbox[1], c.size.airbox[2], c.size.standbox[3]}
-						c.size.downbox = c.size.standbox
-						// Read new size constants to override them
+						// Read the new stand box first, so the other boxes default to it
 						is.ReadF32("stand.sizebox", &c.size.standbox[0], &c.size.standbox[1], &c.size.standbox[2], &c.size.standbox[3])
+						// Default the other boxes to the stand box
+						c.size.deriveDefaultSizeBoxes()
+						// Read the other new size constants to override them
 						is.ReadF32("crouch.sizebox", &c.size.crouchbox[0], &c.size.crouchbox[1], &c.size.crouchbox[2], &c.size.crouchbox[3])
 						is.ReadF32("air.sizebox", &c.size.airbox[0], &c.size.airbox[1], &c.size.airbox[2], &c.size.airbox[3])
 						is.ReadF32("down.sizebox", &c.size.downbox[0], &c.size.downbox[1], &c.size.downbox[2], &c.size.downbox[3])
@@ -5184,6 +5291,7 @@ func (c *Char) clearHitCount() {
 }
 
 func (c *Char) clearMoveHit() {
+	c.mctype = MC_None
 	c.mctime = 0
 	c.counterHit = false
 }
@@ -5854,7 +5962,8 @@ func (c *Char) botBoundBodyDist() float32 {
 }
 
 func (c *Char) botBoundDist() float32 {
-	return sys.zmax/c.localscl - c.pos[2]
+	_, bottom := c.customBounds.depthLimits()
+	return bottom/c.localscl - c.pos[2]
 }
 
 func (c *Char) canRecover() bool {
@@ -6147,10 +6256,10 @@ func (c *Char) jugglePoints(id int32) int32 {
 }
 
 func (c *Char) leftEdge() float32 {
-	if c.customBounds.Enabled {
+	if c.customBounds.X.Enabled {
 		cameraLeft := sys.cam.ScreenPos[0]
 		cameraRight := cameraLeft + c.gameWidth()*c.localscl
-		left, _ := c.customBounds.effective(cameraLeft, cameraRight)
+		left, _ := c.customBounds.X.effective(cameraLeft, cameraRight)
 		return left / c.localscl
 	}
 	return sys.cam.ScreenPos[0] / c.localscl
@@ -6541,10 +6650,10 @@ func (c *Char) reversalDefAttr(attr int32) bool {
 }
 
 func (c *Char) rightEdge() float32 {
-	if c.customBounds.Enabled {
+	if c.customBounds.X.Enabled {
 		cameraLeft := sys.cam.ScreenPos[0]
 		cameraRight := cameraLeft + c.gameWidth()*c.localscl
-		_, right := c.customBounds.effective(cameraLeft, cameraRight)
+		_, right := c.customBounds.X.effective(cameraLeft, cameraRight)
 		return right / c.localscl
 	}
 	return sys.cam.ScreenPos[0]/c.localscl + c.gameWidth()
@@ -6608,8 +6717,8 @@ func (c *Char) selfStatenoExist(stateno BytecodeValue) BytecodeValue {
 // If the stage is coded incorrectly we must check distance to "leftbound" or "rightbound"
 // https://github.com/ikemen-engine/Ikemen-GO/issues/1996
 func (c *Char) stageFrontEdgeDist() float32 {
-	if c.customBounds.Enabled {
-		left, right := c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		left, right := c.customBounds.X.Min, c.customBounds.X.Max
 		if c.facing < 0 {
 			return c.pos[0] - left/c.localscl
 		}
@@ -6629,8 +6738,8 @@ func (c *Char) stageFrontEdgeDist() float32 {
 }
 
 func (c *Char) stageBackEdgeDist() float32 {
-	if c.customBounds.Enabled {
-		left, right := c.customBounds.Left, c.customBounds.Right
+	if c.customBounds.X.Enabled {
+		left, right := c.customBounds.X.Min, c.customBounds.X.Max
 		if c.facing < 0 {
 			return right/c.localscl - c.pos[0]
 		}
@@ -6820,7 +6929,8 @@ func (c *Char) topBoundBodyDist() float32 {
 }
 
 func (c *Char) topBoundDist() float32 {
-	return c.pos[2] - sys.zmin/c.localscl
+	top, _ := c.customBounds.depthLimits()
+	return c.pos[2] - top/c.localscl
 }
 
 func (c *Char) win() bool {
@@ -10205,7 +10315,7 @@ func (c *Char) checkCornerPush() (pushDist float32, pushMul float32) {
 		getterCornered := getterNextPos <= edgeLeft || getterNextPos >= edgeRight
 
 		if !getterCornered || !getter.csf(CSF_screenbound) ||
-			(!getter.customBounds.Enabled && !getter.trackableByCamera()) {
+			(!getter.customBounds.X.Enabled && !getter.trackableByCamera()) {
 			continue
 		}
 
@@ -10472,7 +10582,6 @@ func (c *Char) applyBind(bc *Char) {
 	// X
 	if !math.IsNaN(float64(c.bindTo.pos[0])) {
 		c.setPosX(c.boundPos(bc, 0), true)
-		c.interPos[0] += bc.interPos[0] - bc.pos[0]
 		c.oldPos[0] += bc.oldPos[0] - bc.pos[0]
 		c.pushed = c.pushed || bc.pushed
 		c.ghv.xoff = 0
@@ -10481,7 +10590,6 @@ func (c *Char) applyBind(bc *Char) {
 	// Y
 	if !math.IsNaN(float64(c.bindTo.pos[1])) {
 		c.setPosY(c.boundPos(bc, 1), true)
-		c.interPos[1] += bc.interPos[1] - bc.pos[1]
 		c.oldPos[1] += bc.oldPos[1] - bc.pos[1]
 		//c.pushed = c.pushed || bc.pushed // No pushing happens on y-axis
 		c.ghv.yoff = 0
@@ -10490,7 +10598,6 @@ func (c *Char) applyBind(bc *Char) {
 	// Z
 	if !math.IsNaN(float64(c.bindTo.pos[2])) {
 		c.setPosZ(c.boundPos(bc, 2), true)
-		c.interPos[2] += bc.interPos[2] - bc.pos[2]
 		c.oldPos[2] += bc.oldPos[2] - bc.pos[2]
 		c.pushed = c.pushed || bc.pushed
 		c.ghv.zoff = 0
@@ -10527,14 +10634,14 @@ func (c *Char) xScreenBound() {
 		return
 	}
 
-	if c.customBounds.Enabled || c.trackableByCamera() {
+	if c.customBounds.X.Enabled || c.trackableByCamera() {
 		min, max := c.widthEdge[0], -c.widthEdge[1]
 		if c.facing > 0 {
 			min, max = -max, -min
 		}
 		left, right := c.effectiveEdges()
 		lo, hi := min+left/c.localscl, max+right/c.localscl
-		if c.customBounds.Enabled && c.customBounds.CameraBound && lo > hi {
+		if c.customBounds.X.Enabled && c.customBounds.X.CameraBound && lo > hi {
 			// A body wider than the common area cannot fit at both ends
 			x = lo/2 + hi/2
 		} else {
@@ -10546,7 +10653,7 @@ func (c *Char) xScreenBound() {
 	// In Mugen 1.1, disabling screenbound allows going past these limits for "mugenversion = 1.1" chars
 	// Ikemen continues from there and makes it work that way for all characters
 	// https://github.com/ikemen-engine/Ikemen-GO/discussions/4051
-	if !c.customBounds.Enabled {
+	if !c.customBounds.X.Enabled {
 		x = Clamp(x, sys.stage.leftbound*sys.stage.localscl/c.localscl, sys.stage.rightbound*sys.stage.localscl/c.localscl)
 	}
 
@@ -10562,17 +10669,23 @@ func (c *Char) zDepthBound() {
 			c.setPosZ(posz, true)
 		}
 	}
-	c.zScreenBound()
+	if sys.zScreen.ready && sys.zScreenEnabled() {
+		c.zScreenBound(sys.groundView().zScreenLimits())
+	}
 }
 
 func (c *Char) clampDepth(localZ float32) float32 {
-	min := sys.zmin/c.localscl + c.depthEdge[0]
-	max := sys.zmax/c.localscl - c.depthEdge[1]
+	top, bottom := c.customBounds.depthLimits()
+	min := top/c.localscl + c.depthEdge[0]
+	max := bottom/c.localscl - c.depthEdge[1]
+	if min > max && c.customBounds.Z.Enabled && sys.zEnabled() {
+		return min/2 + max/2
+	}
 	return Clamp(localZ, min, max)
 }
 
 func (c *Char) usesZScreenBound() bool {
-	return c.csf(CSF_zscreenbound) && !c.csf(CSF_destroy) &&
+	return c.csf(CSF_zscreenbound) && (!c.customBounds.Z.Enabled || c.customBounds.Z.CameraBound) && !c.csf(CSF_destroy) &&
 		!c.scf(SCF_disabled) && !c.scf(SCF_standby) && c.localscl > 0 &&
 		IsFinite(c.pos[2]*c.localscl)
 }
@@ -10591,17 +10704,22 @@ func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
 func (c *Char) zScreenPreviousZ() float32 {
 	z := c.zScreenOldZ
 	if c.csf(CSF_depthbound) {
-		z = Clamp(z, sys.zmin+c.depthEdge[0]*c.localscl, sys.zmax-c.depthEdge[1]*c.localscl)
+		top, bottom := c.customBounds.depthLimits()
+		min, max := top+c.depthEdge[0]*c.localscl, bottom-c.depthEdge[1]*c.localscl
+		if min > max && c.customBounds.Z.Enabled && sys.zEnabled() {
+			return min/2 + max/2
+		}
+		z = Clamp(z, min, max)
 	}
 	return z
 }
 
-func (c *Char) zScreenBound() bool {
-	if !sys.zScreenEnabled() || !sys.zScreen.ready || !c.usesZScreenBound() || !c.zScreenOldValid {
+func (c *Char) zScreenBound(minY, maxY float32) bool {
+	if !c.zScreenOldValid || !c.usesZScreenBound() {
 		return false
 	}
 	oldZ := c.zScreenPreviousZ()
-	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, &sys.zScreen.ground) / c.localscl
+	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, minY, maxY) / c.localscl
 	if c.csf(CSF_depthbound) {
 		z = c.clampDepth(z)
 	}
@@ -10613,55 +10731,41 @@ func (c *Char) zScreenBound() bool {
 	return false
 }
 
-// Keep the part of the Z interval that stays inside the given screen edge
-func zScreenEdgeRange(lo, hi, atLo, atHi float32) (float32, float32, bool) {
-	if atLo < 0 && atHi < 0 {
-		return lo, hi, false
-	}
-	if atLo < 0 || atHi < 0 {
-		cross := lo + (hi-lo)*atLo/(atLo-atHi)
-		if atLo < 0 {
-			lo = cross
-		} else {
-			hi = cross
-		}
-	}
-	return lo, hi, true
-}
-
 // Limit a Z step to the part that fits between the screen margins
-func (c *Char) zScreenLimit(oldZ, nextZ float32, view *Camera) float32 {
-	if oldZ == nextZ {
+func (c *Char) zScreenLimit(oldZ, nextZ, minY, maxY float32) float32 {
+	if oldZ == nextZ || !IsFinite(oldZ) || !IsFinite(nextZ) {
 		return nextZ
 	}
-	scale := view.Scale / view.BaseScale()
-	if scale <= 0 || !IsFinite(oldZ) || !IsFinite(nextZ) {
+	top, bottom := c.zScreenBodyBounds(nextZ)
+	if top >= minY && bottom <= maxY {
 		return nextZ
 	}
-	topMargin, bottomMargin := sys.zScreenMargins()
-	minY := (view.Pos[1]-view.GroundLevel())/scale + topMargin
-	maxY := (view.Pos[1]+sys.gameHeight-view.GroundLevel())/scale - bottomMargin
-	if scale < view.zoomin {
-		// Keep the lower edge reachable when the camera zooms back in
-		_, bottomZ := view.zCameraOffsetBounds()
-		closeBottom := view.boundLo + bottomZ + (sys.gameHeight-view.groundLevelAt(view.zoomin))/view.zoomin
-		maxY = Min(maxY, closeBottom-bottomMargin)
-	}
+	oldTop, oldBottom := c.zScreenBodyBounds(oldZ)
 	lo, hi := Min(oldZ, nextZ), Max(oldZ, nextZ)
-	topA, bottomA := c.zScreenBodyBounds(lo)
-	topB, bottomB := c.zScreenBodyBounds(hi)
-	topLo, topHi, fitsTop := zScreenEdgeRange(lo, hi, topA-minY, topB-minY)
-	bottomLo, bottomHi, fitsBottom := zScreenEdgeRange(lo, hi, maxY-bottomA, maxY-bottomB)
-	start, end := Max(topLo, bottomLo), Min(topHi, bottomHi)
-	if fitsTop && fitsBottom && start <= end {
+	start, end := lo, hi
+	// Intersect the movement interval with each screen edge
+	clip := func(before, after float32) bool {
+		if oldZ > nextZ {
+			before, after = after, before
+		}
+		if before < 0 && after < 0 {
+			return false
+		}
+		if before < 0 || after < 0 {
+			cross := lo + (hi-lo)*before/(before-after)
+			if before < 0 {
+				start = Max(start, cross)
+			} else {
+				end = Min(end, cross)
+			}
+		}
+		return true
+	}
+	if clip(oldTop-minY, top-minY) && clip(maxY-oldBottom, maxY-bottom) && start <= end {
 		return Clamp(nextZ, start, end)
 	}
-	// Allow movement that does not increase screen overflow
-	zScreenOverflow := func(z float32) float32 {
-		top, bottom := c.zScreenBodyBounds(z)
-		return Max(0, minY-top) + Max(0, bottom-maxY)
-	}
-	if zScreenOverflow(nextZ) <= zScreenOverflow(oldZ) {
+	// If no part of the step fits, allow movement that does not increase overflow.
+	if Max(0, minY-top)+Max(0, bottom-maxY) <= Max(0, minY-oldTop)+Max(0, oldBottom-maxY) {
 		return nextZ
 	}
 	return oldZ
@@ -11362,7 +11466,7 @@ func (c *Char) checkHitBySlot(hb HitBy, getterno int, getterid, ghdattr, attrsca
 	return allMatch
 }
 
-// checkHitByAllSlots evaluates all of the character's HitBy/NotHitBy slots
+// Evaluates all of the character's HitBy/NotHitBy slots
 // to determine if the character is vulnerable to the current attack.
 func (c *Char) checkHitByAllSlots(getterno int, getterid, ghdattr, attrsca, boxgroup, boxindex int32) bool {
 	// No HitBy works like "HitBy everything", which still needs an SCA flag
@@ -11792,6 +11896,13 @@ func (c *Char) hitspark(getter *Char, proj *Projectile,
 	}
 }
 
+func (c *Char) applyHitPalFX(def PalFXDef) {
+	if def.time > 0 && c.palfx != nil {
+		c.palfx.clearWithNeg(true)
+		c.palfx.PalFXDef = def
+	}
+}
+
 func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (hitResult int32) {
 
 	// Player hit check
@@ -11836,25 +11947,21 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	}
 
 	// Check if getter was already being hit. For hitcount tracking
-	getterInCombo := (getter.ss.moveType == MT_H || getter.csf(CSF_gethit)) && !getter.ghv.guarded
+	getterInCombo := (getter.ss.moveType == MT_H || getter.csf(CSF_gethit)) && getter.ghv.contact != MC_Guarded
 
 	// Check if the enemy can guard this attack
 	// Unguardable flag also affects projectiles
 	// https://github.com/ikemen-engine/Ikemen-GO/issues/2367
-	canguard := !c.asf(ASF_unguardable) && getter.scf(SCF_guard) &&
-		(!getter.csf(CSF_gethit) || getter.ghv.guarded)
+	canguard := !c.asf(ASF_unguardable) && getter.guarddef.flags != 0 &&
+		(!getter.csf(CSF_gethit) || getter.ghv.contact == MC_Guarded)
 
 	// Automatically choose high or low in case of auto guard
-	if canguard && getter.asf(ASF_autoguard) && getter.acttmp > 0 && !getter.csf(CSF_gethit) {
-		highflag := hd.guardflag&int32(HF_H) != 0
-		lowflag := hd.guardflag&int32(HF_L) != 0
-		if highflag != lowflag {
-			if lowflag && getter.ss.stateType == ST_S { // High to low
-				getter.ss.changeStateType(ST_C)
-			} else if highflag && getter.ss.stateType == ST_C { // Low to high
-				getter.ss.changeStateType(ST_S)
-			}
-		}
+	// Widens the native guard to both high and low attacks while on the ground
+	if canguard && getter.asf(ASF_autoguard) &&
+		getter.acttmp > 0 && !getter.csf(CSF_gethit) &&
+		!getter.guarddef.custom && // AutoGuard only works for native guard
+		(getter.ss.stateType == ST_S || getter.ss.stateType == ST_C) {
+		getter.guarddef.flags |= int32(HF_H | HF_L)
 	}
 
 	// Default hit type and kill flag to "hit" (1)
@@ -11863,15 +11970,21 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	// If enemy is guarding the correct way, "hitResult" is set to "guard" (2)
 	if canguard {
 		// Guardflag checks
-		if hd.guardflag&int32(HF_H) != 0 && getter.ss.stateType == ST_S ||
-			hd.guardflag&int32(HF_L) != 0 && getter.ss.stateType == ST_C ||
-			hd.guardflag&int32(HF_A) != 0 && getter.ss.stateType == ST_A { // Statetype L is left out here
+		if hd.guardflag&getter.guarddef.flags != 0 {
 			// Switch kill flag to guard if attempting to guard correctly
 			getter.ghv.kill = hd.guard_kill
 			// We only switch to guard behavior if the enemy can survive guarding the attack
 			if getter.life > getter.computeDamage(float64(hd.guarddamage), hd.guard_kill, false, attackMul[0]*(float32(c.gi().attackBase)/100), c, true) ||
 				sys.gsf(GSF_globalnoko) || getter.asf(ASF_noko) || getter.asf(ASF_noguardko) {
 				hitResult = 2
+				// AutoGuard state selection
+				if !getter.guarddef.custom && getter.asf(ASF_autoguard) {
+					if hd.guardflag&int32(HF_L) != 0 && hd.guardflag&int32(HF_H) == 0 {
+						getter.guarddef.stateno = 152
+					} else if hd.guardflag&int32(HF_H) != 0 && hd.guardflag&int32(HF_L) == 0 {
+						getter.guarddef.stateno = 150
+					}
+				}
 			} else {
 				getter.ghv.guardko = true
 			}
@@ -11898,6 +12011,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 
 	// Check if P2 should change state
 	p2s := false
+	allowOverridePalFX := false
 	if !getter.stchtmp || !getter.csf(CSF_gethit) {
 		// Check HitOverride
 		c.mhv.overridden = false
@@ -11933,6 +12047,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 			// Select this HitOverride slot
 			getter.hoverIdx = i
+			allowOverridePalFX = ho.allowPalFX
 			break
 		}
 
@@ -11990,12 +12105,16 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	// Variables that are set by default even if Hitdef type is "None"
 	// TODO: The fact we need to do this separately hints that our logic isn't quite right
 	if ghvset {
+		// Cleared on any contact, so type None leaves it as none. Hit, guard and ReversalDef set it later
+		getter.ghv.contact = MC_None
+
 		getter.ghv.hitid = hd.id
 		getter.ghv.playerno = hd.playerno
 		getter.ghv.playerid = hd.playerid
 		getter.ghv.teamside = hd.teamside
 		getter.ghv.projid = hd.projid
 		getter.ghv.keepstate = hd.KeepState
+
 		getter.ghv.groundtype = hd.ground_type
 		getter.ghv.airtype = hd.air_type
 		if getter.ss.stateType == ST_A {
@@ -12049,8 +12168,10 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 		if hd.KeepState && ghvset {
 			getter.ghv.keepstate = hd.KeepState
 			if hitResult == 2 {
+				getter.ghv.contact = MC_Guarded
 				getter.ghv.hitshaketime = Max(0, hd.guard_pausetime[1])
 			} else {
+				getter.ghv.contact = MC_Hit
 				getter.ghv.hitshaketime = Max(0, hd.pausetime[1])
 			}
 		} else if ghvset {
@@ -12086,7 +12207,8 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 			// If attack is guarded
 			if hitResult == 2 {
-				ghv.guarded = true
+				ghv.contact = MC_Guarded
+
 				ghv.hitshaketime = Max(0, hd.guard_pausetime[1])
 				ghv.hittime = Max(0, hd.guard_hittime)
 				ghv.slidetime = hd.guard_slidetime
@@ -12107,7 +12229,8 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 				ghv.fallflag = false
 				ghv.guardcount++
 			} else {
-				ghv.guarded = false
+				ghv.contact = MC_Hit
+
 				ghv.hitshaketime = Max(0, hd.pausetime[1])
 				ghv.slidetime = hd.ground_slidetime
 				ghv.forcestand = hd.forcestand != 0
@@ -12557,6 +12680,9 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 		}
 	}
 	if getter.hoverIdx >= 0 {
+		if allowOverridePalFX && Abs(hitResult) == 1 {
+			getter.applyHitPalFX(hd.palfx)
+		}
 		invertXvel(byf)
 		return
 	}
@@ -12599,10 +12725,7 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 			}
 		}
 		// Apply PalFX to target
-		if hd.palfx.time > 0 && getter.palfx != nil {
-			getter.palfx.clearWithNeg(true)
-			getter.palfx.PalFXDef = hd.palfx
-		}
+		getter.applyHitPalFX(hd.palfx)
 		// Apply EnvShake
 		if hd.envshake_time > 0 {
 			sys.envShake.time = hd.envshake_time
@@ -12648,6 +12771,63 @@ func (c *Char) hitResultCheck(getter *Char, proj *Projectile, hitTraded bool) (h
 	return
 }
 
+func (c *Char) stateTypeAllowsGuard() bool {
+	// Check if AssertSpecial locks the current stateType
+	switch c.ss.stateType {
+	case ST_S:
+		return !c.asf(ASF_nostandguard)
+	case ST_C:
+		return !c.asf(ASF_nocrouchguard)
+	case ST_A:
+		return !c.asf(ASF_noairguard)
+	}
+	// StateType L is always locked
+	return false
+}
+
+func (c *Char) nativeGuardDef() (gd GuardDef) {
+	// Start fresh
+	gd.reset()
+
+	// Check if native guard is allowed
+	if !c.inGuardState() {
+		if !(c.stateTypeAllowsGuard() &&
+			c.ss.moveType == MT_I &&
+			(c.scf(SCF_ctrl) || c.ss.no == 52) &&
+			c.cmd != nil && (c.cmd[0].Buffer.Bb > 0 || c.asf(ASF_autoguard))) {
+			return
+		}
+	}
+
+	// Set GuardDef according to stateType
+	switch c.ss.stateType {
+	case ST_S:
+		gd = GuardDef{flags: int32(HF_H), stateno: 150}
+	case ST_C:
+		gd = GuardDef{flags: int32(HF_L), stateno: 152}
+	case ST_A:
+		gd = GuardDef{flags: int32(HF_A), stateno: 154}
+	}
+
+	return
+}
+
+// Logic to allow changing into state 120
+func (c *Char) shouldStartGuard() bool {
+	// In Mugen, characters *can* change into the guarding state while paused
+	// They can still block in Ikemen despite not being allowed to change state here
+	return !c.pauseBool &&
+		c.ctrl() &&
+		c.inguarddist &&
+		!c.inGuardState() &&
+		c.stateTypeAllowsGuard() &&
+		!c.asf(ASF_nohardcodedkeys) &&
+		(c.helperIndex == 0 || c.controller >= 0) &&
+		c.keyctrl[0] && c.cmd != nil && c.cmd[0].Buffer.Bb > 0
+	// Locking state 120 is AssertSpecial's responsibility. Let's not overload the logic
+	//!c.guarddef.custom && c.guarddef.flags != 0 &&
+}
+
 func (c *Char) actionPrepare() {
 	if c.minus != 3 || c.csf(CSF_destroy) || c.scf(SCF_disabled) {
 		return
@@ -12675,9 +12855,7 @@ func (c *Char) actionPrepare() {
 			// In Mugen, characters can perform basic actions even if they are KO
 			if !c.asf(ASF_nohardcodedkeys) {
 				if c.ctrl() {
-					if c.scf(SCF_guard) && c.inguarddist && !c.inGuardState() && c.ss.stateType != ST_L && c.cmd[0].Buffer.Bb > 0 {
-						c.changeState(120, -1, -1, "") // Start guarding
-					} else if !c.asf(ASF_nojump) && c.ss.stateType == ST_S && c.cmd[0].Buffer.Ub > 0 &&
+					if !c.asf(ASF_nojump) && c.ss.stateType == ST_S && c.cmd[0].Buffer.Ub > 0 &&
 						(!(sys.intro < 0 && sys.intro > -sys.fightScreen.round.over_waittime) || c.asf(ASF_postroundinput)) {
 						if c.ss.no != 40 {
 							c.changeState(40, -1, -1, "") // Jump
@@ -12701,7 +12879,7 @@ func (c *Char) actionPrepare() {
 							c.changeState(12, -1, -1, "") // Crouch to stand
 						}
 					} else if !c.asf(ASF_nowalk) && c.ss.stateType == ST_S &&
-						(c.cmd[0].Buffer.Fb > 0 != ((!c.inguarddist || c.prevNoStandGuard) && c.cmd[0].Buffer.Bb > 0)) {
+						(c.cmd[0].Buffer.Fb > 0 != ((!c.inguarddist || c.prevNoStandGuard) && c.cmd[0].Buffer.Bb > 0)) { // Only needed when SOCD is disabled
 						if c.ss.no != 20 {
 							c.changeState(20, -1, -1, "") // Walk
 						}
@@ -12719,6 +12897,7 @@ func (c *Char) actionPrepare() {
 			c.airJumpCount = 0
 		}
 		if !c.hitPause() {
+			c.guarddef.reset()
 			c.specialFlag = 0
 			// Set default screenbound and playerpush
 			if c.isPlayerType() {
@@ -12732,7 +12911,8 @@ func (c *Char) actionPrepare() {
 			// Reset player pushing properties
 			c.pushPriority = 0
 			c.pushAffectTeam = 1
-			c.stepCustomBounds()
+			c.customBounds.X.step()
+			c.customBounds.Z.step()
 			// HitBy timers
 			// In Mugen this seems to happen at the end of each frame instead
 			for i := range c.hitby {
@@ -12845,7 +13025,7 @@ func (c *Char) actionPrepare() {
 		// Reset TransformSprite
 		c.window = [4]float32{}
 		c.xshear = 0
-		c.fLength = 2048
+		c.fLength = 512 / c.stOgi().rawlocalscl // Default focal length, scaled to the state owner's localcoord like localscl
 		c.projection = Projection_Orthographic
 	}
 
@@ -12905,30 +13085,20 @@ func (c *Char) actionRun() {
 		c.ss.sb.run(c)
 	}
 
-	// Guarding instructions
-	c.setSCF(SCF_guard, false)
-	if ((c.scf(SCF_ctrl) || c.ss.no == 52) &&
-		c.ss.moveType == MT_I || c.inGuardState()) && c.cmd != nil &&
-		(c.cmd[0].Buffer.Bb > 0 || c.asf(ASF_autoguard)) &&
-		(c.ss.stateType == ST_S && !c.asf(ASF_nostandguard) ||
-			c.ss.stateType == ST_C && !c.asf(ASF_nocrouchguard) ||
-			c.ss.stateType == ST_A && !c.asf(ASF_noairguard)) {
-		c.setSCF(SCF_guard, true)
+	// Set the native guard definition unless a state declared one with the guardDef sctrl
+	// This is the purple Clsn2 in debug mode
+	if !c.guarddef.custom {
+		c.guarddef = c.nativeGuardDef()
 	}
 
-	if !c.pauseBool {
-		if c.keyctrl[0] && c.cmd != nil {
-			if c.ctrl() && (c.controller >= 0 || c.helperIndex == 0) {
-				if !c.asf(ASF_nohardcodedkeys) {
-					if c.inguarddist && c.scf(SCF_guard) && !c.inGuardState() && c.cmd[0].Buffer.Bb > 0 {
-						c.changeState(120, -1, -1, "")
-						// In Mugen the characters *can* change to the guarding states during pauses
-						// They can still block in Ikemen despite not changing state here
-					}
-				}
-			}
-		}
+	// Change into guard start state
+	// The guard special flag and the guard state are two related but separate concepts
+	// Mugen doesn't do this at end of frame. Only beginning of frame
+	// However that leads to the case where the player has already returned to an idle state but still can't block
+	if c.shouldStartGuard() {
+		c.changeState(120, -1, -1, "")
 	}
+
 	// Run state +1
 	// Uses minus -4 because its properties are similar
 	c.minus = -4
@@ -13016,7 +13186,7 @@ func (c *Char) actionRun() {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1540
 		if !c.hitPause() {
 			if c.ss.moveType == MT_H {
-				if c.ghv.guarded {
+				if c.ghv.contact == MC_Guarded {
 					c.receivedDmg = 0
 					c.receivedHits = 0
 				}
@@ -13156,7 +13326,7 @@ func (c *Char) actionFinish() {
 
 	// KO behavior
 	if !c.hitPause() && !c.pauseBool {
-		if c.alive() && c.life <= 0 && !sys.gsf(GSF_globalnoko) && !c.asf(ASF_noko) && (!c.ghv.guarded || !c.asf(ASF_noguardko)) {
+		if c.alive() && c.life <= 0 && !sys.gsf(GSF_globalnoko) && !c.asf(ASF_noko) && (c.ghv.contact != MC_Guarded || !c.asf(ASF_noguardko)) {
 			// KO sound
 			if !sys.gsf(GSF_nokosnd) {
 				params := newPlaySndParams()
@@ -13193,7 +13363,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track(cam *Camera, pos [3]float32) {
+func (c *Char) track(cam fightFraming, pos [3]float32) {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13203,7 +13373,7 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	//	c.interPos[0] = Clamp(c.interPos[0], min+sys.xmin/c.localscl, max+sys.xmax/c.localscl)
 	//}
 
-	if sys.zScreenEnabled() && c.usesZScreenBound() && c.zScreenOldVisible {
+	if c.zScreenOldVisible && sys.zScreenEnabled() && c.usesZScreenBound() {
 		z := pos[2] * c.localscl
 		if !c.csf(CSF_movecamera_z) {
 			z = c.zScreenPreviousZ()
@@ -13245,7 +13415,8 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 	}
 
 	// Y axis
-	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
+	moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
+	if moveY {
 		cam.highest = Min(pos[1]*c.localscl, cam.highest)
 		cam.lowest = Max(pos[1]*c.localscl, cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
@@ -13253,28 +13424,25 @@ func (c *Char) track(cam *Camera, pos [3]float32) {
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
-	if c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0) {
+	moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
+	if moveZ {
 		cam.zfrontest = Min(pos[2]*c.localscl, cam.zfrontest)
 		cam.zbackest = Max(pos[2]*c.localscl, cam.zbackest)
 	}
-	if cam.ytensionenable && sys.zEnabled() {
-		moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
-		moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
-		if moveY || moveZ {
-			y, z := float32(0), float32(0)
-			if moveY {
-				y = pos[1] * c.localscl
-			}
-			if moveZ {
-				z = pos[2]
-			}
-			framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
-			if !moveZ {
-				// A Y-only tracker follows height relative to the existing Z camera.
-				framingY += cam.zwithoutbound
-			}
-			cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
+	if cam.ytensionenable && sys.zEnabled() && (moveY || moveZ) {
+		y, z := float32(0), float32(0)
+		if moveY {
+			y = pos[1] * c.localscl
 		}
+		if moveZ {
+			z = pos[2]
+		}
+		framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
+		if !moveZ {
+			// A Y-only tracker follows height relative to the existing Z camera.
+			framingY += cam.zwithoutbound
+		}
+		cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
 	}
 }
 
@@ -13303,9 +13471,6 @@ func (c *Char) update() {
 		}
 
 		if c.acttmp > 0 {
-			if c.inGuardState() {
-				c.setSCF(SCF_guard, true)
-			}
 			if c.anim != nil {
 				c.anim.UpdateSprite()
 			}
@@ -13348,7 +13513,7 @@ func (c *Char) update() {
 		if c.ss.moveType == MT_H {
 			// Set opposing team's First Attack flag
 			if sys.firstAttack[2] == 0 && (c.teamside == 0 || c.teamside == 1) {
-				if sys.firstAttack[1-c.teamside] < 0 && c.ghv.playerno >= 0 && c.ghv.guarded == false {
+				if sys.firstAttack[1-c.teamside] < 0 && c.ghv.playerno >= 0 && c.ghv.contact != MC_Guarded {
 					sys.firstAttack[1-c.teamside] = c.ghv.playerno
 				}
 			}
@@ -13411,19 +13576,6 @@ func (c *Char) update() {
 		c.finalDefense = float64(((float32(c.gi().defenceBase) * customDefense * c.superDefenseMul * c.fallDefenseMul) / 100))
 	}
 
-	// Update position interpolation
-	if c.acttmp > 0 {
-		spd := sys.tickInterpolation()
-		if c.pushed {
-			spd = 0
-		}
-		if !c.csf(CSF_posfreeze) {
-			for i := 0; i < 3; i++ {
-				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
-			}
-		}
-	}
-
 	// KO sound echo
 	if c.koEchoTimer > 0 {
 		if !c.scf(SCF_ko) || sys.gsf(GSF_nokosnd) {
@@ -13443,14 +13595,6 @@ func (c *Char) update() {
 	}
 
 	if sys.tickNextFrame() {
-		// Reset interpolation reference position
-		c.oldPos = c.pos
-		//c.dustOldPos = c.pos // We need this one separated because PosAdd and such change oldPos
-
-		// Reset pushed flag
-		// This flag is used to prevent position interpolation when chars push each other
-		c.pushed = false
-
 		// Signal that all tasks have finished
 		c.minus = 3
 	}
@@ -13541,7 +13685,7 @@ func (c *Char) tick() {
 		c.hitPauseTime = 0
 		//c.targetDrop(-1, false) // GitHub #1148
 		pn := c.playerNo
-		if c.ghv.p2getp1state && !c.ghv.guarded {
+		if c.ghv.p2getp1state && c.ghv.contact != MC_Guarded {
 			pn = c.ghv.playerno
 		}
 		if c.stchtmp {
@@ -13560,17 +13704,12 @@ func (c *Char) tick() {
 			} else {
 				c.ss.prevno = 5020
 			}
-		} else if c.ghv.guarded &&
+		} else if c.ghv.contact == MC_Guarded &&
 			(c.ghv.damage < c.life || sys.gsf(GSF_globalnoko) || c.asf(ASF_noko) || c.asf(ASF_noguardko)) {
-			switch c.ss.stateType {
-			// All of these state changes remove ctrl from the char
+			// This state change removes ctrl from the char
 			// Guarding is not affected by P2getP1state
-			case ST_S:
-				c.selfState(150, -1, -1, 0, "")
-			case ST_C:
-				c.selfState(152, -1, -1, 0, "")
-			default:
-				c.selfState(154, -1, -1, 0, "")
+			if guardState := c.guarddef.stateno; guardState >= 0 {
+				c.selfState(guardState, -1, -1, 0, "")
 			}
 		} else if c.ss.stateType == ST_L && c.pos[1] == 0 {
 			c.changeStateEx(5080, pn, -1, 0, "")
@@ -13695,10 +13834,6 @@ func (c *Char) debugHitByState(boxgroup, boxindex int32) (hb, mtk bool, txt stri
 
 // Prepare collision boxes and debug text for drawing
 func (c *Char) cueDebugDraw() {
-	// Known issue: positions and player pushing resolve on different tick conditions,
-	// so Clsn can briefly draw a "moved but not pushed" overlap at slow game speeds
-	// Using oldPos here would fix it, but it's also a bit of a hack and the issue is harmless
-	// The alternative is far more dangerous: reordering globalCollision() and such functions
 	x := c.pos[0] * c.localscl
 	y := c.pos[1] * c.localscl
 	xoff := c.offsetX() * c.localscl
@@ -13743,10 +13878,10 @@ func (c *Char) cueDebugDraw() {
 					return &sys.debugc2mtk // Fully invincible
 				case inv:
 					return &sys.debugc2hb // Partially invincible
-				case c.inguarddist && c.scf(SCF_guard):
+				case c.inguarddist && c.guarddef.flags != 0:
 					return &sys.debugc2grd // Guarding
 					// Mugen does not check inguarddist here
-					// This shows that the inner workings of its SCF_guard are different from ours
+					// This shows that the inner workings of its guard flag are different from ours
 					// Maybe it is flagged during hit detection, much like inguarddist. Which isn't necessarily better
 				default:
 					return &sys.debugc2 // Normal
@@ -13838,7 +13973,7 @@ func (c *Char) cueDebugDraw() {
 		}
 
 		// Add size box (width * height)
-		if c.csf(CSF_playerpush) {
+		if c.pushable {
 			boxes3 := c.getClsnWorld(3)
 			sys.debugcsize.Add(boxes3, x, y, c.facing, c.localscl, c.pos[2], c.zScale)
 		}
@@ -13888,6 +14023,121 @@ func (c *Char) cueDebugDraw() {
 	}
 }
 
+// Build the char's sprite data at the given position
+// Drawing passes the interpolated position. Afterimages pass the tick position
+func (c *Char) spriteData(p [3]float32, interpolate bool) *SpriteData {
+	pos := [2]float32{p[0]*c.localscl + c.offsetX()*c.localscl,
+		p[1]*c.localscl + c.offsetY()*c.localscl}
+
+	// Calculate base scale
+	// The scale that exists even in a blank slate character
+	basescale := [2]float32{
+		c.baselocalscl * c.zScale * c.facing,
+		c.baselocalscl * c.zScale,
+	}
+
+	// Calculate draw scale
+	drawscale := [2]float32{
+		basescale[0] * c.size.xscale * c.angleDrawScale[0],
+		basescale[1] * c.size.yscale * c.angleDrawScale[1],
+	}
+
+	// Apply Z axis perspective
+	if sys.zEnabled() {
+		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale)
+	}
+
+	//if sys.zEnabled() {
+	//	ratio := float32(1.618) // Possible stage parameter?
+	//	pos[0] *= 1 + (ratio-1)*(c.zScale-1)
+	//	pos[1] *= 1 + (ratio-1)*(c.zScale-1)
+	//	pos[1] += p[2] * c.localscl
+	//}
+
+	rot := Rotation{}
+	rotPivot := [2]float32{0, 0}
+
+	if c.csf(CSF_angledraw) {
+		rot = c.rot
+		rotPivot = [2]float32{c.angleDrawPivot[0] * c.localscl, c.angleDrawPivot[1] * c.localscl}
+		if c.facing < 0 {
+			rot.angle *= -1
+			rot.yangle *= -1
+		}
+	}
+
+	fLength := c.fLength
+	fLength = fLength * c.localscl
+
+	// Determine AIR offset multiplier
+	// This must take into account both the coordinate spaces and the scale constants
+	// This seems more complicated than it ought to be. Probably because our drawing functions are different from Mugen
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/1459, 1778 and 2089
+	airOffsetFix := [2]float32{1, 1}
+	if c.playerNo != c.animPN && c.animPN >= 0 && c.animPN < len(sys.chars) && len(sys.chars[c.animPN]) > 0 {
+		self := sys.chars[c.playerNo][0]
+		owner := sys.chars[c.animPN][0]
+		airOffsetFix = [2]float32{
+			(owner.baselocalscl / self.baselocalscl) / (self.size.xscale / owner.size.xscale),
+			(owner.baselocalscl / self.baselocalscl) / (self.size.yscale / owner.size.yscale),
+		}
+	}
+
+	var cwin = [4]float32{
+		c.window[0] * basescale[0],
+		c.window[1] * basescale[1],
+		c.window[2] * basescale[0],
+		c.window[3] * basescale[1],
+	}
+
+	// Use animation backup if char used ChangeAnim during hitpause
+	anim := c.anim
+	if c.animNo >= 0 && c.anim.spr == nil && c.animBackup != nil {
+		anim = c.animBackup
+	}
+
+	// Prepare sprite data
+	charSD := newSpriteData()
+	charSD.anim = anim
+	charSD.pfx = c.getPalfx()
+	charSD.pos = pos
+	charSD.scl = drawscale
+	charSD.trans = c.trans
+	charSD.alpha = c.alpha
+	charSD.layerno = c.layerNo
+	charSD.priority = c.sprPriority + int32(c.pos[2]*c.localscl)
+	charSD.under = c.asf(ASF_drawunder)
+	charSD.rot = rot
+	charSD.rotPivot = rotPivot
+	charSD.undarken = c.ignoreDarkenTime > 0
+	charSD.facing = c.facing
+	charSD.airOffsetFix = airOffsetFix
+	charSD.projection = int32(c.projection)
+	charSD.fLength = fLength
+	charSD.xshear = c.xshear
+	charSD.window = cwin
+	charSD.customShader = c.customShader.renderData(interpolate && c.acttmp > 0)
+
+	if c.enableSyncId {
+		charSD.syncId = c.id
+		charSD.syncLayer = 0 // Character body is always at layer 0
+	}
+	return charSD
+}
+
+// Record afterimages. Runs once per tick from game logic
+func (c *Char) recordAfterImage() {
+	if c.aimg == nil || c.helperIndex < 0 || c.scf(SCF_disabled) || c.anim == nil {
+		return
+	}
+	if !c.aimg.isActive() {
+		c.aimg = nil
+		return
+	}
+	c.aimg.shaderInherit = c.customShader.afterimage
+	c.aimg.record(c.spriteData(c.pos, false), c.acttmp > 0, c.hitPause())
+}
+
 // Prepare character sprites for drawing
 func (c *Char) cueDraw() {
 	if c.helperIndex < 0 || c.scf(SCF_disabled) {
@@ -13899,120 +14149,11 @@ func (c *Char) cueDraw() {
 
 	// Add char sprite
 	if c.anim != nil {
-		pos := [2]float32{c.interPos[0]*c.localscl + c.offsetX()*c.localscl,
-			c.interPos[1]*c.localscl + c.offsetY()*c.localscl}
+		charSD := c.spriteData(c.interPos, true)
 
-		// Calculate base scale
-		// The scale that exists even in a blank slate character
-		basescale := [2]float32{
-			c.baselocalscl * c.zScale * c.facing,
-			c.baselocalscl * c.zScale,
-		}
-
-		// Calculate draw scale
-		drawscale := [2]float32{
-			basescale[0] * c.size.xscale * c.angleDrawScale[0],
-			basescale[1] * c.size.yscale * c.angleDrawScale[1],
-		}
-
-		// Apply Z axis perspective
-		if sys.zEnabled() {
-			pos = sys.drawposXYfromZ(pos, c.localscl, c.interPos[2], c.zScale)
-		}
-
-		//if sys.zEnabled() {
-		//	ratio := float32(1.618) // Possible stage parameter?
-		//	pos[0] *= 1 + (ratio-1)*(c.zScale-1)
-		//	pos[1] *= 1 + (ratio-1)*(c.zScale-1)
-		//	pos[1] += c.interPos[2] * c.localscl
-		//}
-
-		rot := Rotation{}
-		rotPivot := [2]float32{0, 0}
-
-		if c.csf(CSF_angledraw) {
-			rot = c.rot
-			rotPivot = [2]float32{c.angleDrawPivot[0] * c.localscl, c.angleDrawPivot[1] * c.localscl}
-			if c.facing < 0 {
-				rot.angle *= -1
-				rot.yangle *= -1
-			}
-		}
-
-		fLength := c.fLength
-		if fLength <= 0 {
-			fLength = 2048
-		}
-		fLength = fLength * c.localscl
-
-		rec := sys.tickNextFrame() && c.acttmp > 0
-
-		//if rec {
-		//	c.aimg.recAfterImg(sdf(), c.hitPause())
-		//}
-
-		// Determine AIR offset multiplier
-		// This must take into account both the coordinate spaces and the scale constants
-		// This seems more complicated than it ought to be. Probably because our drawing functions are different from Mugen
-		// https://github.com/ikemen-engine/Ikemen-GO/issues/1459, 1778 and 2089
-		airOffsetFix := [2]float32{1, 1}
-		if c.playerNo != c.animPN && c.animPN >= 0 && c.animPN < len(sys.chars) && len(sys.chars[c.animPN]) > 0 {
-			self := sys.chars[c.playerNo][0]
-			owner := sys.chars[c.animPN][0]
-			airOffsetFix = [2]float32{
-				(owner.baselocalscl / self.baselocalscl) / (self.size.xscale / owner.size.xscale),
-				(owner.baselocalscl / self.baselocalscl) / (self.size.yscale / owner.size.yscale),
-			}
-		}
-
-		var cwin = [4]float32{
-			c.window[0] * basescale[0],
-			c.window[1] * basescale[1],
-			c.window[2] * basescale[0],
-			c.window[3] * basescale[1],
-		}
-
-		// Use animation backup if char used ChangeAnim during hitpause
-		anim := c.anim
-		if c.animNo >= 0 && c.anim.spr == nil && c.animBackup != nil {
-			anim = c.animBackup
-		}
-
-		// Prepare sprite data
-		charSD := newSpriteData()
-		charSD.anim = anim
-		charSD.pfx = c.getPalfx()
-		charSD.pos = pos
-		charSD.scl = drawscale
-		charSD.trans = c.trans
-		charSD.alpha = c.alpha
-		charSD.layerno = c.layerNo
-		charSD.priority = c.sprPriority + int32(c.pos[2]*c.localscl)
-		charSD.under = c.asf(ASF_drawunder)
-		charSD.rot = rot
-		charSD.rotPivot = rotPivot
-		charSD.undarken = c.ignoreDarkenTime > 0
-		charSD.facing = c.facing
-		charSD.airOffsetFix = airOffsetFix
-		charSD.projection = int32(c.projection)
-		charSD.fLength = fLength
-		charSD.xshear = c.xshear
-		charSD.window = cwin
-		charSD.customShader = c.customShader.renderData(c.acttmp > 0)
-
-		if c.enableSyncId {
-			charSD.syncId = c.id
-			charSD.syncLayer = 0 // Character body is always at layer 0
-		}
-
-		// Record afterimage
-		if c.aimg != nil {
-			if c.aimg.isActive() {
-				c.aimg.shaderInherit = c.customShader.afterimage
-				c.aimg.recAndCue(charSD, c.playerNo, rec, sys.tickNextFrame() && c.hitPause())
-			} else {
-				c.aimg = nil
-			}
+		// Add afterimages. They're recorded in game logic
+		if c.aimg != nil && c.aimg.isActive() {
+			c.aimg.cue(charSD, c.playerNo)
 		}
 
 		// Hitshake effect
@@ -14087,7 +14228,7 @@ func (c *Char) cueDraw() {
 				if c.shadowProjection != -1 {
 					ss.shadowProjection = int32(c.shadowProjection)
 				}
-				ss.shadowfLength = c.shadowfLength
+				ss.shadowfLength = c.shadowfLength * c.localscl // From char localcoord to game units
 
 				// TODO: Stacking shaders instead of overriding them?
 				if c.shadowShader.name != "" {
@@ -14143,7 +14284,7 @@ func (c *Char) cueDraw() {
 				if c.reflectProjection != -1 {
 					rs.reflectProjection = int32(c.reflectProjection)
 				}
-				rs.reflectfLength = c.reflectfLength
+				rs.reflectfLength = c.reflectfLength * c.localscl // From char localcoord to game units
 
 				if c.reflectShader.name != "" {
 					rs.reflectShader = c.reflectShader.renderData(c.acttmp > 0)
@@ -14513,9 +14654,41 @@ func (cl *CharList) update() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
 			c.update()
-			c.track(&sys.cam, c.interPos)
 		}
 	}
+}
+
+func (cl *CharList) interpolatePosition() {
+	spd := sys.tickInterpolation()
+	for _, c := range cl.runOrder {
+		if !c.scf(SCF_disabled) {
+			for i := 0; i < 3; i++ {
+				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
+			}
+			// Reset interpolation reference position
+			// Must happen after interpolating, or the last frame of each tick jumps to the final position
+			if sys.tickNextFrame() {
+				c.oldPos = c.pos
+				//c.dustOldPos = c.pos // We need this one separated because PosAdd and such change oldPos
+			}
+		}
+	}
+}
+
+func (cl *CharList) track(logic bool) {
+	for _, c := range cl.runOrder {
+		if !c.scf(SCF_disabled) {
+			c.track(sys.cam.fightView(), c.cameraPos(logic))
+		}
+	}
+}
+
+// Position the camera follows: the drawn one, or the game position when the camera runs once per tick
+func (c *Char) cameraPos(logic bool) [3]float32 {
+	if logic {
+		return c.pos
+	}
+	return c.interPos
 }
 
 // Check player vs player hits
@@ -14682,10 +14855,13 @@ func (cl *CharList) hitDetectionPlayer(c *Char) {
 				getter.mctype = MC_Reversed
 				getter.mctime = -1
 				getter.hitdefContact = true
-				getter.mhv.frame = true
 				getter.mhv.playerid = c.id
 				getter.mhv.playerno = c.playerNo
 				getter.hitdef.hitonce = -1 // Neutralize Hitdef
+
+				// Both "frame" flags are set because their own move made contact (movereversed), and their GetHitVars were updated
+				getter.mhv.frame = true
+				getter.ghv.frame = true
 
 				if c.hitdef.unhittabletime[1] >= 0 {
 					getter.unhittableTime = c.hitdef.unhittabletime[1] // 1
@@ -14694,6 +14870,7 @@ func (cl *CharList) hitDetectionPlayer(c *Char) {
 				// Clear GetHitVars while stacking those that need it
 				getter.ghv.selectiveReset(getter)
 
+				getter.ghv.contact = MC_Reversed
 				getter.ghv.attr = c.hitdef.attr
 				getter.ghv.hitid = c.hitdef.id
 				getter.ghv.playerno = c.playerNo
@@ -14948,9 +15125,31 @@ func (cl *CharList) hitDetectionProjectile(getter *Char) {
 	}
 }
 
+func (c *Char) canPush() bool {
+	if !c.csf(CSF_playerpush) || c.isclsnproxy || c.scf(SCF_standby) || c.scf(SCF_disabled) {
+		return false
+	}
+	// Mugen has no real pushbox, just a Clsn2 overlap check plus a width check on the x-axis only
+	// Height only matters for standing chars, which are skipped if the other is above them by more than their height
+	// We use the size box as a real pushbox instead, like commercial fighting games
+	// Also checking Clsn2 overlap on top of that would be too strict and more expensive
+	// But we still require Clsn2 to exist for backward compatibility, as an approximation to Mugen's behavior
+	// TODO: With this code shape, ASF_sizepushonly would work better as a "clsn2require" parameter in PlayerPush
+	if !c.asf(ASF_sizepushonly) && len(c.getClsnLocal(2)) == 0 {
+		return false
+	}
+	return true
+}
+
 func (cl *CharList) pushDetection(c *Char) {
 	// Stop outer loop if char can't push at all
-	if !c.csf(CSF_playerpush) || c.scf(SCF_standby) || c.scf(SCF_disabled) {
+	if !c.pushable {
+		return
+	}
+
+	// Get c's size boxes only once outside the loop
+	cboxes := c.getClsnWorld(3) // c.getAnySizeBox()
+	if len(cboxes) == 0 {
 		return
 	}
 
@@ -14961,7 +15160,7 @@ func (cl *CharList) pushDetection(c *Char) {
 		}
 
 		// Stop current iteration if getter can't push at all
-		if !getter.csf(CSF_playerpush) || getter.scf(SCF_standby) || getter.scf(SCF_disabled) {
+		if !getter.pushable {
 			continue
 		}
 
@@ -14979,11 +15178,9 @@ func (cl *CharList) pushDetection(c *Char) {
 			}
 		}
 
-		// Get size boxes
-		cboxes := c.getClsnWorld(3) // c.getAnySizeBox()
+		// Get getter size boxes
 		gboxes := getter.getClsnWorld(3)
-
-		if cboxes == nil || gboxes == nil {
+		if len(gboxes) == 0 {
 			continue
 		}
 
@@ -15060,12 +15257,6 @@ func (cl *CharList) pushDetection(c *Char) {
 
 		// If players are barely touching but the pushing distance will be 0, just skip the no-op math
 		if overlapX == 0 && overlapZ == 0 {
-			continue
-		}
-
-		// Check for Clsn2 overlap
-		// A significant difference between Mugen and commercial games is that only the former does this
-		if !c.asf(ASF_sizepushonly) && !getter.clsnCheck(c, 2, 2, false) {
 			continue
 		}
 
@@ -15220,10 +15411,6 @@ func (cl *CharList) pushDetection(c *Char) {
 					}
 				}
 			}
-
-			// Update position interpolation
-			c.setPosX(c.pos[0], true)
-			getter.setPosX(getter.pos[0], true)
 		}
 
 		// TODO: Z axis push might need some decision for who stays in the corner, like X axis
@@ -15292,10 +15479,6 @@ func (cl *CharList) pushDetection(c *Char) {
 					}
 				}
 			}
-
-			// Update position interpolation
-			c.setPosZ(c.pos[2], true)
-			getter.setPosZ(getter.pos[2], true)
 		}
 	}
 }
@@ -15314,7 +15497,25 @@ func (cl *CharList) rebindIfPushed() {
 	}
 }
 
-func (cl *CharList) collisionDetection() {
+// Push players apart, then rebind those whose bind target moved
+// This must happen before hit detection
+// https://github.com/ikemen-engine/Ikemen-GO/issues/1941
+func (cl *CharList) pushDetectionAll() {
+	// Prepare push state for each char
+	for _, c := range cl.runOrder {
+		// Check push eligibility once per char now instead of once per pair later
+		c.pushable = c.canPush()
+		// The pushed flag only lives during this step
+		c.pushed = false
+	}
+	// Run the actual push loop
+	for _, c := range cl.runOrder {
+		cl.pushDetection(c)
+	}
+	cl.rebindIfPushed()
+}
+
+func (cl *CharList) hitDetection() {
 	// Temp slice for sorting
 	sortedOrder := make([]int, len(cl.runOrder))
 	for i := range sortedOrder {
@@ -15348,17 +15549,6 @@ func (cl *CharList) collisionDetection() {
 		// Fallback to ID's
 		return chari.id < charj.id
 	})
-
-	// Push detection for players
-	// This must happen before hit detection
-	// https://github.com/ikemen-engine/Ikemen-GO/issues/1941
-	// It doesn't need to run in "sortedOrder", but it should be harmless
-	for _, idx := range sortedOrder {
-		cl.pushDetection(cl.runOrder[idx])
-	}
-
-	// Rebind players if necessary
-	cl.rebindIfPushed()
 
 	// Reset GetHit flag for all characters before running hit detection
 	// This used to be in hitDetectionPlayer(), but because that now iterates attackers instead of targets it needs to be outside

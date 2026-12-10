@@ -112,7 +112,9 @@ type backGround struct {
 	palfx                 *PalFX
 	anim                  *Animation
 	bga                   bgAction
+	prevOffset            [2]float32 // bga.offset at the previous game tick, to scroll smoothly between ticks
 	video                 *bgVideo
+	videoIgnoreSpeed      bool // the video plays at normal speed instead of following the game speed
 	id                    int32
 	start                 [2]float32
 	xofs                  float32
@@ -179,7 +181,6 @@ func newBackGround(sff *Sff) *backGround {
 		scalestart:         [...]float32{1, 1},
 		rot:                Rotation{0, 0, 0},
 		xshear:             0,
-		fLength:            2048,
 		projection:         Projection_Orthographic,
 		xbottomzoomdelta:   math.MaxFloat32,
 		zoomscaledelta:     [...]float32{math.MaxFloat32, math.MaxFloat32},
@@ -300,6 +301,7 @@ func readBackGround(is IniSection, link *backGround,
 
 			var loop bool
 			is.ReadBool("loop", &loop)
+			is.ReadBool("ignoregamespeed", &bg.videoIgnoreSpeed)
 
 			if err := bg.video.Open(path, volume, sm, sf, loop); err != nil {
 				return nil, err
@@ -511,6 +513,7 @@ func readBackGround(is IniSection, link *backGround,
 
 func (bg *backGround) reset() {
 	bg.bga.clear()
+	bg.prevOffset = bg.bga.offset
 	bg.bga.vel = bg.startv
 	bg.bga.radius = bg.startrad
 	bg.bga.sintime = bg.startsint
@@ -567,6 +570,19 @@ func (bg backGround) draw(pos [2]float32, drawscl, bgscl, stglscl float32,
 
 func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl float32,
 	stgscl [2]float32, shakeY float32, isStage bool, overdrawClip [4]int32, transform *bgDrawTransform) {
+
+	// Scrolling only advances once per game tick. When frames are drawn between ticks, blend between the
+	// last two positions so the element moves smoothly, like characters do. bg is a copy, so this only affects drawing
+	if isStage {
+		if f := sys.drawInterpolation; f < 1 {
+			for i := range bg.bga.offset {
+				// Jumps (sine and loop resets, BGCtrl) aren't blended
+				if d := bg.bga.offset[i] - bg.prevOffset[i]; d > -64 && d < 64 {
+					bg.bga.offset[i] = bg.prevOffset[i] + d*f
+				}
+			}
+		}
+	}
 
 	applyTransform := transform != nil && transform.space != Space_motif
 
@@ -851,7 +867,7 @@ func (bg backGround) drawTransformed(pos [2]float32, drawscl, bgscl, stglscl flo
 
 	bg.anim.Draw(&rect, drawX, drawY, sclx, scly, xScale, xBottomScale, yScale, xShear,
 		bg.rot, rcx, [2]float32{0, 0}, stackedPfx, facing, [2]float32{1, 1},
-		int32(bg.projection), bg.fLength, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
+		int32(bg.projection), bg.fLength*bgscl, false, bg.customShader.renderData(bg.enabled && !sys.stage.paused()))
 }
 
 type bgShaderTex struct {
@@ -1681,6 +1697,14 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 		if err != nil {
 			return nil, err
 		}
+		if bg.fLength <= 0 {
+			// Default focal length, scaled to the localcoord
+			bg.fLength = 512 * float32(s.stageCamera.localcoord[0]) / 320
+			// Hires BG units are twice the localcoord, matching the 0.5 bgscl when drawing
+			if s.hires {
+				bg.fLength *= 2
+			}
+		}
 		s.bg = append(s.bg, bg)
 	}
 
@@ -2075,6 +2099,9 @@ func (s *Stage) action() {
 
 	// Update animations and controllers
 	if canStep {
+		for _, b := range s.bg {
+			b.prevOffset = b.bga.offset
+		}
 		// Shaders last only while some BGCtrl keeps applying them
 		for _, b := range s.bg {
 			b.bgctrlShaderSet = false
@@ -2105,7 +2132,12 @@ func (s *Stage) action() {
 	// This prevents the decoder clock from advancing during pause.
 	for i := range s.bg {
 		if s.bg[i]._type == BG_Video && s.bg[i].video != nil {
-			shouldPlay := s.bg[i].enabled && canStep
+			// Videos play continuously instead of pausing between game ticks, which drops their audio.
+			// They follow the game speed (KO slowdown, GameSpeed) unless ignoregamespeed = 1
+			shouldPlay := s.bg[i].enabled && !s.paused()
+			if !s.bg[i].videoIgnoreSpeed {
+				s.bg[i].video.SetSpeed(float64(sys.turbo) * float64(sys.gameRenderSpeed()) / 60)
+			}
 			// Apply visibility first so there's no frame-0 audio when Visible=0.
 			s.bg[i].video.SetVisible(s.bg[i].visible)
 			s.bg[i].video.SetPlaying(shouldPlay)
@@ -2286,7 +2318,7 @@ func (s *Stage) reset() {
 	// No need to reset BGCtrl at the moment. Tied to stagetime
 }
 
-// destroy stops any background video media so the stage can be safely discarded.
+// Stops any background video media so the stage can be safely discarded.
 func (s *Stage) destroy() {
 	for _, b := range s.bg {
 		if b != nil && b._type == BG_Video && b.video != nil {

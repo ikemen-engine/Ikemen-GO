@@ -178,8 +178,9 @@ New game modes can be added via external modules. In [this repository](https://g
 * `turnsrecoverybonus`: Turns Recovery Bonus
 * `minturns`: Min Turns Chars
 * `maxturns`: Max Turns Chars
-* `gl32`: OpenGL 3.2 Renderer
-* `gl21`: OpenGL 2.1 Renderer
+* `renderer`: Renderer (reserved submenu)
+* `gles32`: OpenGL ES 3.2 Renderer
+* `gl33`: OpenGL 3.3 Renderer
 * `vk13`: Vulkan 1.3 Renderer
 * `resolution`: Resolution (reserved submenu)
 * `resolution.WxH`: Resolution from suffix (e.g. `320x240`)
@@ -210,11 +211,14 @@ New game modes can be added via external modules. In [this repository](https://g
 * `players`: Max Players
 * `debugkeys`: Debug Keys
 * `debugmode`: Debug Mode
+* `vsscreenloading`: VS Screen Loading
+* `turnsloading`: Turns Loading
 * `portchange`: Host Port (TCP)
 * `rollbackport`: Rollback Port (UDP) (nightly build only)
 * `netcode`: Netcode
 * `framedelay`: Rollback Frame Delay
 * `default`: Default Values
+* `savesettings`: Save Settings
 * `savereturn`: Save and Return
 * `return`: Return Without Saving
 
@@ -224,7 +228,7 @@ New game modes can be added via external modules. In [this repository](https://g
 * `up`: Up
 * `down`: Down
 * `left`: Left
-* `righ`: Right
+* `right`: Right
 * `a`: A
 * `b`: B
 * `c`: C
@@ -236,7 +240,7 @@ New game modes can be added via external modules. In [this repository](https://g
 * `w`: W
 * `menu`: Menu
 * `rumble`: Rumble
-* `bac`: Back
+* `back`: Back
 * `page`: Page
 
 ### Pause menu

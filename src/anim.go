@@ -1843,11 +1843,12 @@ func (sl ShadowList) draw(x, y, scl float32) {
 			projection = int32(s.projection)
 		}
 
+		// The char's values are already in game units, while the stage's are converted here
 		var fLength float32
 		if s.shadowfLength != 0 {
 			fLength = s.shadowfLength
 		} else if sys.stage.sdw.fLength != 0 {
-			fLength = sys.stage.sdw.fLength
+			fLength = sys.stage.sdw.fLength * sys.stage.localscl
 		} else {
 			fLength = s.fLength
 		}
@@ -2129,11 +2130,12 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 			projection = int32(s.projection)
 		}
 
+		// The char's values are already in game units, while the stage's are converted here
 		var fLength float32
 		if s.reflectfLength != 0 {
 			fLength = s.reflectfLength
 		} else if sys.stage.reflection.fLength != 0 {
-			fLength = sys.stage.reflection.fLength
+			fLength = sys.stage.reflection.fLength * sys.stage.localscl
 		} else {
 			fLength = s.fLength
 		}
@@ -2344,7 +2346,7 @@ func (a *Anim) Copy() *Anim {
 	return newAnim
 }
 
-// PaletteCopy makes this animation's palette data private without copying images
+// Makes this animation's palette data private without copying images
 // It preserves playback, remapping and PalFX, and leaves other instances unchanged
 func (a *Anim) PaletteCopy() bool {
 	if a == nil || a.anim == nil || a.anim.sff == nil {
@@ -2608,12 +2610,20 @@ func (a *Anim) Draw(ln int16) {
 		xscl *= -1
 	}
 
+	// Focal length is in localcoord units, like position and scale
+	fLength := a.fLength
+	if fLength <= 0 {
+		// Default focal length, scaled to the localcoord
+		fLength = 512 * a.localScale
+	}
+	fLength /= a.localScale
+
 	// Fractional centering, matching the fractional offsetX (#1615, #3799)
 	window := a.drawWindow()
 	a.anim.Draw(&window, a.x+a.vel[0]-xsoffset+(sys.gameWidth-320)/2,
 		a.y+a.vel[1]+sys.gameHeight-240, 1, 1, xscl, xscl, a.yscl,
 		xshear, a.rot, 0, [2]float32{0, 0}, a.palfx, a.facing, [2]float32{1, 1},
-		a.projection, a.fLength, false, CustomShaderRenderData{})
+		a.projection, fLength, false, CustomShaderRenderData{})
 }
 
 func (a *Anim) Reset() {

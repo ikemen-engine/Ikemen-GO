@@ -43,7 +43,7 @@ type FontRenderer_GLES32 struct {
 	vbo           uint32
 }
 
-// Init sets up shaders, VAO, and VBO
+// Sets up shaders, VAO, and VBO
 func (r *FontRenderer_GLES32) Init(renderer interface{}) {
 	mr := gfx.(*Renderer_GLES32)
 
@@ -76,7 +76,7 @@ func (r *FontRenderer_GLES32) Init(renderer interface{}) {
 	mr.bindBuffer(gl.ARRAY_BUFFER, 0)
 }
 
-// LoadFont builds the font structure
+// Builds the font structure
 func (r *FontRenderer_GLES32) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (interface{}, error) {
 	fd, err := os.Open(file)
 	if err != nil {
@@ -93,7 +93,7 @@ func (r *FontRenderer_GLES32) LoadFont(file string, scale int32, windowWidth int
 	return f, nil
 }
 
-// SetColor allows you to set the text color to be used when you draw the text
+// Sets the color used when drawing the text
 func (f *Font_GLES32) SetColor(red float32, green float32, blue float32, alpha float32) {
 	f.color.r = red
 	f.color.g = green
@@ -101,7 +101,7 @@ func (f *Font_GLES32) SetColor(red float32, green float32, blue float32, alpha f
 	f.color.a = alpha
 }
 
-// SetBlending sets how Printf blends the text when blending is on.
+// Sets how Printf blends the text when blending is on.
 func (f *Font_GLES32) SetBlending(eq BlendEquation, src, dst BlendFunc) {
 	f.blendEq, f.blendSrc, f.blendDst = eq, src, dst
 }
@@ -136,7 +136,7 @@ func (r *FontRenderer_GLES32) SetFontPipeline() {
 	mr.bindBuffer(gl.ARRAY_BUFFER, r.vbo)
 }
 
-// Printf draws a string to the screen, takes a list of arguments like printf
+// Draws a string to the screen, formatted like printf
 func (f *Font_GLES32) Printf(x, y float32, xscl, yscl float32, spacingXAdd float32,
 	align int32, blend bool, window [4]int32,
 	rxadd float32, rot Rotation, projectionMode int32, fLength float32, rcx, rcy float32,
@@ -421,7 +421,7 @@ func (r *FontRenderer_GLES32) ReleaseFontPipeline() {
 	mr.bindBuffer(gl.ARRAY_BUFFER, 0)
 }
 
-// Width returns the width of a piece of text in pixels
+// Returns the width of a piece of text in pixels
 func (f *Font_GLES32) Width(rscl, scale float32, spacingXAdd float32, fs string, argv ...interface{}) float32 {
 	gs := f
 	if rscl != 0 {
@@ -455,7 +455,7 @@ func (f *Font_GLES32) rasterFont(yscl float32) *Font_GLES32 {
 	return rf
 }
 
-// GenerateGlyphs builds a set of textures based on a ttf files glyphs
+// Builds a set of textures from the glyphs of a ttf file
 func (f *Font_GLES32) GenerateGlyphs(low, high rune) error {
 	//create a freetype context for drawing
 	c := freetype.NewContext()
@@ -612,7 +612,7 @@ func (f *Font_GLES32) GenerateGlyphs(low, high rune) error {
 	return nil
 }
 
-// LoadTrueTypeFont builds OpenGL buffers and glyph textures based on a ttf file
+// Builds OpenGL buffers and glyph textures based on a ttf file
 func (r *FontRenderer_GLES32) LoadTrueTypeFont(reader io.Reader, scale int32, low, high rune, dir Direction) (*Font_GLES32, error) {
 	data, err := ioutil.ReadAll(reader)
 	if err != nil {
@@ -646,7 +646,7 @@ func (r *FontRenderer_GLES32) LoadTrueTypeFont(reader io.Reader, scale int32, lo
 	return f, nil
 }
 
-// newProgram links the frag and vertex shader programs
+// Links the frag and vertex shader programs
 func (r *FontRenderer_GLES32) newProgram(version uint, vertexSrc, fragmentSrc string) {
 	var err error
 	if r.shaderProgram, err = gfx.(*Renderer_GLES32).newShaderProgram(vertexSrc, fragmentSrc, "", "font shader", true); err != nil {

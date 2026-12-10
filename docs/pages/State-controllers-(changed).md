@@ -151,7 +151,11 @@ While asserted, the player's animation will be frozen on the current frame.
 
 #### <a name="changed_assertspecial_flag_autoguard">AutoGuard</a>
 
-While asserted, makes the player guard automatically, without need to press back direction. The player will also switch automatically between standing and crouching guard.
+While asserted, makes the player guard automatically, without need to press back direction.
+The player will also switch automatically between standing and crouching guard.
+
+**Nightly build only:**
+Has no effect while [GuardDef](State-controllers-(new).md#new_guarddef) is used.
 
 #### <a name="changed_assertspecial_flag_camerafreeze">CameraFreeze</a>
 
@@ -358,6 +362,9 @@ While asserted, makes the player code be processed after all other players.
 #### <a name="changed_assertspecial_flag_sizepushonly">SizePushOnly</a>
 
 In Ikemen, like Mugen, characters will push each other when both their size boxes (width * height) and their Clsn2 boxes overlap. Asserting this flag makes it so that only the size boxes are checked, as in most fighting games.
+
+**Nightly build only:**
+Clsn2 overlap is no longer necessary, so this flag disables the Clsn2 presence check instead.
 
 #### <a name="changed_assertspecial_flag_skipfightdisplay">SkipFightDisplay</a>
 
@@ -718,6 +725,9 @@ Focal Length of the projection. Does nothing when `projection` is not perspectiv
 This value is fixed in Mugen 1.1, the explods will look differently under different different resolution/loaclcoord/camera zoom.
 In Ikemen, this value scales internally like xy scales so that the explods will always look the same.
 Default value is 2048.
+
+**Nightly build only:**
+Default value is 512, scaled to the localcoord like other defaults (2048 for a 1280 wide localcoord).
 
 ### <a name="changed_explod_fricction">Friction</a>
 
@@ -1310,9 +1320,9 @@ Defaults to -1 for Ikemen characters and 0.7 for Mugen characters.
 
 See `ground.cornerpush.velmul`.
 
-### <a name="changed_hitdef_guard_hittime">guard.hittime</a>
+### <a name="changed_hitdef_guard_ctrltime">guard.ctrltime</a> (nightly build only)
 
-If the character has `ikemenversion`, this value now defaults to `ground.hittime` as documented, as opposed to `ground.slidetime`.
+If the character has `ikemenversion`, `guard.ctrltime` defaults to `guard.hittime` instead of `guard.slidetime`, so control returns when the guard stun ends.
 
 ### <a name="changed_hitdef_guardpoints">guardpoints</a>
 
@@ -1533,6 +1543,12 @@ ground.velocity = n, -5, n
 ```
 
 ## <a name="changed_hitoverride">HitOverride parameters</a>
+
+### <a name="changed_hitoverride_allowpalfx">allowpalfx</a> (nightly build only)
+
+**allowpalfx = *value* (bool)**
+
+If set to 1, an overridden hit can still apply the incoming Hit PalFX to the target. Defaults to 0.
 
 ### <a name="changed_hitoverride_forceguard">forceguard</a>
 
@@ -1923,6 +1939,14 @@ reversal.guardflag.not = H
 
 ## <a name="changed_screenbound">ScreenBound parameters</a>
 
+### <a name="changed_screenbound_value">Value</a> (nightly build only)
+
+**value = *bound_x*, *bound_z* (boolean, boolean)**
+
+The first value controls whether the character is kept on screen in X. The optional second value controls containment in Z. If only one value is given, it applies to both axes. If the parameter is omitted, both flags default to 0.
+
+For example, `value = 0, 1` allows the character to leave through the sides while keeping its Z movement within the stage's [Z screen margins](Stage-features.md#new_bound_zscreentop). Use [DepthBound](State-controllers-(new).md#new_depthbound) to control the physical Z limits.
+
 ### <a name="changed_screenbound_stagebound">StageBound</a>
 
 Lets a character bypass leftbound and rightbound from stage.
@@ -2126,6 +2150,8 @@ The camera zoom factor as a float. Values greater than 1 zoom in, while values b
 ### <a name="changed_zoom_stagebound">StageBound</a>
 
 If set to 1, the zoom position is restricted to the stage boundaries. Defaults to 1.
+
+**Nightly build only:** On Z-axis stages, the vertical range available to the zoom includes the camera travel allowed by `zboundtop` and `zboundbot`.
 
 ### <a name="changed_zoom_time">Time</a>
 

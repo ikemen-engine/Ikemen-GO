@@ -123,7 +123,7 @@ type AnimationProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -155,7 +155,7 @@ type AnimationCharProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -175,7 +175,7 @@ type AnimationCharPreloadProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -197,7 +197,7 @@ type AnimationStagePreloadProperties struct {
 	XAngle      float32    `ini:"xangle"`
 	YAngle      float32    `ini:"yangle"`
 	Projection  string     `ini:"projection" default:"orthographic"`
-	Focallength float32    `ini:"focallength" default:"2048"`
+	Focallength float32    `ini:"focallength"`
 	Layerno     int16      `ini:"layerno"`
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
@@ -215,7 +215,7 @@ type TextProperties struct {
 	XAngle         float32    `ini:"xangle"`
 	YAngle         float32    `ini:"yangle"`
 	Projection     string     `ini:"projection" default:"orthographic"`
-	Focallength    float32    `ini:"focallength" default:"2048"`
+	Focallength    float32    `ini:"focallength"`
 	Text           string     `ini:"text"`
 	Layerno        int16      `ini:"layerno"`
 	Window         [4]int32   `ini:"window"`
@@ -234,7 +234,7 @@ type TextMapProperties struct {
 	XAngle         float32           `ini:"xangle"`
 	YAngle         float32           `ini:"yangle"`
 	Projection     string            `ini:"projection" default:"orthographic"`
-	Focallength    float32           `ini:"focallength" default:"2048"`
+	Focallength    float32           `ini:"focallength"`
 	Text           map[string]string `ini:"text" keyfirst:"true"`
 	Layerno        int16             `ini:"layerno"`
 	Window         [4]int32          `ini:"window"`
@@ -1433,7 +1433,7 @@ type Motif struct {
 	fadePolicy      FadeStartPolicy
 }
 
-// hasUserKey returns true if the given key exists in `section` of the INI.
+// Returns true if the given key exists in `section` of the INI.
 func hasUserKey(iniFile *ini.File, section, key string) bool {
 	sec, err := iniFile.GetSection(section)
 	if err != nil {
@@ -1442,7 +1442,7 @@ func hasUserKey(iniFile *ini.File, section, key string) bool {
 	return sec.HasKey(key)
 }
 
-// preprocessINIContent removes or modifies specific sections before parsing.
+// Removes or modifies specific sections before parsing.
 func preprocessINIContent(input string) string {
 	// go-ini rejects malformed empty quoted values like """, so collapse quote-only garbage to an empty string.
 	input = regexp.MustCompile(`(?m)^([ \t]*[^;\r\n\[\]=][^=\r\n]*=[ \t]*)"{3,}([ \t]*(?:;.*)?$)`).ReplaceAllString(input, `${1}""${2}`)
@@ -1464,7 +1464,7 @@ func preprocessINIContent(input string) string {
 	return input
 }
 
-// applyCustomDefaults injects custom defaults.
+// Injects custom defaults.
 func applyCustomDefaults(m *Motif, iniFile *ini.File) {
 	// Copy the first spacing value into the second one when only a single value is defined in system.def.
 	// Only act if the user actually set the key in their system.def
@@ -1603,7 +1603,7 @@ func findExternalModSystemDefs(root string) ([]string, error) {
 	return out, nil
 }
 
-// loadMotif loads and parses the INI file into a Motif struct.
+// Loads and parses the INI file into a Motif struct.
 func loadMotif(def string) (*Motif, error) {
 	if def == "" {
 		sys.motif.resolvePath()
@@ -2081,7 +2081,7 @@ type InheritSpec struct {
 	DstPrefix string
 }
 
-// mergeWithInheritance applies "user overrides default" with intra-file inheritance.
+// Applies "user overrides default" with intra-file inheritance.
 func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 	if m == nil || m.IniFile == nil {
 		return
@@ -2992,7 +2992,7 @@ func (m *Motif) drawLoading() {
 	sys.runMainThreadTask()
 }
 
-// GetValue retrieves the value based on the query string.
+// Retrieves the value based on the query string.
 func (m *Motif) GetValue(query string) (interface{}, error) {
 	return GetValue(m, query)
 }
@@ -3002,7 +3002,7 @@ func (m *Motif) SetValueUpdate(query string, value interface{}) error {
 	return SetValueUpdate(m, m.IniFile, query, value)
 }
 
-// Save writes the current IniFile to disk, preserving comments and syntax.
+// Writes the current IniFile to disk, preserving comments and syntax.
 func (m *Motif) Save(file string) error {
 	return SaveINI(m.IniFile, file)
 }
@@ -3179,7 +3179,7 @@ func (m *Motif) step() {
 	}
 }
 
-// drawAspectBars renders black bars when the fight aspect and motif aspect differ.
+// Renders black bars when the fight aspect and motif aspect differ.
 func (m *Motif) drawAspectBars() {
 	viewport, ok := sys.fightDrawClip()
 	if !ok {
@@ -3361,7 +3361,7 @@ func formatTimeText(text string, totalSec float64) string {
 	return result
 }
 
-// replaceFormatSpecifiers converts Lua 5.1/C-style format specifiers
+// Converts Lua 5.1/C-style format specifiers
 // to Go's fmt.Sprintf equivalents where they differ.
 func (mo *Motif) replaceFormatSpecifiers(input string) string {
 	// Verbs that exist in Lua's string.format/C but not in Go's fmt: %i, %u, %I
@@ -3603,7 +3603,7 @@ func (me *MotifMenu) step(m *Motif) {
 	}
 }
 
-// runLua executes the pause-menu Lua loop.
+// Executes the pause-menu Lua loop.
 func (me *MotifMenu) runLua(m *Motif) {
 	// Draw the menu during its fade-in and fade-out, but not while the match is on screen.
 	if me.state == ME_OpeningOut || me.state == ME_ClosingIn {
@@ -4156,7 +4156,7 @@ type DialogueToken struct {
 	value       []interface{}
 }
 
-// isValidPlayerNo returns true if pn refers to an existing character entry.
+// Returns true if pn refers to an existing character entry.
 func (di *MotifDialogue) isValidPlayerNo(pn int) bool {
 	if pn < 1 || pn > len(sys.chars) {
 		return false
@@ -4382,7 +4382,7 @@ func (di *MotifDialogue) getDialogueLines() ([]string, int, error) {
 	return lines, pn, nil
 }
 
-// reset re-initializes certain state and animations.
+// Re-initializes certain state and animations.
 func (di *MotifDialogue) reset(m *Motif) {
 	di.active = false
 	di.initialized = false
@@ -4547,7 +4547,7 @@ func (di *MotifDialogue) finish(m *Motif) {
 	}
 }
 
-// applyTokens checks and applies tokens at the current typed length in the text.
+// Checks and applies tokens at the current typed length in the text.
 func (di *MotifDialogue) applyTokens(m *Motif, line *DialogueParsedLine) {
 	typedLen := int(line.typedCnt)
 	runeCount := utf8.RuneCountInString(line.text)
@@ -4577,7 +4577,7 @@ func (di *MotifDialogue) resetPortraitIdle(a *Anim) {
 	a.anim.Reset()
 }
 
-// buildFaceAnim is a shared helper used by setFace / setFaceActive to build
+// Shared helper used by setFace / setFaceActive to build
 // a portrait animation from either a character anim number or a raw sprite.
 func (di *MotifDialogue) buildFaceAnim(m *Motif, side, pn, grp, idx int, faceCfg *AnimationCharProperties) *Anim {
 	if pn < 1 || pn > len(sys.chars) || len(sys.chars[pn-1]) == 0 {
@@ -4663,7 +4663,7 @@ func (di *MotifDialogue) buildFaceAnim(m *Motif, side, pn, grp, idx int, faceCfg
 	return a
 }
 
-// setFaceActive changes the active face anim for the given side. This is used for the "talking" variant of the portrait.
+// Changes the active face anim for the given side. This is used for the "talking" variant of the portrait.
 func (di *MotifDialogue) setFaceActive(m *Motif, side, pn, grp, idx int) *Anim {
 	var faceCfg *AnimationCharProperties
 	switch side {
@@ -4677,7 +4677,7 @@ func (di *MotifDialogue) setFaceActive(m *Motif, side, pn, grp, idx int) *Anim {
 	return di.buildFaceAnim(m, side, pn, grp, idx, faceCfg)
 }
 
-// setFace changes the idle/normal face anim for the given side.
+// Changes the idle/normal face anim for the given side.
 func (di *MotifDialogue) setFace(m *Motif, side, pn, grp, idx int) *Anim {
 	var faceCfg *AnimationCharProperties
 	switch side {
@@ -4691,7 +4691,7 @@ func (di *MotifDialogue) setFace(m *Motif, side, pn, grp, idx int) *Anim {
 	return di.buildFaceAnim(m, side, pn, grp, idx, faceCfg)
 }
 
-// applyToken handles the application of a single DialogueToken.
+// Handles the application of a single DialogueToken.
 // Returns true if the token should be removed after application.
 func (di *MotifDialogue) applyToken(m *Motif, line *DialogueParsedLine, token DialogueToken, index int) bool {
 	switch token.param {
@@ -4894,7 +4894,7 @@ func (di *MotifDialogue) applyToken(m *Motif, line *DialogueParsedLine, token Di
 	return false
 }
 
-// step processes dialogue state each frame, handling timing, skipping, cancel, wrapping, etc.
+// Processes dialogue state each frame, handling timing, skipping, cancel, wrapping, etc.
 func (di *MotifDialogue) step(m *Motif) {
 	// If we have no lines, do nothing
 	if len(di.parsed) == 0 {
@@ -5096,7 +5096,7 @@ func (di *MotifDialogue) step(m *Motif) {
 	di.counter++
 }
 
-// advanceLine moves to the next line, clearing or preserving text depending on side.
+// Moves to the next line, clearing or preserving text depending on side.
 func (di *MotifDialogue) advanceLine(m *Motif) {
 	// Clear text if next line uses the same side; preserve if different side
 	currentSide := -1
@@ -5126,7 +5126,7 @@ func (di *MotifDialogue) advanceLine(m *Motif) {
 	di.charDelayCounter = 0
 }
 
-// draw renders the dialogue on the screen based on the current state.
+// Renders the dialogue on the screen based on the current state.
 func (di *MotifDialogue) draw(m *Motif, layerno int16) {
 	// BG
 	m.DialogueInfo.P1.Bg.AnimData.Draw(layerno)
@@ -5835,7 +5835,7 @@ func (hi *MotifHiscore) handleBlinkers(m *Motif) {
 	}
 }
 
-// hiscorePortraitAnim returns a prepared *Anim for a character "def key" using preloaded
+// Returns a prepared *Anim for a character "def key" using preloaded
 // animations/sprites from sys.sel.charlist. If nothing is found, it returns nil.
 func hiscorePortraitAnim(defKey string, m *Motif, x, y float32) *Anim {
 	if defKey == "" {
@@ -5877,7 +5877,7 @@ func hiscorePortraitAnim(defKey string, m *Motif, x, y float32) *Anim {
 	return nil
 }
 
-// normalizeDefKey turns "chars/kfm/kfm.def" or "kfm.def" or "kfm" into "kfm".
+// Turns "chars/kfm/kfm.def" or "kfm.def" or "kfm" into "kfm".
 func normalizeDefKey(s string) string {
 	s = strings.ReplaceAll(s, "\\", "/")
 	base := filepath.Base(s)
@@ -5888,7 +5888,7 @@ func normalizeDefKey(s string) string {
 	return strings.ToLower(base)
 }
 
-// matchDef checks whether a select entry path matches a stats "def key".
+// Checks whether a select entry path matches a stats "def key".
 func matchDef(selectDefPath, key string) bool {
 	if key == "" {
 		return false
@@ -5903,7 +5903,7 @@ func matchDef(selectDefPath, key string) bool {
 	return dir == key
 }
 
-// parseRankingRows reads <path> and converts modes.<mode>.ranking into []rankingRow.
+// Reads <path> and converts modes.<mode>.ranking into []rankingRow.
 func parseRankingRows(path, mode string) []rankingRow {
 	if path == "" || mode == "" {
 		return nil
@@ -5949,7 +5949,7 @@ func initialsWidth(fmtStr string) int {
 	return 3
 }
 
-// currentGlyph returns current glyph character for the active letter slot.
+// Returns the current glyph character for the active letter slot.
 func currentGlyph(mo *Motif, letters []int) string {
 	if len(letters) == 0 {
 		return ""
@@ -5961,7 +5961,7 @@ func currentGlyph(mo *Motif, letters []int) string {
 	return mo.HiscoreInfo.Glyphs[idx-1]
 }
 
-// buildNameFromLetters converts indices into the configured glyph table.
+// Builds the name by looking up letter indices in the configured glyph table.
 func buildNameFromLetters(mo *Motif, letters []int) string {
 	var b strings.Builder
 	for _, i := range letters {
@@ -5977,7 +5977,7 @@ func buildNameFromLetters(mo *Motif, letters []int) string {
 	return b.String()
 }
 
-// updateRowNameFromLetters updates row text sprites (normal + active variants) from letters.
+// Updates row text sprites (normal + active variants) from letters.
 func updateRowNameFromLetters(mo *Motif, row *rankingRow, letters []int) {
 	name := buildNameFromLetters(mo, letters)
 	if mo.HiscoreInfo.Item.Name.Uppercase {
@@ -6082,7 +6082,7 @@ func (vi *MotifVictory) getVictoryQuote(m *Motif, p *Char) string {
 	return m.VictoryScreen.WinQuote.Text
 }
 
-// buildSideOrder reconstructs the list of members to render for a side
+// Reconstructs the list of members to render for a side
 //   - Winner: last hitter leader, then other winners (alive first unless allowKO)
 //   - Loser : first encountered leader, then other losers
 //   - Fill with not loaded Turns members from the original selection
@@ -6191,7 +6191,7 @@ func (vi *MotifVictory) buildSideOrder(side int, allowKO bool, maxNum int) []vic
 	return out
 }
 
-// applyEntry fills one PlayerVictoryProperties slot from a victoryEntry.
+// Fills one PlayerVictoryProperties slot from a victoryEntry.
 func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e victoryEntry, slotName string, isLoser bool) {
 	// Name
 	if e.c != nil {
@@ -6553,7 +6553,7 @@ func (vi *MotifVictory) draw(m *Motif, layerno int16) {
 	}
 }
 
-// buildSingleFrameFromSFF creates a 1-frame Animation from a raw sprite (grp, idx).
+// Creates a 1-frame Animation from a raw sprite (grp, idx).
 // Used when a motif references .spr (group/index) and the preloaded table lacks it.
 func buildSingleFrameFromSFF(sff *Sff, grp, idx int32) *Animation {
 	if sff == nil || sff.GetSprite(uint16(grp), uint16(idx)) == nil {
@@ -6568,7 +6568,7 @@ func buildSingleFrameFromSFF(sff *Sff, grp, idx int32) *Animation {
 	return anim
 }
 
-// portraitLookups returns the anims to try, in order, followed by the sprites.
+// Returns the anims to try, in order, followed by the sprites.
 // Anims are returned as {anim, -1}.
 func portraitLookups(anims []int32, sprs []int32) [][2]int32 {
 	out := make([][2]int32, 0, len(anims)+len(sprs)/2)
@@ -6580,7 +6580,7 @@ func portraitLookups(anims []int32, sprs []int32) [][2]int32 {
 	return append(out, sprList(sprs)...)
 }
 
-// sprList returns the group, index pairs from a spr list. A trailing value without a pair is ignored.
+// Returns the group, index pairs from a spr list. A trailing value without a pair is ignored.
 func sprList(sprs []int32) [][2]int32 {
 	out := make([][2]int32, 0, len(sprs)/2)
 	for i := 0; i+1 < len(sprs); i += 2 {
@@ -6591,7 +6591,7 @@ func sprList(sprs []int32) [][2]int32 {
 	return out
 }
 
-// animListSet reports if the anim list has any anim.
+// Reports if the anim list has any anim.
 func animListSet(anims []int32) bool {
 	for _, a := range anims {
 		if a >= 0 {
@@ -6601,7 +6601,7 @@ func animListSet(anims []int32) bool {
 	return false
 }
 
-// tryGetPortrait tries a sequence of (group,index) pairs first from preloaded
+// Tries a sequence of (group,index) pairs first from preloaded
 // SelectChar anims, then by building a single-frame Animation from the owner SFF.
 // Returns the first non-nil *Animation and a label describing where it came from.
 func tryGetPortrait(sc *SelectChar, ownerC *Char, pairs [][2]int32) (anim *Animation, from string) {
@@ -6621,7 +6621,7 @@ func tryGetPortrait(sc *SelectChar, ownerC *Char, pairs [][2]int32) (anim *Anima
 	return nil, ""
 }
 
-// victoryPortraitAnim builds a *Anim for a character select entry and positions it.
+// Builds a *Anim for a character select entry and positions it.
 // It uses per-character preloaded animations (sys.sel.charlist[cn].anims).
 // If no anim or spr is found, nothing is drawn.
 func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,

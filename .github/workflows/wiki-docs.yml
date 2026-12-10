@@ -66,6 +66,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
           persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - name: Set up Python
         if: steps.files.outputs.coverage == 'true'
@@ -84,8 +85,8 @@ jobs:
             echo "result=skipped" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python "$script" report --strict --root pr --output coverage.md
-          status=$?
+          status=0
+          python "$script" report --strict --root pr --output coverage.md || status=$?
           case "$status" in
             0) echo "result=ok" >> "$GITHUB_OUTPUT" ;;
             2) echo "result=missing" >> "$GITHUB_OUTPUT" ;;

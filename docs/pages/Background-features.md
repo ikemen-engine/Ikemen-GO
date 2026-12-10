@@ -148,6 +148,9 @@ Ikemen GO adds a **video** background type that plays media as a BG element. It 
 >loop = *loop_flag* (boolean int, optional)
 >Set to **1** to loop the video. Defaults to **0**.
 
+>ignoregamespeed = *ignore_flag* (boolean int, optional) (nightly build only)
+>Stages only. By default the video and its audio slow down and speed up with the game, like other stage elements (KO slowdown, game speed option), and slowed down audio plays at a lower pitch. Set to **1** to always play the video at normal speed. Defaults to **0**.
+
 >scalemode = *mode* (string, optional)
 >How the video frame is sized into the window. Defaults to **none**.
 >`none` (no scaling) · `fit` (uniform fit, letter/pillar-box if needed) · `fitwidth` (match width; crop/pad height) · `fitheight` (match height; crop/pad width) · `zoomfill` (uniform cover; center-crop overflow) · `stretch` (non-uniform fill; may distort).

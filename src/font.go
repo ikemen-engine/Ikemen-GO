@@ -125,6 +125,7 @@ type Fnt struct {
 	lastPalBank int32
 	lastPalBase *uint32
 	paltexCache map[*uint32]Texture
+	spritePals  bool // glyphs are drawn with their own sprite palette instead of a bank palette
 }
 
 func newFnt() *Fnt {
@@ -467,9 +468,6 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 			if f.images[int32(sprite.Group)] == nil {
 				f.images[int32(sprite.Group)] = make(map[rune]*FntCharImage)
 			}
-			if pal_default == nil && sff.header.Version[0] == 1 {
-				pal_default = s.Pal
-			}
 			offsetX := uint16(s.Offset[0])
 			sizeX := uint16(s.Size[0])
 
@@ -481,6 +479,11 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 			fci.img[0] = *s
 			f.images[int32(sprite.Group)][rune(k[1])] = fci
 		}
+	}
+
+	// SFFv1 has no palette table, so Mugen draws every glyph with the palette of the first sprite in the file
+	if sff.header.Version[0] == 1 {
+		pal_default = sff.palList.Get(0)
 	}
 
 	// Load palettes
@@ -510,21 +513,24 @@ func LoadFntSff(f *Fnt, fontfile string, filename string) {
 		f.palettes = make([][256]uint32, 1)
 		copy(f.palettes[0][:], pal_default)
 	}
+	// In Mugen, sprite banks replace glyphs rather than palettes, so each glyph keeps its own palette
+	f.spritePals = f.BankType == "sprite"
 }
 
-// CharWidth returns the width that has a specified character
+// Returns the width of the given character
 func (f *Fnt) CharWidth(c rune, bt int32) int32 {
-	if c == ' ' {
+	fci := f.images[bt][c]
+	// A no-break space without its own glyph is as wide as a space
+	if c == ' ' || (c == '\u00a0' && fci == nil) {
 		return int32(f.Size[0])
 	}
-	fci := f.images[bt][c]
 	if fci == nil {
 		return 0
 	}
 	return int32(fci.w)
 }
 
-// TextWidth returns the width that has a specified text.
+// Returns the width of the given text.
 // This depends on each char's width and font spacing
 func (f *Fnt) TextWidth(txt string, bank int32, spacingXAdd int32) (w int32) {
 	if len(txt) == 0 {
@@ -589,9 +595,11 @@ func (f *Fnt) drawChar(
 
 	// Only paletted sprites (<=8bpp) use palette mapping.
 	if spr.coldepth <= 8 {
-		// In case of mismatched color depth between bank palette and the sprite's own palette,
-		// Mugen 1.1 uses the latter, ignoring the bank
-		if len(f.palettes) != 0 && len(f.coldepth) > int(bank) &&
+		// The sprite's own palette is used for sprite bank fonts, and when its color
+		// depth mismatches the bank palette (Mugen 1.1 ignores the bank then)
+		if f.spritePals && len(f.images[bt][c].img[0].Pal) > 0 {
+			pal = f.images[bt][c].img[0].Pal
+		} else if len(f.palettes) != 0 && len(f.coldepth) > int(bank) &&
 			f.images[bt][c].img[0].coldepth != 32 &&
 			f.coldepth[bank] != f.images[bt][c].img[0].coldepth {
 			pal = f.images[bt][c].img[0].Pal[:] //palfx.getFxPal(f.images[bt][c].img[0].Pal[:], false)
@@ -650,7 +658,7 @@ func (f *Fnt) Print(txt string, x, y, xscl, yscl, rxadd float32, rot Rotation, p
 	}
 }
 
-// DrawText prints on screen a specified text with the current font sprites
+// Draws the given text with the current font sprites
 func (f *Fnt) DrawText(txt string, x, y, xscl, yscl, rxadd float32,
 	rot Rotation, projectionMode int32, fLength float32, bank, align int32, window *[4]int32,
 	frgba [4]float32, trans TransType, alpha [2]int32, palfx *PalFX, spacingXAdd int32, shader CustomShaderRenderData) {
@@ -667,13 +675,14 @@ func (f *Fnt) DrawText(txt string, x, y, xscl, yscl, rxadd float32,
 		bank = 0
 	}
 
-	// not existing characters treated as space
-	for i, c := range txt {
+	// Characters without a glyph are drawn as spaces. Replaced per rune, so
+	// multi-byte characters don't leave stray bytes behind.
+	txt = strings.Map(func(c rune) rune {
 		if c != ' ' && f.images[bt][c] == nil {
-			//txt = strings.Replace(txt, string(c), " ", -1)
-			txt = txt[:i] + string(' ') + txt[i+1:]
+			return ' '
 		}
-	}
+		return c
+	}, txt)
 
 	x += float32(f.offset[0])*xscl + float32(sys.gameWidth-320)/2
 	y += float32(f.offset[1]-int32(f.Size[1])+1)*yscl + float32(sys.gameHeight-240)
@@ -1050,7 +1059,7 @@ func (ts *TextSprite) SetColor(r, g, b, a int32) {
 	ts.frgba = [4]float32{float32(r) / 255, float32(g) / 255, float32(b) / 255, float32(a) / 255}
 }
 
-// SetTextWrap: empty, n or 0 disable wrapping, c wraps at any character,
+// Wrap mode: empty, n or 0 disable wrapping, c wraps at any character,
 // any other value wraps between words.
 func (ts *TextSprite) SetTextWrap(mode string) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -1141,7 +1150,7 @@ func (ts *TextSprite) decodeEscapes(text string) string {
 	return strings.ReplaceAll(text, "\\n", "\n")
 }
 
-// wrapText wraps the fullLine text based on the typedLen and other parameters
+// Wraps the fullLine text based on the typedLen and other parameters
 func (ts *TextSprite) wrapText(fullLine string, typedLen int) {
 	// If typedLen <= 0, nothing to display
 	if ts.fnt == nil || ts.window[2] <= 0 {
@@ -1375,7 +1384,7 @@ loop:
 	ts.text = strings.TrimRight(result.String(), "\n")
 }
 
-// StepTypewriter advances a "typewriter" cursor (typedLen / charDelayCounter / lineFullyRendered)
+// Advances a "typewriter" cursor (typedLen / charDelayCounter / lineFullyRendered)
 // for a given line of text. It does not touch ts.text directly; callers are expected to feed the
 // resulting typedLen into wrapText() or their own rendering logic.
 func StepTypewriter(fullLine string, typedLen *int, charDelayCounter *int32,
@@ -1536,6 +1545,20 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 
 	spacingXAdd := int32(math.Round(float64(ts.textSpacing[0])))
 
+	// Focal length is in localcoord units, like position and scale
+	fLength := ts.fLength
+	if fLength <= 0 {
+		// Default focal length, scaled to the localcoord
+		if ts.localcoordW > 0 {
+			// Char texts scale like chars
+			fLength = 512 * float32(ts.localcoordW) / 320
+		} else {
+			// Text localScale converts the other way from anim localScale, hence the division
+			fLength = 512 / ts.localScale
+		}
+	}
+	fLength *= ts.localScale
+
 	for i, line := range lines {
 		lineLength := len(line)
 
@@ -1554,10 +1577,10 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 		// Draw the visible line
 		if ts.fnt.Type == "truetype" {
 			ts.fnt.DrawTtf(line[:charsToShow], ts.x+ts.vel[0]-xsoffset+phantomX, newY+ts.vel[1], ts.xscl, ts.yscl,
-				xshear, ts.rot, ts.projection, ts.fLength, ts.align, true, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, float32(spacingXAdd), ts.customShader.renderData(true))
+				xshear, ts.rot, ts.projection, fLength, ts.align, true, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, float32(spacingXAdd), ts.customShader.renderData(true))
 		} else {
 			ts.fnt.DrawText(line[:charsToShow], ts.x+ts.vel[0]-xsoffset+phantomX, newY+ts.vel[1], ts.xscl, ts.yscl,
-				xshear, ts.rot, ts.projection, ts.fLength, ts.bank, ts.align, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, spacingXAdd, ts.customShader.renderData(true))
+				xshear, ts.rot, ts.projection, fLength, ts.bank, ts.align, &window, ts.frgba, ts.trans, ts.alpha, ts.palfx, spacingXAdd, ts.customShader.renderData(true))
 		}
 
 		totalCharsShown += charsToShow

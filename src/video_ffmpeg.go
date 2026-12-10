@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ikemen-engine/beep/v2"
@@ -28,7 +29,12 @@ type bgVideo struct {
 	media           *reisen.Media
 	loop            bool
 	texture         Texture
-	startWall       time.Time
+	startWall       time.Time     // wall time at which the video shows anchorPTS
+	anchorPTS       time.Duration // video time at startWall
+	speed           float64       // playback speed, following the game speed
+	clockMu         sync.Mutex    // guards startWall, anchorPTS and speed, read by the decode goroutine
+	resampler       *beep.Resampler
+	baseRatio       float64 // resampler ratio at normal speed (video to engine sample rate)
 	basePTS         time.Duration
 	haveBasePTS     bool
 	elapsedPTS      time.Duration
@@ -197,6 +203,7 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 	bgv.visible = true
 	bgv.elapsedPTS = 0
 	bgv.haveBasePTS = false
+	bgv.speed = 1
 
 	bgv.frameBuffer = make(chan *image.RGBA, frameBufferSize)
 	bgv.audioBuffer = make(chan []float64, 128)
@@ -245,6 +252,10 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 			// Resample video audio to match engine output sample rate
 			dst := beep.SampleRate(sys.cfg.Sound.SampleRate)
 			resampler := beep.Resample(Clamp(sys.cfg.Sound.AudioResampleQuality, 1, 16), bgv.audioSampleRate, dst, bgv.videoVol)
+			bgv.resampler, bgv.baseRatio = resampler, resampler.Ratio()
+			if bgv.speed != 1 {
+				resampler.SetRatio(bgv.baseRatio * bgv.speed)
+			}
 			bgv.videoCtrl = &beep.Ctrl{Streamer: resampler, Paused: true} // start paused until SetPlaying(true)
 
 			WithSpeakerLock(func() {
@@ -314,7 +325,7 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 				// Reset pacing baseline so PresentationOffset() maps to a fresh wall clock.
 				bgv.haveBasePTS = false
 				bgv.elapsedPTS = 0
-				bgv.startWall = time.Now() // re-anchor wall clock for producer-side sleep
+				bgv.setClock(time.Now(), 0) // re-anchor wall clock for producer-side sleep
 				continue
 			}
 			// Not looping -> finish and clean up.
@@ -417,7 +428,7 @@ func (bgv *bgVideo) processPacket() bool {
 					elapsed = 0
 				}
 				bgv.elapsedPTS = elapsed
-				sleepUntil := bgv.startWall.Add(elapsed)
+				sleepUntil := bgv.wallTimeOf(elapsed)
 				d := time.Until(sleepUntil)
 				if d > 0 {
 					timer := time.NewTimer(d)
@@ -543,7 +554,47 @@ func (bgv *bgVideo) Tick() error {
 	return nil
 }
 
-// SetPlaying toggles decode/audio production and (re)anchors the pacing clock.
+// Anchors the video clock: at wall time t the video shows pts
+func (bgv *bgVideo) setClock(t time.Time, pts time.Duration) {
+	bgv.clockMu.Lock()
+	bgv.startWall, bgv.anchorPTS = t, pts
+	bgv.clockMu.Unlock()
+}
+
+// Returns the wall time at which the video reaches pts at the current speed
+func (bgv *bgVideo) wallTimeOf(pts time.Duration) time.Time {
+	bgv.clockMu.Lock()
+	defer bgv.clockMu.Unlock()
+	if bgv.speed <= 0 {
+		return bgv.startWall.Add(pts - bgv.anchorPTS)
+	}
+	return bgv.startWall.Add(time.Duration(float64(pts-bgv.anchorPTS) / bgv.speed))
+}
+
+// Makes the video and its audio play at a speed relative to normal, so they slow down
+// with the game. The audio pitch changes with it
+func (bgv *bgVideo) SetSpeed(speed float64) {
+	speed = math.Max(0.05, math.Min(speed, 4))
+	if math.Abs(speed-bgv.speed) < 0.001 {
+		return
+	}
+	// Re-anchor at the current video time so the picture doesn't jump
+	now := time.Now()
+	bgv.clockMu.Lock()
+	if bgv.playing {
+		bgv.anchorPTS += time.Duration(float64(now.Sub(bgv.startWall)) * bgv.speed)
+		bgv.startWall = now
+	}
+	bgv.speed = speed
+	bgv.clockMu.Unlock()
+	if bgv.resampler != nil {
+		WithSpeakerLock(func() {
+			bgv.resampler.SetRatio(bgv.baseRatio * speed)
+		})
+	}
+}
+
+// Toggles decode/audio production and (re)anchors the pacing clock.
 func (bgv *bgVideo) SetPlaying(on bool) {
 	// Refresh even when playback state is unchanged (e.g. volume menu changes).
 	bgv.updateAudioVolume()
@@ -579,7 +630,7 @@ func (bgv *bgVideo) SetPlaying(on bool) {
 			_ = bgv.videoStream.Rewind(0)
 		}
 		// Anchor wall clock so that current elapsedPTS displays "now".
-		bgv.startWall = time.Now().Add(-bgv.elapsedPTS)
+		bgv.setClock(time.Now(), bgv.elapsedPTS)
 		bgv.playing = true
 	} else {
 		// Freeze: decode loop will idle until re-enabled.
@@ -593,7 +644,7 @@ func (bgv *bgVideo) SetPlaying(on bool) {
 	}
 }
 
-// SetVisible controls whether decoded A/V is presented.
+// Controls whether decoded A/V is presented.
 // When turning invisible, drain any queued audio so the mixer goes silent immediately.
 func (bgv *bgVideo) SetVisible(on bool) {
 	if on == bgv.visible {
@@ -608,7 +659,7 @@ func (bgv *bgVideo) SetVisible(on bool) {
 	}
 }
 
-// Reset rewinds streams to t=0 and clears pacing; playback remains paused.
+// Rewinds streams to t=0 and clears pacing; playback remains paused.
 func (bgv *bgVideo) Reset() {
 	if bgv.videoStream != nil {
 		_ = bgv.videoStream.Rewind(0)
@@ -633,7 +684,7 @@ func (bgv *bgVideo) Reset() {
 	bgv.elapsedPTS = 0
 }
 
-// buildFFFilterGraph builds a scale(+optional crop/pad)+format filtergraph string for FFmpeg.
+// Builds a scale(+optional crop/pad)+format filtergraph string for FFmpeg.
 func buildFFFilterGraph(sw, sh, ww, wh int, sm BgVideoScaleMode, sf BgVideoScaleFilter) string {
 	if ww <= 0 || wh <= 0 || sw <= 0 || sh <= 0 {
 		return ""
@@ -756,7 +807,7 @@ func buildFFFilterGraph(sw, sh, ww, wh int, sm BgVideoScaleMode, sf BgVideoScale
 	return strings.Join(parts, ",")
 }
 
-// updateAudioVolume applies the same dB mapping as BGM so video audio
+// Applies the same dB mapping as BGM so video audio
 // behaves like music but on a separate mixer path.
 func (bgv *bgVideo) updateAudioVolume() {
 	if bgv.videoVol == nil {
@@ -780,13 +831,13 @@ func (bgv *bgVideo) updateAudioVolume() {
 	})
 }
 
-// MixerCleared should be called when sys.videoMixer.Clear() is executed,
+// Call this when sys.videoMixer.Clear() is executed,
 // so the next SetPlaying(true) can re-attach this stream.
 func (bgv *bgVideo) MixerCleared() {
 	bgv.inMixer = false
 }
 
-// Close stops decoding and frees resources. Safe to call multiple times.
+// Stops decoding and frees resources. Safe to call multiple times.
 func (bgv *bgVideo) Close() {
 	// Quiesce producers and renderer first.
 	bgv.SetPlaying(false)

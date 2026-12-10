@@ -26,7 +26,7 @@ type LayerProperties struct {
 	XAngle         float32    `ini:"xangle"`
 	YAngle         float32    `ini:"yangle"`
 	Projection     string     `ini:"projection"`
-	Focallength    float32    `ini:"focallength" default:"2048"`
+	Focallength    float32    `ini:"focallength"`
 	Layerno        int16      `ini:"layerno" default:"2"`
 	Window         [4]int32   `ini:"window"`
 	Localcoord     [2]int32   `ini:"localcoord"`
@@ -369,7 +369,7 @@ func (m *StoryboardManager) pruneVideos() {
 	}
 }
 
-// loadStoryboard loads and parses the INI file into a struct.
+// Loads and parses the INI file into a struct.
 func loadStoryboard(def string) (*Storyboard, error) {
 	// Define load options if needed
 	// https://github.com/go-ini/ini/blob/main/ini.go
@@ -661,7 +661,7 @@ func (s *Storyboard) initStruct() {
 	s.fntIndexByKey = make(map[string]int)
 }
 
-// GetValue retrieves the value based on the query string.
+// Retrieves the value based on the query string.
 func (s *Storyboard) GetValue(query string) (interface{}, error) {
 	return GetValue(s, query)
 }
@@ -671,7 +671,7 @@ func (s *Storyboard) SetValueUpdate(query string, value interface{}) error {
 	return SetValueUpdate(s, s.IniFile, query, value)
 }
 
-// Save writes the current IniFile to disk, preserving comments and syntax.
+// Writes the current IniFile to disk, preserving comments and syntax.
 func (s *Storyboard) Save(file string) error {
 	return SaveINI(s.IniFile, file)
 }
@@ -1140,6 +1140,7 @@ func (lp *LayerProperties) draw(layerno int16, pos [2]float32, transform *bgDraw
 			a.y = a.y*ys + transform.offset[1] - (sys.gameHeight - 240)
 			a.xscl *= Abs(xs)
 			a.yscl *= ys
+			a.fLength *= Abs(ys) // Same scale as the sprite, since focal length is converted at draw
 			a.facing *= Sign(xs)
 			a.rot.angle *= Sign(xs)
 			a.rot.yangle *= Sign(xs)

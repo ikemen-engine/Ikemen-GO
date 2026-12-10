@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,7 +19,12 @@ import (
 
 	"gopkg.in/ini.v1"
 
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/korean"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/transform"
 )
 
@@ -168,7 +174,7 @@ func IsNumeric(s string) bool {
 	return err == nil
 }
 
-// IsInt reports whether s is a valid base-10 integer literal (optional +/-).
+// Reports whether s is a valid base-10 integer literal (optional +/-).
 func IsInt(s string) bool {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -640,7 +646,7 @@ func FileExist(filename string) string {
 	return ""
 }
 
-// SearchFile searches for 'file' in 'dirs'.
+// Searches for 'file' in 'dirs'.
 // 'dirs' elements are lookup roots: directory paths or logical paths to files such as .def files.
 // Optional defaultDirs are subdirectories checked under each root after direct lookup, e.g. "font/" or "sound/".
 func SearchFile(file string, dirs []string, defaultDirs ...string) string {
@@ -752,7 +758,30 @@ func SearchFile(file string, dirs []string, defaultDirs ...string) string {
 	if found := try(file); found != "" {
 		return found
 	}
+	// Names that aren't UTF-8 are bytes in the code page of the author's system. Each decoding gives
+	// a different name, so the one that exists is the right one
+	if !utf8.ValidString(file) {
+		for _, cp := range fileNameCodePages() {
+			if name, err := cp.NewDecoder().String(file); err == nil {
+				if found := SearchFile(name, dirs, defaultDirs...); FileExist(found) != "" {
+					return found
+				}
+			}
+		}
+	}
 	return file
+}
+
+// Lists the code pages file names in non-UTF-8 text files can be written in:
+// the system's own first, then the ones Windows used for other languages
+func fileNameCodePages() []encoding.Encoding {
+	cps := []encoding.Encoding{japanese.ShiftJIS, charmap.Windows1252, charmap.Windows1250, charmap.Windows1251,
+		charmap.Windows1253, charmap.Windows1254, charmap.Windows1255, charmap.Windows1256, charmap.Windows1257,
+		charmap.Windows1258, charmap.Windows874, simplifiedchinese.GBK, traditionalchinese.Big5, korean.EUCKR}
+	if sys := systemCodePage(); sys != nil {
+		cps = append([]encoding.Encoding{sys}, slices.DeleteFunc(cps, func(cp encoding.Encoding) bool { return cp == sys })...)
+	}
+	return cps
 }
 
 func LoadFile(file *string, dirs []string, defaultDir string, load func(string) error) error {
@@ -1236,7 +1265,7 @@ func (is IniSection) readF32CsvForStage(name string) (ary []float32) {
 	return
 }
 
-// ReadAutoType reads a scalar INI value as a string, int32, or float32.
+// Reads a scalar INI value as a string, int32, or float32.
 // The bool reports whether the key exists; unquoted non-numeric values are invalid.
 func (is IniSection) ReadAutoType(name string) (any, bool, error) {
 	raw, ok := is[name]
@@ -1341,7 +1370,6 @@ func newLayout(ln int16) *Layout {
 		layerno:    ln,
 		scale:      [2]float32{1, 1},
 		projection: Projection_Orthographic,
-		fLength:    2048,
 	}
 }
 
@@ -1376,6 +1404,10 @@ func (l *Layout) Read(pre string, is IniSection) {
 	is.ReadF32(pre+"yangle", &l.rot.yangle)
 	is.ReadF32(pre+"xshear", &l.xshear)
 	is.ReadF32(pre+"focallength", &l.fLength)
+	if l.fLength <= 0 {
+		// Default focal length, scaled to the localcoord
+		l.fLength = 512 * sys.fightScreen.coordRatio
+	}
 	if str, ok := is[pre+"projection"]; ok {
 		switch strings.ToLower(strings.TrimSpace(str)) {
 		case "orthographic":
@@ -1444,7 +1476,7 @@ func (l *Layout) DrawFaceSprite(x, y float32, ln int16, s *Sprite, fx *PalFX, fs
 
 		s.Draw(x+l.offset[0]*sys.fightScreen.scale-xsoffset, y+l.offset[1]*sys.fightScreen.scale,
 			l.scale[0]*float32(l.facing)*fscale, l.scale[1]*float32(l.vfacing)*fscale,
-			xshear, l.rot, int32(l.projection), l.fLength, fx, drawwindow)
+			xshear, l.rot, int32(l.projection), l.fLength*sys.fightScreen.scale, fx, drawwindow)
 	}
 }
 
@@ -1506,7 +1538,7 @@ func (l *Layout) DrawText(x, y, scl float32, ln int16,
 		f.Print(text, (x+l.offset[0]-xsoffset)*scl, (y+l.offset[1])*scl,
 			l.scale[0]*sys.fightScreen.fnt_scale*float32(l.facing)*scl,
 			l.scale[1]*sys.fightScreen.fnt_scale*float32(l.vfacing)*scl, xshear, l.rot,
-			int32(l.projection), l.fLength, b, a, drawwindow, palfx, frgba)
+			int32(l.projection), l.fLength*scl, b, a, drawwindow, palfx, frgba)
 	}
 }
 
@@ -1760,7 +1792,7 @@ func (ats *AnimTextSnd) End(dt int32, inf bool) bool {
 	return dt >= ats.displaytime
 }
 
-// compareNatural compares two strings using natural order
+// Compares two strings using natural order
 func compareNatural(a, b string) bool {
 	re := regexp.MustCompile(`^([a-zA-Z_]+)(\d*)$`)
 
@@ -1787,7 +1819,7 @@ func compareNatural(a, b string) bool {
 	return Atoi(aNumStr) < Atoi(bNumStr)
 }
 
-// SortedKeys returns the keys of the map sorted in natural order.
+// Returns the keys of the map sorted in natural order.
 // It works with any map where the key is a string.
 func SortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
@@ -1847,7 +1879,7 @@ func (zmfr *zipMemFileReader) Close() error {
 	return zmfr.zipArchive.Close()
 }
 
-// joinSearchPath joins paths used by SearchFile without allowing a relative reference to escape a zip archive.
+// Joins paths used by SearchFile without allowing a relative reference to escape a zip archive.
 func joinSearchPath(base, name string) string {
 	base = filepath.ToSlash(base)
 	name = filepath.ToSlash(name)
@@ -1865,7 +1897,7 @@ func joinSearchPath(base, name string) string {
 	return filepath.ToSlash(filepath.Join(base, name))
 }
 
-// OpenFile opens a regular file or a file within a zip archive.
+// Opens a regular file or a file within a zip archive.
 // For zip files, it reads the entire entry into memory to ensure full io.Seeker compatibility.
 // It returns an io.ReadSeekCloser that must be closed by the caller.
 func OpenFile(filename string) (io.ReadSeekCloser, error) {

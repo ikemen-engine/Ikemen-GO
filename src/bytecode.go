@@ -739,6 +739,7 @@ const (
 	OC_ex_gethitvar_airtype
 	OC_ex_gethitvar_groundtype
 	OC_ex_gethitvar_damage
+	OC_ex_gethitvar_hit
 	OC_ex_gethitvar_hitcount
 	OC_ex_gethitvar_fallcount
 	OC_ex_gethitvar_hitshaketime
@@ -784,6 +785,7 @@ const (
 	OC_ex_gethitvar_projid
 	OC_ex_gethitvar_teamside
 	OC_ex_gethitvar_redlife
+	OC_ex_gethitvar_reversed
 	OC_ex_gethitvar_score
 	OC_ex_gethitvar_hitdamage
 	OC_ex_gethitvar_guarddamage
@@ -1284,6 +1286,8 @@ const (
 	OC_ex3_bindid
 	OC_ex3_customboundleft
 	OC_ex3_customboundright
+	OC_ex3_customboundztop
+	OC_ex3_customboundzbottom
 )
 
 type StringPool struct {
@@ -3468,6 +3472,8 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(c.ghv.damage)
 	case OC_ex_gethitvar_guardcount:
 		sys.bcStack.PushI(c.ghv.guardcount)
+	case OC_ex_gethitvar_hit:
+		sys.bcStack.PushB(c.ghv.contact == MC_Hit)
 	case OC_ex_gethitvar_hitcount:
 		sys.bcStack.PushI(c.ghv.hitcount)
 	case OC_ex_gethitvar_fallcount:
@@ -3519,7 +3525,7 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 	case OC_ex_gethitvar_chainid:
 		sys.bcStack.PushI(c.ghv.chainId())
 	case OC_ex_gethitvar_guarded:
-		sys.bcStack.PushB(c.ghv.guarded)
+		sys.bcStack.PushB(c.ghv.contact == MC_Guarded)
 	case OC_ex_gethitvar_isbound:
 		sys.bcStack.PushB(c.targetBinder() != nil)
 	case OC_ex_gethitvar_fall:
@@ -3589,6 +3595,8 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(c.ghv.projid)
 	case OC_ex_gethitvar_redlife:
 		sys.bcStack.PushI(c.ghv.redlife)
+	case OC_ex_gethitvar_reversed:
+		sys.bcStack.PushB(c.ghv.contact == MC_Reversed)
 	case OC_ex_gethitvar_score:
 		sys.bcStack.PushF(c.ghv.score)
 	case OC_ex_gethitvar_hitdamage:
@@ -4962,6 +4970,12 @@ func (be BytecodeExp) run_ex3(c *Char, i *int, oc *Char) {
 	case OC_ex3_customboundright:
 		_, right := c.customBoundValues()
 		sys.bcStack.PushF(right)
+	case OC_ex3_customboundztop:
+		top, _ := c.customBounds.Z.values(sys.zmin, sys.zmax)
+		sys.bcStack.PushF(top)
+	case OC_ex3_customboundzbottom:
+		_, bottom := c.customBounds.Z.values(sys.zmin, sys.zmax)
+		sys.bcStack.PushF(bottom)
 	default:
 		LogMessage("%v", be[*i-1])
 		c.panic("Invalid bytecode OpCode encountered")
@@ -6986,7 +7000,7 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 		case explod_yangle:
 			e.rot.yangle = exp[0].evalF(c)
 		case explod_focallength:
-			e.fLength = exp[0].evalF(c)
+			e.fLength = exp[0].evalF(c) * redirscale
 		case explod_ignorehitpause:
 			e.ignorehitpause = exp[0].evalB(c)
 		case explod_bindid:
@@ -7594,7 +7608,7 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 			})
 		case explod_focallength:
 			modifiers = append(modifiers, func(e *Explod) {
-				e.fLength = exp[0].evalF(c)
+				e.fLength = exp[0].evalF(c) * redirscale
 			})
 		case explod_window:
 			if len(exp) >= 4 {
@@ -8974,7 +8988,7 @@ func (sc projectile) Run(c *Char, _ []int32) bool {
 		case projectile_projxshear:
 			p.xshear = exp[0].evalF(c)
 		case projectile_projfocallength:
-			p.fLength = exp[0].evalF(c)
+			p.fLength = exp[0].evalF(c) * redirscale
 		case projectile_projprojection:
 			p.projection = Projection(exp[0].evalI(c))
 		case projectile_shader:
@@ -9475,7 +9489,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 			})
 		case projectile_projfocallength:
 			modifiers = append(modifiers, func(p *Projectile) {
-				p.fLength = exp[0].evalF(c)
+				p.fLength = exp[0].evalF(c) * redirscale
 			})
 		case projectile_shader:
 			v1 := exp[0].evalSLower(c)
@@ -11219,6 +11233,7 @@ const (
 	hitOverride_guardflag_not
 	hitOverride_keepstate
 	hitOverride_redirectid
+	hitOverride_allowpalfx
 )
 
 func (sc hitOverride) Run(c *Char, _ []int32) bool {
@@ -11228,7 +11243,7 @@ func (sc hitOverride) Run(c *Char, _ []int32) bool {
 	}
 
 	var at, sl, st, t int32 = 0, 0, -1, 1
-	var fa, fg, ks bool
+	var fa, fg, ks, allowPalFX bool
 	gf := IErr
 	gfn := IErr
 
@@ -11254,6 +11269,8 @@ func (sc hitOverride) Run(c *Char, _ []int32) bool {
 			fg = exp[0].evalB(c)
 		case hitOverride_keepstate:
 			ks = exp[0].evalB(c) // Shouldn't be used together with StateNo but no need to block it either
+		case hitOverride_allowpalfx:
+			allowPalFX = exp[0].evalB(c)
 		case hitOverride_guardflag:
 			gf = evalHitFlag(exp, c)
 		case hitOverride_guardflag_not:
@@ -11274,6 +11291,7 @@ func (sc hitOverride) Run(c *Char, _ []int32) bool {
 		forceair:      fa,
 		forceguard:    fg,
 		keepState:     ks,
+		allowPalFX:    allowPalFX,
 		guardflag:     gf,
 		guardflag_not: gfn,
 		playerNo:      pn, // This seems to be unused currently
@@ -13077,6 +13095,8 @@ const (
 	customBoundSet_redirectid
 	customBoundSet_camerabound
 	customBoundSet_postype
+	customBoundSet_ztop
+	customBoundSet_zbottom
 )
 
 func (sc customBoundSet) Run(c *Char, _ []int32) bool {
@@ -13085,19 +13105,21 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return false
 	}
 
+	var left, right, ztop, zbottom float32
+	var leftSet, rightSet, ztopSet, zbottomSet bool
 	cameraBound := true
 	stageRelative := false
-	left, right := float32(0), float32(0)
-	hasLeft, hasRight := false, false
 	duration := int32(1)
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case customBoundSet_left:
-			left = exp[0].evalF(c)
-			hasLeft = true
+			left, leftSet = exp[0].evalF(c), true
 		case customBoundSet_right:
-			right = exp[0].evalF(c)
-			hasRight = true
+			right, rightSet = exp[0].evalF(c), true
+		case customBoundSet_ztop:
+			ztop, ztopSet = exp[0].evalF(c), true
+		case customBoundSet_zbottom:
+			zbottom, zbottomSet = exp[0].evalF(c), true
 		case customBoundSet_time:
 			duration = exp[0].evalI(c)
 		case customBoundSet_camerabound:
@@ -13108,35 +13130,55 @@ func (sc customBoundSet) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
+	bounds := crun.customBounds
+	setX, setZ := leftSet || rightSet, ztopSet || zbottomSet
+	if !setX && !setZ {
+		// Refresh active axes. With no custom bounds, keep the original X default
+		setX, setZ = bounds.X.Enabled || !bounds.Z.Enabled, bounds.Z.Enabled
+	}
 	if duration == 0 {
-		crun.customBounds = CustomBounds{}
+		if setX {
+			bounds.X = customBoundRange{}
+		}
+		if setZ {
+			bounds.Z = customBoundRange{}
+		}
+		crun.customBounds = bounds
 		return false
 	}
-	if stageRelative {
+	// Use the active bounds for omitted edges, or the stage bounds on first use
+	resolve := func(value float32, supplied bool, current, stage float32) float32 {
+		if !supplied {
+			return current
+		}
+		if stageRelative {
+			return value + stage
+		}
+		return value
+	}
+	makeRange := func(min, max float32) (customBoundRange, bool) {
+		return customBoundRange{Enabled: true, Min: min, Max: max, Time: duration, CameraBound: cameraBound},
+			IsFinite(min) && IsFinite(max) && min <= max
+	}
+	validX, validZ := true, true
+	if setX {
 		stageLeft, stageRight := nativeStageEdges()
-		if hasLeft {
-			left += stageLeft
-		}
-		if hasRight {
-			right += stageRight
-		}
+		currentLeft, currentRight := bounds.X.values(stageLeft, stageRight)
+		left = resolve(left, leftSet, currentLeft, stageLeft)
+		right = resolve(right, rightSet, currentRight, stageRight)
+		bounds.X, validX = makeRange(left, right)
 	}
-	currentLeft, currentRight := crun.customBoundValues()
-	if !hasLeft {
-		left = currentLeft
+	if setZ {
+		currentTop, currentBottom := bounds.Z.values(sys.zmin, sys.zmax)
+		ztop = resolve(ztop, ztopSet, currentTop, sys.zmin)
+		zbottom = resolve(zbottom, zbottomSet, currentBottom, sys.zmax)
+		bounds.Z, validZ = makeRange(ztop, zbottom)
 	}
-	if !hasRight {
-		right = currentRight
-	}
-
-	if duration < -1 ||
-		math.IsNaN(float64(left)) || math.IsNaN(float64(right)) ||
-		math.IsInf(float64(left), 0) || math.IsInf(float64(right), 0) ||
-		left > right {
-		sys.appendToConsole(c.warn() + "CustomBoundSet: invalid left/right/time")
+	if duration < -1 || !validX || !validZ {
+		sys.appendToConsole(c.warn() + "CustomBoundSet: invalid bounds or time")
 		return false
 	}
-	crun.customBounds = CustomBounds{Enabled: true, Left: left, Right: right, Time: duration, CameraBound: cameraBound}
+	crun.customBounds = bounds
 	return false
 }
 
@@ -15929,7 +15971,7 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		case modifyStageVar_shadow_yangle:
 			s.sdw.rot.yangle = exp[0].evalF(c)
 		case modifyStageVar_shadow_focallength:
-			s.sdw.fLength = exp[0].evalF(c)
+			s.sdw.fLength = exp[0].evalF(c) * scaleratio
 		case modifyStageVar_shadow_projection:
 			s.sdw.projection = Projection(exp[0].evalI(c))
 		case modifyStageVar_shadow_fade_range:
@@ -15998,7 +16040,7 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		case modifyStageVar_reflection_yangle:
 			s.reflection.rot.yangle = exp[0].evalF(c)
 		case modifyStageVar_reflection_focallength:
-			s.reflection.fLength = exp[0].evalF(c)
+			s.reflection.fLength = exp[0].evalF(c) * scaleratio
 		case modifyStageVar_reflection_projection:
 			s.reflection.projection = Projection(exp[0].evalI(c))
 		case modifyStageVar_reflection_xshear:
@@ -16064,14 +16106,12 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	}
 	s.reload = true // Stage will have to be reloaded if it's re-selected
 	if shouldResetCamera {
+		sys.cam.framingHistory = framingHistory{}
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
 		if sys.zScreen.active {
 			g := &sys.zScreen.ground
-			y, z := g.ywithoutbound, g.zwithoutbound
-			g.stageCamera = s.stageCamera
-			g.ywithoutbound, g.zwithoutbound = y, z
-			g.Reset()
+			g.framingHistory = framingHistory{ywithoutbound: g.ywithoutbound, zwithoutbound: g.zwithoutbound}
 		}
 	}
 	return false
@@ -16267,7 +16307,14 @@ func (sc modifyPlayer) Run(c *Char, _ []int32) bool {
 type getHitVarSet StateControllerBase
 
 const (
-	getHitVarSet_airtype byte = iota
+	getHitVarSet_air_animtype byte = iota
+	getHitVarSet_air_velocity_x
+	getHitVarSet_air_velocity_y
+	getHitVarSet_air_velocity_z
+	getHitVarSet_airguard_velocity_x
+	getHitVarSet_airguard_velocity_y
+	getHitVarSet_airguard_velocity_z
+	getHitVarSet_airtype
 	getHitVarSet_animtype
 	getHitVarSet_attr
 	getHitVarSet_chainid
@@ -16277,7 +16324,12 @@ const (
 	getHitVarSet_dizzypoints
 	getHitVarSet_down_recover
 	getHitVarSet_down_recovertime
+	getHitVarSet_down_velocity_x
+	getHitVarSet_down_velocity_y
+	getHitVarSet_down_velocity_z
+	getHitVarSet_facing
 	getHitVarSet_fall
+	getHitVarSet_fall_animtype
 	getHitVarSet_fall_damage
 	getHitVarSet_fall_envshake_ampl
 	getHitVarSet_fall_envshake_freq
@@ -16290,27 +16342,54 @@ const (
 	getHitVarSet_fall_kill
 	getHitVarSet_fall_recover
 	getHitVarSet_fall_recovertime
+	getHitVarSet_fall_time
 	getHitVarSet_fall_xvel
 	getHitVarSet_fall_yvel
 	getHitVarSet_fall_zvel
 	getHitVarSet_fallcount
 	getHitVarSet_ground_animtype
+	getHitVarSet_ground_velocity_x
+	getHitVarSet_ground_velocity_y
+	getHitVarSet_ground_velocity_z
 	getHitVarSet_groundtype
+	getHitVarSet_guard_velocity_x
+	getHitVarSet_guard_velocity_y
+	getHitVarSet_guard_velocity_z
 	getHitVarSet_guardcount
+	getHitVarSet_guarddamage
 	getHitVarSet_guarded
+	getHitVarSet_guardflag
+	getHitVarSet_guardko
 	getHitVarSet_guardpoints
+	getHitVarSet_guardpower
+	getHitVarSet_hit
 	getHitVarSet_hitcount
+	getHitVarSet_hitdamage
+	getHitVarSet_hitpower
 	getHitVarSet_hitshaketime
 	getHitVarSet_hittime
+	getHitVarSet_keepstate
+	getHitVarSet_kill
 	getHitVarSet_playerid
 	getHitVarSet_playerno
+	getHitVarSet_power
+	getHitVarSet_priority
 	getHitVarSet_projid
 	getHitVarSet_redlife
+	getHitVarSet_reversed
+	getHitVarSet_score
 	getHitVarSet_slidetime
+	getHitVarSet_sparkx
+	getHitVarSet_sparky
 	getHitVarSet_stand_friction
 	getHitVarSet_teamside
+	getHitVarSet_xoff
+	getHitVarSet_yoff
+	getHitVarSet_zoff
 	getHitVarSet_xvel
+	getHitVarSet_xveladd
 	getHitVarSet_yvel
+	getHitVarSet_yveladd
 	getHitVarSet_zvel
 	getHitVarSet_xaccel
 	getHitVarSet_yaccel
@@ -16326,8 +16405,32 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
+	// Contact flags are mutually exclusive, so turning one on replaces the others
+	// Turning one off only clears it if it's the current one
+	setContact := func(mc MoveContact, on bool) {
+		if on {
+			crun.ghv.contact = mc
+		} else if crun.ghv.contact == mc {
+			crun.ghv.contact = MC_None
+		}
+	}
+
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
+		case getHitVarSet_air_animtype:
+			crun.ghv.airanimtype = Reaction(exp[0].evalI(c))
+		case getHitVarSet_air_velocity_x:
+			crun.ghv.air_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_air_velocity_y:
+			crun.ghv.air_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_air_velocity_z:
+			crun.ghv.air_velocity[2] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_x:
+			crun.ghv.airguard_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_y:
+			crun.ghv.airguard_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_airguard_velocity_z:
+			crun.ghv.airguard_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_airtype:
 			crun.ghv.airtype = HitType(exp[0].evalI(c))
 		case getHitVarSet_animtype:
@@ -16348,8 +16451,18 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.down_recover = exp[0].evalB(c)
 		case getHitVarSet_down_recovertime:
 			crun.ghv.down_recovertime = exp[0].evalI(c)
+		case getHitVarSet_down_velocity_x:
+			crun.ghv.down_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_down_velocity_y:
+			crun.ghv.down_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_down_velocity_z:
+			crun.ghv.down_velocity[2] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_facing:
+			crun.ghv.facing = exp[0].evalI(c)
 		case getHitVarSet_fall:
 			crun.ghv.fallflag = exp[0].evalB(c)
+		case getHitVarSet_fall_animtype:
+			crun.ghv.fall_animtype = Reaction(exp[0].evalI(c))
 		case getHitVarSet_fall_damage:
 			crun.ghv.fall_damage = exp[0].evalI(c)
 		case getHitVarSet_fall_envshake_ampl:
@@ -16374,6 +16487,8 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.fall_recover = exp[0].evalB(c)
 		case getHitVarSet_fall_recovertime:
 			crun.ghv.fall_recovertime = exp[0].evalI(c)
+		case getHitVarSet_fall_time:
+			crun.ghv.fall_time = exp[0].evalI(c)
 		case getHitVarSet_fall_xvel:
 			crun.ghv.fall_xvelocity = exp[0].evalF(c) * redirscale
 		case getHitVarSet_fall_yvel:
@@ -16382,38 +16497,92 @@ func (sc getHitVarSet) Run(c *Char, _ []int32) bool {
 			crun.ghv.fall_zvelocity = exp[0].evalF(c) * redirscale
 		case getHitVarSet_fallcount:
 			crun.ghv.fallcount = exp[0].evalI(c)
+		case getHitVarSet_ground_animtype:
+			crun.ghv.groundanimtype = Reaction(exp[0].evalI(c))
+		case getHitVarSet_ground_velocity_x:
+			crun.ghv.ground_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_ground_velocity_y:
+			crun.ghv.ground_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_ground_velocity_z:
+			crun.ghv.ground_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_groundtype:
 			crun.ghv.groundtype = HitType(exp[0].evalI(c))
+		case getHitVarSet_guard_velocity_x:
+			crun.ghv.guard_velocity[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_guard_velocity_y:
+			crun.ghv.guard_velocity[1] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_guard_velocity_z:
+			crun.ghv.guard_velocity[2] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_guardcount:
 			crun.ghv.guardcount = exp[0].evalI(c)
+		case getHitVarSet_guarddamage:
+			crun.ghv.guarddamage = exp[0].evalI(c)
 		case getHitVarSet_guarded:
-			crun.ghv.guarded = exp[0].evalB(c)
+			setContact(MC_Guarded, exp[0].evalB(c))
+		case getHitVarSet_guardflag:
+			crun.ghv.guardflag = evalHitFlag(exp, c)
+		case getHitVarSet_guardko:
+			crun.ghv.guardko = exp[0].evalB(c)
 		case getHitVarSet_guardpoints:
 			crun.ghv.guardpoints = exp[0].evalI(c)
+		case getHitVarSet_guardpower:
+			crun.ghv.guardpower = exp[0].evalI(c)
+		case getHitVarSet_hit:
+			setContact(MC_Hit, exp[0].evalB(c))
 		case getHitVarSet_hitcount:
 			crun.ghv.hitcount = exp[0].evalI(c)
+		case getHitVarSet_hitdamage:
+			crun.ghv.hitdamage = exp[0].evalI(c)
+		case getHitVarSet_hitpower:
+			crun.ghv.hitpower = exp[0].evalI(c)
 		case getHitVarSet_hittime:
 			crun.ghv.hittime = exp[0].evalI(c)
 		case getHitVarSet_hitshaketime:
 			crun.ghv.hitshaketime = exp[0].evalI(c)
+		case getHitVarSet_keepstate:
+			crun.ghv.keepstate = exp[0].evalB(c)
+		case getHitVarSet_kill:
+			crun.ghv.kill = exp[0].evalB(c)
 		case getHitVarSet_playerid:
 			crun.ghv.playerid = exp[0].evalI(c)
 		case getHitVarSet_playerno:
 			crun.ghv.playerno = int(exp[0].evalI(c)) - 1
+		case getHitVarSet_power:
+			crun.ghv.power = exp[0].evalI(c)
+		case getHitVarSet_priority:
+			crun.ghv.priority = exp[0].evalI(c)
 		case getHitVarSet_projid:
 			crun.ghv.projid = exp[0].evalI(c)
 		case getHitVarSet_redlife:
 			crun.ghv.redlife = exp[0].evalI(c)
+		case getHitVarSet_reversed:
+			setContact(MC_Reversed, exp[0].evalB(c))
+		case getHitVarSet_score:
+			crun.ghv.score = exp[0].evalF(c)
 		case getHitVarSet_slidetime:
 			crun.ghv.slidetime = exp[0].evalI(c)
+		case getHitVarSet_sparkx:
+			crun.ghv.sparkxy[0] = exp[0].evalF(c) * redirscale
+		case getHitVarSet_sparky:
+			crun.ghv.sparkxy[1] = exp[0].evalF(c) * redirscale
 		case getHitVarSet_stand_friction:
 			crun.ghv.stand_friction = exp[0].evalF(c)
 		case getHitVarSet_teamside:
 			crun.ghv.teamside = int(exp[0].evalI(c)) - 1
+		case getHitVarSet_xoff:
+			crun.ghv.xoff = exp[0].evalF(c) * redirscale
+		case getHitVarSet_yoff:
+			crun.ghv.yoff = exp[0].evalF(c) * redirscale
+		case getHitVarSet_zoff:
+			crun.ghv.zoff = exp[0].evalF(c) * redirscale
 		case getHitVarSet_xvel:
 			crun.ghv.xvel = exp[0].evalF(c) * redirscale
+		case getHitVarSet_xveladd:
+			crun.ghv.xveladd = exp[0].evalF(c) * redirscale
 		case getHitVarSet_yvel:
 			crun.ghv.yvel = exp[0].evalF(c) * redirscale
+		case getHitVarSet_yveladd:
+			crun.ghv.yveladd = exp[0].evalF(c) * redirscale
 		case getHitVarSet_zvel:
 			crun.ghv.zvel = exp[0].evalF(c) * redirscale
 		case getHitVarSet_xaccel:
@@ -16583,9 +16752,9 @@ func (sc transformSprite) Run(c *Char, _ []int32) bool {
 		case transformSprite_xshear:
 			crun.xshear = exp[0].evalF(c)
 		case transformSprite_focallength:
-			c.fLength = exp[0].evalF(c)
+			crun.fLength = exp[0].evalF(c) * redirscale
 		case transformSprite_projection:
-			c.projection = Projection(exp[0].evalI(c))
+			crun.projection = Projection(exp[0].evalI(c))
 		}
 		return true
 	})
@@ -16928,7 +17097,7 @@ func (sc modifyShadow) Run(c *Char, _ []int32) bool {
 		case modifyShadow_yangle:
 			crun.shadowRot.yangle = exp[0].evalF(c)
 		case modifyShadow_focallength:
-			crun.shadowfLength = exp[0].evalF(c)
+			crun.shadowfLength = exp[0].evalF(c) * redirscale
 		case modifyShadow_projection:
 			crun.shadowProjection = Projection(exp[0].evalI(c))
 		case modifyShadow_shader_time:
@@ -17088,7 +17257,7 @@ func (sc modifyReflection) Run(c *Char, _ []int32) bool {
 		case modifyReflection_yangle:
 			crun.reflectRot.yangle = exp[0].evalF(c)
 		case modifyReflection_focallength:
-			crun.reflectfLength = exp[0].evalF(c)
+			crun.reflectfLength = exp[0].evalF(c) * redirscale
 		case modifyReflection_projection:
 			crun.reflectProjection = Projection(exp[0].evalI(c))
 		case modifyReflection_shader_time:
@@ -17290,6 +17459,37 @@ func (sc mapReset) Run(c *Char, _ []int32) bool {
 	})
 
 	crun.mapReset(exclude)
+	return false
+}
+
+type guardDef StateControllerBase
+
+const (
+	guardDef_flags byte = iota
+	guardDef_stateno
+	guardDef_redirectid
+)
+
+func (sc guardDef) Run(c *Char, _ []int32) bool {
+	crun := getRedirectedChar(c, StateControllerBase(sc), guardDef_redirectid, "GuardDef")
+	if crun == nil {
+		return false
+	}
+
+	// Start from a reset so that empty parameters do nothing but that
+	crun.guarddef.reset()
+
+	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
+		switch paramID {
+		case guardDef_flags:
+			crun.guarddef.flags = evalHitFlag(exp, c)
+			crun.guarddef.custom = true
+		case guardDef_stateno:
+			crun.guarddef.stateno = exp[0].evalI(c)
+			crun.guarddef.custom = true
+		}
+		return true
+	})
 	return false
 }
 

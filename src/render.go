@@ -173,6 +173,9 @@ var vertexFontShader string
 var gfx Renderer
 var gfxFont FontRenderer
 
+// Device's maximum 2D texture size (0 = unknown). Larger model textures are scaled down to it
+var maxModelTextureDim int32
+
 // Pre-allocated CPU-side scratch buffers reused to avoid allocations in the render hot path
 var (
 	quadVertexScratch []float32
@@ -439,7 +442,8 @@ func applyProjection(modelview mgl.Mat4, rp RenderParams, n int, botdist, dy flo
 	rotCenterX := rp.rcx + rp.rcOffset[0] + float32(n)*botdist
 	rotCenterY := rp.rcy + rp.rcOffset[1] + dy
 
-	if rp.projectionMode == 0 {
+	// A focal length of 0 or less can't project, so it's drawn flat
+	if rp.projectionMode == 0 || rp.fLength <= 0 {
 		// No projection, just center on pivot + tile offset
 		return modelview.Mul4(mgl.Translate3D(rotCenterX, rotCenterY, 0))
 	}
@@ -536,7 +540,7 @@ func transformTextQuad(x1, y1, x2, y2, x3, y3, x4, y4, rxadd float32,
 		rcx:            rcx * sx,
 		rcy:            -rcy * sy,
 		projectionMode: projectionMode,
-		fLength:        fLength,
+		fLength:        fLength * sy,
 	}
 
 	if !rp.rot.IsZero() {
@@ -1172,7 +1176,7 @@ func FillRect(rect [4]int32, color uint32, alpha [2]int32, fx *PalFX) {
 	FillRectTrans(rect, color, TT_add, alpha, fx)
 }
 
-// FillRectTrans fills a rectangle with the given blending, as in stage backgrounds.
+// Fills a rectangle with the given blending, as in stage backgrounds.
 func FillRectTrans(rect [4]int32, color uint32, trans TransType, alpha [2]int32, fx *PalFX) {
 	if trans == TT_default {
 		trans = TT_add

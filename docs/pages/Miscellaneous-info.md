@@ -293,7 +293,7 @@ This setting allows defining how you want SOCD (simultaneous opposing cardinal d
 >4 = Deny either direction
 >Nothing happens. Ikemen behavior up until version 0.99. Default behavior.
 
-Currently this feature only works in offline play. During netplay type 4 is enforced.
+In netplay and replays, the host's setting is used.
 
 ```ini
 SOCDResolution = 4
@@ -397,18 +397,22 @@ Steam can apply **Desktop / Non-Game Controller Layouts** to your controller eve
 
 ---
 
-### 2) Menu scrolling repeats too fast / jittery analog (AnalogDeadTime)
+### 2) Menu scrolling repeats too fast / jittery analog
 
-IKEMEN GO can rate-limit analog-axis menu scrolling via `config.ini`:
+These `config.ini` settings control stick input and menu repeat:
 
 ```ini
 [Input]
-; Dead time (in ms) used to limit gamepad analog-axis scrolling behavior.
-AnalogDeadTime             = 20
-````
+; Analog stick sensitivity
+ControllerStickSensitivity = 0.5
+; Initial delay (in frames) before repeating starts
+UiRepeatDelay              = 30
+; Repeat interval (in frames) after the delay
+UiRepeatRate               = 4
+```
 
-* Increase it if menus "skip" entries (try **50–150**).
-* Decrease it if you want faster analog scrolling.
+* Increase `ControllerStickSensitivity` if a resting stick moves the cursor.
+* Increase `UiRepeatDelay` or `UiRepeatRate` if menus skip entries.
 
 ---
 
@@ -418,30 +422,6 @@ AnalogDeadTime             = 20
 
    * **Win+R → `joy.cpl`** (Game Controllers)
 2. Try a different USB port (prefer USB 2.0) and avoid unpowered hubs.
-
----
-
-### 4) "Stuck axis" during joystick config (AxisSkip)
-
-Some adapters report an axis as permanently held (often triggers). If IKEMEN GO logs lines like:
-
-```txt
-[input_glfw.go][checkAxisForTrigger] 1.AXIS joy=0 i=2 s:-5 axes[i]=-1, name =
-```
-
-Note the number after `i=` (example: `2`). Then edit your line in `external/gamecontrollerdb.txt` and add an `AxisSkip` tag **inside the controller name field**.
-
-Pattern:
-
-* Before:
-  * `...,My Controller,platform:Windows,...`
-* After:
-  * `...,My Controller AxisSkip_2,platform:Windows,...`
-
-If another stuck axis appears later (e.g. `i=5`), append it:
-* `My Controller AxisSkip_2_5`
-
-Repeat until the stuck-axis messages stop.
 
 
 # <a name="jugglesystem">Juggle system</a>
@@ -602,7 +582,7 @@ Ikemen GO supports 2 more button assignments: `d` and `w`. By default they're de
 
 ## <a name="netplay_general">General information</a>
 
-In Ikemen GO there are no dedicated servers, one player hosts and the other connects. Ikemen's netcode is your typical delay-based netcode. Because of how peer-to-peer netplay works (the engine only sends inputs and waits to the other player to receive them), both players essentially need the same game and configuration (all options from `Game Settings` and `Engine Settings` should not differ, e.g. speed, life, time etc. Video, Audio, and Input settings can be unique to each game since they don't affect gameplay)
+In Ikemen GO there are no dedicated servers, one player hosts and the other connects. Ikemen GO has delay-based and rollback netcode, chosen with the `Netcode` option. Because the engine only sends inputs, both players need the same game content (characters, stages, screenpack and so on). Settings that affect gameplay, such as speed, life and time, are taken from the host for the session, so they don't need to match. Video, Audio and Input settings stay local.
 
 The host never has to enter anything in the IP window when attempting netplay; the peer, however, needs to enter the host's public IP. By default, simply doing that won't work, even with Ikemen Go being allowed through the firewall.
 
