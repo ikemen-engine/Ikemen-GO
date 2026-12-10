@@ -300,9 +300,9 @@ func (r *Renderer_GLES32) generateTexture(width, height, depth int32, filter boo
 	}
 
 	runtime.SetFinalizer(tex, func(t *Texture_GLES32) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			gl.DeleteTextures(1, &t.handle)
-		}
+		})
 	})
 
 	return tex
@@ -319,9 +319,9 @@ func (r *Renderer_GLES32) newPaletteTexture(slot [2]uint32, offset [2]int32, uvs
 	parent := (*(sys.palTexture.textures[slot[0]])).(*Texture_GLES32)
 	t := &Texture_GLES32{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.owner()}
 	runtime.SetFinalizer(t, func(t *Texture_GLES32) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			sys.palTexture.emptySlot.PushFront(slot)
-		}
+		})
 	})
 	return t
 }
