@@ -2074,9 +2074,9 @@ func SafeGo(f func()) {
 		defer func() {
 			if r := recover(); r != nil {
 				// Forward the panic to the main thread, where dialogs and shutdown are safe
-				sys.mainThreadTask <- func() {
+				queueRequiredTask(func() {
 					panic(r)
-				}
+				})
 			}
 		}()
 		f()
@@ -2131,6 +2131,7 @@ func waitOnMainThread(wg *sync.WaitGroup) {
 		case task := <-sys.mainThreadTask:
 			task()
 		case <-tick.C:
+			runRequiredTasks()
 			// Otherwise Windows reports the game as not responding
 			sys.keepAlive()
 		}
