@@ -868,7 +868,30 @@ func (s *System) runTerminalLua() {
 	}
 }
 
+// Main thread work that must run even when a canceled load empties mainThreadTask, like texture frees and forwarded panics
+var requiredTasks struct {
+	sync.Mutex
+	tasks []func()
+}
+
+func queueRequiredTask(f func()) {
+	requiredTasks.Lock()
+	requiredTasks.tasks = append(requiredTasks.tasks, f)
+	requiredTasks.Unlock()
+}
+
+func runRequiredTasks() {
+	requiredTasks.Lock()
+	tasks := requiredTasks.tasks
+	requiredTasks.tasks = nil
+	requiredTasks.Unlock()
+	for _, f := range tasks {
+		f()
+	}
+}
+
 func (s *System) runMainThreadTask() {
+	runRequiredTasks()
 	for {
 		select {
 		case f := <-s.mainThreadTask:
@@ -992,6 +1015,7 @@ const mainThreadTaskFrameBudget = 8 * time.Millisecond
 
 // Runs queued main thread tasks until the queue is empty or the time is up
 func (s *System) runMainThreadTaskFor(budget time.Duration) {
+	runRequiredTasks()
 	deadline := time.Now().Add(budget)
 	for time.Now().Before(deadline) {
 		select {
