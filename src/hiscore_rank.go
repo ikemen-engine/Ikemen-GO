@@ -28,6 +28,7 @@ type rankingEntry struct {
 
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
+// Turns "chars/kfm/kfm.def", "kfm.def" or "kfm" into the ranking key "kfm"
 func defKey(p string) string {
 	p = strings.ReplaceAll(p, "\\", "/")
 	base := filepath.Base(p)

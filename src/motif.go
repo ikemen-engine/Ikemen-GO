@@ -5835,72 +5835,61 @@ func (hi *MotifHiscore) handleBlinkers(m *Motif) {
 	}
 }
 
-// Returns a prepared *Anim for a character "def key" using preloaded
-// animations/sprites from sys.sel.charlist. If nothing is found, it returns nil.
-func hiscorePortraitAnim(defKey string, m *Motif, x, y float32) *Anim {
-	if defKey == "" {
+// Prepares a ranking portrait from the character's preloaded assets
+// A nil result lets the caller use the screenpack's unknown portrait
+func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
+	if def == "" {
 		return nil
 	}
-	defKey = normalizeDefKey(defKey)
+	key := defKey(def)
+	var sc, folderMatch *SelectChar
 	for i := range sys.sel.charlist {
-		sc := &sys.sel.charlist[i]
-		if !matchDef(sc.def, defKey) {
-			continue
+		entry := &sys.sel.charlist[i]
+		if defKey(entry.def) == key {
+			sc = entry
+			break
 		}
-		// Use the first anim or spr found.
-		var animCopy *Animation
-		for _, p := range portraitLookups(m.HiscoreInfo.Item.Face.Anim, m.HiscoreInfo.Item.Face.Spr) {
-			if animCopy = sc.anims.get(p[0], p[1]); animCopy != nil {
-				break
-			}
+		// Older rankings saved the select.def entry, which could be a folder name
+		// For example, "kfm_zss" can match "chars/kfm_zss/char.def" as a fallback
+		if folderMatch == nil && strings.EqualFold(filepath.Base(filepath.Dir(strings.ReplaceAll(entry.def, "\\", "/"))), key) {
+			folderMatch = entry
 		}
-		if animCopy == nil {
-			// Not preloaded; fall back to unknown handled by caller.
-			return nil
-		}
-		// Wrap *Animation into *Anim
-		a := NewAnim(nil, "")
-		a.anim = animCopy
-		// Optional tuning (localcoord/scale/window/facing) from motif face settings.
-		lc := m.HiscoreInfo.Item.Face.Localcoord
-		a.SetLocalcoord(float32(lc[0]), float32(lc[1]))
-		a.SetPos(x, y)
-		sx := m.HiscoreInfo.Item.Face.Scale[0] * sc.portraitscale * float32(sys.motif.Info.Localcoord[0]) / float32(sc.localcoord[0])
-		sy := m.HiscoreInfo.Item.Face.Scale[1] * sc.portraitscale * float32(sys.motif.Info.Localcoord[0]) / float32(sc.localcoord[0])
-		a.SetScale(sx, sy)
-		a.facing = float32(m.HiscoreInfo.Item.Face.Facing)
-		w := m.HiscoreInfo.Item.Face.Window
-		a.SetWindow([4]float32{float32(w[0]), float32(w[1]), float32(w[2]), float32(w[3])})
-		a.layerno = m.HiscoreInfo.Item.Face.Layerno
-		return a
 	}
-	return nil
-}
+	if sc == nil {
+		sc = folderMatch
+	}
+	if sc == nil {
+		return nil
+	}
 
-// Turns "chars/kfm/kfm.def" or "kfm.def" or "kfm" into "kfm".
-func normalizeDefKey(s string) string {
-	s = strings.ReplaceAll(s, "\\", "/")
-	base := filepath.Base(s)
-	ext := filepath.Ext(base)
-	if ext != "" {
-		base = strings.TrimSuffix(base, ext)
+	faceCfg := &m.HiscoreInfo.Item.Face
+	portrait := sc.portraits["hiscore.face"]
+	// Try the character's animation or sprite before the screenpack's portrait
+	lookups := append(portraitLookups(portrait.anim, portrait.spr), portraitLookups(faceCfg.Anim, faceCfg.Spr)...)
+	sys.sel.preloadMu.Lock()
+	anim, _ := tryGetPortrait(sc, nil, lookups)
+	sys.sel.preloadMu.Unlock()
+	if anim == nil {
+		return nil
 	}
-	return strings.ToLower(base)
-}
 
-// Checks whether a select entry path matches a stats "def key".
-func matchDef(selectDefPath, key string) bool {
-	if key == "" {
-		return false
+	a := NewAnim(nil, "")
+	a.anim = anim
+	scale := faceCfg.Scale
+	a.SetLocalcoord(float32(faceCfg.Localcoord[0]), float32(faceCfg.Localcoord[1]))
+	a.SetPos(x, y)
+	// Convert the character's portrait scale into the motif's coordinates
+	if sc.localcoord[0] > 0 {
+		factor := sc.portraitscale * float32(m.Info.Localcoord[0]) / float32(sc.localcoord[0])
+		scale[0] *= factor
+		scale[1] *= factor
 	}
-	selectDefPath = strings.ReplaceAll(selectDefPath, "\\", "/")
-	base := normalizeDefKey(selectDefPath)
-	if base == key {
-		return true
-	}
-	// Also allow directory name match (e.g., chars/kfm_zss/char.def -> kfm_zss)
-	dir := strings.ToLower(filepath.Base(filepath.Dir(selectDefPath)))
-	return dir == key
+	a.SetScale(scale[0], scale[1])
+	a.facing = float32(faceCfg.Facing)
+	w := faceCfg.Window
+	a.SetWindow([4]float32{float32(w[0]), float32(w[1]), float32(w[2]), float32(w[3])})
+	a.layerno = faceCfg.Layerno
+	return a
 }
 
 // Reads <path> and converts modes.<mode>.ranking into []rankingRow.
@@ -6208,6 +6197,11 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	}
 	// Resolve SelectChar (for portraits)
 	sc := sys.sel.GetChar(e.cn)
+	var face, face2 SelectPortrait
+	if sc != nil {
+		face = sc.portraits["victory.face"]
+		face2 = sc.portraits["victory.face2"]
+	}
 
 	// Default win portraits
 	targetSpr := dst.Spr
@@ -6248,7 +6242,7 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	mainX := dst.Pos[0] + dst.Offset[0] + mainSpacingX
 	mainY := dst.Pos[1] + dst.Offset[1] + mainSpacingY
 	dst.AnimData = victoryPortraitAnim(
-		sc, e.cn,
+		sc, e.cn, face,
 		targetAnim, targetSpr,
 		dst.Localcoord, dst.Layerno, dst.Facing,
 		dst.Scale, dst.Xshear, dst.Angle, dst.XAngle,
@@ -6264,7 +6258,7 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	face2X := dst.Pos[0] + dst.Face2.Offset[0] + face2SpacingX
 	face2Y := dst.Pos[1] + dst.Face2.Offset[1] + face2SpacingY
 	dst.Face2.AnimData = victoryPortraitAnim(
-		sc, e.cn,
+		sc, e.cn, face2,
 		targetFace2Anim, targetFace2Spr,
 		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
 		dst.Face2.Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
@@ -6622,7 +6616,7 @@ func tryGetPortrait(sc *SelectChar, ownerC *Char, pairs [][2]int32) (anim *Anima
 // Builds a *Anim for a character select entry and positions it.
 // It uses per-character preloaded animations (sys.sel.charlist[cn].anims).
 // If no anim or spr is found, nothing is drawn.
-func victoryPortraitAnim(sc *SelectChar, charRef int,
+func victoryPortraitAnim(sc *SelectChar, charRef int, portrait SelectPortrait,
 	anims []int32, sprs []int32,
 	localcoord [2]int32, layerno int16, facing int32,
 	scale [2]float32, xshear float32, angle float32, xangle float32,
@@ -6635,7 +6629,8 @@ func victoryPortraitAnim(sc *SelectChar, charRef int,
 	var animCopy *Animation
 	if sc != nil {
 		// Try preloaded data first, then the char SFF.
-		animCopy, _ = tryGetPortrait(sc, ownerC, portraitLookups(anims, sprs))
+		lookups := append(portraitLookups(portrait.anim, portrait.spr), portraitLookups(anims, sprs)...)
+		animCopy, _ = tryGetPortrait(sc, ownerC, lookups)
 	}
 	if animCopy != nil {
 		a.anim = animCopy

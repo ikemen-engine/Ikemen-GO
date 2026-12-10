@@ -782,8 +782,11 @@ function main.f_sprList(params)
 end
 
 -- Anims to try, in order, followed by the sprites.
-function main.f_animSprLookups(params)
-	local t = {}
+function main.f_animSprLookups(params, portrait)
+	local t = portrait and main.f_animSprLookups(portrait) or {}
+	for _, v in ipairs(t) do
+		v.override = true
+	end
 	for _, a in ipairs(f_animList(params.anim)) do
 		table.insert(t, {a, -1})
 	end
@@ -813,7 +816,8 @@ function main.f_materializeCharCell(row)
 		return ch and ch.cell_data_ready or false
 	end
 	local params = motif.select_info.portrait
-	for _, v in ipairs(main.f_animSprLookups(params)) do
+	local portrait = ch.select_portraits and ch.select_portraits.portrait
+	for _, v in ipairs(main.f_animSprLookups(params, portrait)) do
 		local a = animGetPreloadedCharData(ch.char_ref, v[1], v[2])
 		if a then
 			animSetLocalcoord(a, motif.info.localcoord[1], motif.info.localcoord[2])

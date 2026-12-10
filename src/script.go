@@ -3029,6 +3029,16 @@ func systemScriptInit(l *lua.LState) {
 			subt.RawSetInt(k+1, lua.LNumber(v))
 		}
 		tbl.RawSetString("cns_scale", subt)
+		if len(c.portraits) > 0 {
+			portraits := l.NewTable()
+			for role, portrait := range c.portraits {
+				data := l.NewTable()
+				data.RawSetString("anim", toLValue(l, portrait.anim))
+				data.RawSetString("spr", toLValue(l, portrait.spr))
+				portraits.RawSetString(role, data)
+			}
+			tbl.RawSetString("select_portraits", portraits)
+		}
 		// palettes
 		subt = l.NewTable()
 		if len(c.pal) > 0 {

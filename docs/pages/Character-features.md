@@ -422,6 +422,43 @@ snd = kfm_gofx.snd
 When you use anim = F10 in this character's states, the engine will look for the animation from the CommonFX with the prefix KFMGO instead of the default one from fight.def.
 This allows to give their characters unique hit sparks, guard effects, and other common visuals without modifying global files.
 
+## <a name="def_select_portraits">[Select Screen], [VS Screen], [Victory Screen] and [Hiscore Info]</a> (nightly build only)
+
+These optional sections of the character DEF choose portraits for each screen. Characters with separate DEFs can use different portraits while sharing an SFF and AIR.
+
+| Key | Select screen portrait |
+| --- | --- |
+| `face.anim`, `face.spr` | First portrait layer on the specified screen, or the ranking portrait in `[Hiscore Info]` |
+| `face2.anim`, `face2.spr` | Second large portrait layer on the select, versus and victory screens |
+| `portrait.anim`, `portrait.spr` | Small portrait in the character grid (select screen) |
+| `face.done.anim`, `face.done.spr` | First layer on confirmation (select screen) |
+| `face2.done.anim`, `face2.done.spr` | Second layer on confirmation (select screen) |
+| `palmenu.preview.anim`, `palmenu.preview.spr` | First layer when entering the palette menu (select screen) |
+| `palmenu.preview2.anim`, `palmenu.preview2.spr` | Second layer when entering the palette menu (select screen) |
+
+An `.anim` value is a single action number in the character's AIR. A `.spr` value is a `group, number` pair in its SFF. For each portrait the engine tries the character's action, the character's sprite, and then the screenpack's choices. The screenpack controls which screens and layers are shown. `[Select Portraits]` is also accepted for `[Select Screen]`.
+
+If neither the character DEF nor the screenpack sets a separate `face2.done` portrait, confirmation keeps the character's `face2` or restores it after a separate palette preview.
+
+```ini
+[Select Screen]
+portrait.spr = 9000, 11
+face.anim = 2
+face.done.anim = 181
+palmenu.preview.anim = 185
+palmenu.preview2.spr = 9000, 2
+
+[VS Screen]
+face.anim = 2
+
+[Victory Screen]
+face.anim = 185
+face2.spr = 9000, 1
+
+[Hiscore Info]
+face.spr = 9000, 11
+```
+
 ## <a name="def_map">[Map]</a>
 
 This variant of associative array allows to link a string and a float value for each character. This can be used as a variable, as a tag, or as a flag for a specific technique. For example, a map can be set by adding the following description to the character def file:
