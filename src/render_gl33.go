@@ -258,9 +258,9 @@ func (r *Renderer_GL33) generateTexture(width, height, depth int32, filter bool)
 	}
 
 	runtime.SetFinalizer(tex, func(t *Texture_GL33) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			gl.DeleteTextures(1, &t.handle)
-		}
+		})
 	})
 
 	return tex
@@ -282,9 +282,9 @@ func (r *Renderer_GL33) newPaletteTexture(slot [2]uint32, offset [2]int32, uvst 
 	parent := (*(sys.palTexture.textures[slot[0]])).(*Texture_GL33)
 	t := &Texture_GL33{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.owner()}
 	runtime.SetFinalizer(t, func(t *Texture_GL33) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			sys.palTexture.emptySlot.PushFront(slot)
-		}
+		})
 	})
 	return t
 }
