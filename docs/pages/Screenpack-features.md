@@ -294,7 +294,7 @@ menu.itemname.return = Return Without Saving
 
 ## <a name="hiscore_portrait_applypal">Ranking screen portrait palettes</a> (nightly build only)
 
-In `[Hiscore Info]`, set `item.face.applypal = 1` to use the character's palette slot 1 on shared-palette portraits. The slot can refer to an internal SFFv2 palette or an ACT file. Portraits retain their artwork palettes when the option is off or the slot is unavailable.
+In `[Hiscore Info]`, set `item.face.applypal = 1` to use each character's recorded palette slot on shared-palette portraits. The slot can refer to an internal SFFv2 palette or an ACT file. If the saved slot is missing or unavailable, the ranking tries slot 1. Portraits retain their artwork palettes when the option is off or neither slot is available.
 
 # <a name="select">select.def parameters and options</a>
 

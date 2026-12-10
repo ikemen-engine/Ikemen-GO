@@ -5215,14 +5215,9 @@ type MotifHiscore struct {
 	haveSaved   bool  // true once we've persisted the entered name
 }
 
-// rankingRow is a minimal container built from dynamic JSON (no static decode).
+// Keeps each saved entry together with its own portrait and text state
 type rankingRow struct {
-	score int
-	time  float64
-	win   int
-	name  string
-	pals  []int32
-	chars []string
+	rankingEntry
 	bgs   []*Anim
 	faces []*Anim
 
@@ -5324,7 +5319,8 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 	itemOffX, itemOffY := m.HiscoreInfo.Item.Offset[0], m.HiscoreInfo.Item.Offset[1]
 	faceCfg := &m.HiscoreInfo.Item.Face
 	for i := 0; i < visible; i++ {
-		rowDefs := hi.rows[i].chars
+		row := &hi.rows[i]
+		rowDefs := row.Chars
 		rowBgs := make([]*Anim, 0, len(rowDefs))
 		rowFaces := make([]*Anim, 0, len(rowDefs))
 		limit := int(m.HiscoreInfo.Item.Face.Num)
@@ -5354,7 +5350,11 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 			}
 
 			// Face anim (character or unknown)
-			if a := hiscorePortraitAnim(def, m, x, y); a != nil {
+			pal := 1
+			if j < len(row.Pals) {
+				pal = row.Pals[j]
+			}
+			if a := hiscorePortraitAnim(def, pal, m, x, y); a != nil {
 				rowFaces = append(rowFaces, a)
 			} else if m.HiscoreInfo.Item.Face.Unknown.AnimData != nil {
 				// Use a cloned "unknown" placeholder per slot so we can position/update independently.
@@ -5433,13 +5433,13 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 				switch dataType {
 				case "score":
 					// e.g. "%08d" -> zero-padded to width 8
-					fmtStr = fmt.Sprintf(fmtStr, row.score)
+					fmtStr = fmt.Sprintf(fmtStr, row.Score)
 				case "win":
 					// e.g. "Round %d"
-					fmtStr = fmt.Sprintf(fmtStr, row.win)
+					fmtStr = fmt.Sprintf(fmtStr, row.Win)
 				case "time":
 					// e.g. "%m'%s''%x"
-					fmtStr = formatTimeText(fmtStr, row.time)
+					fmtStr = formatTimeText(fmtStr, row.Time)
 				}
 				if m.HiscoreInfo.Item.Result.Uppercase {
 					fmtStr = strings.ToUpper(fmtStr)
@@ -5474,15 +5474,15 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 				)))
 				rowYBase := baseY + itemOffY + stepY*float32(i)
 				ts.SetPos(rowXBase+m.HiscoreInfo.Item.Name.Offset[0], rowYBase+m.HiscoreInfo.Item.Name.Offset[1])
-				// If highlighted & input, start with glyph-based editable text; else use row.name from stats
+				// If highlighted & input, start with glyph-based editable text; else use the saved name
 				if hi.input && int(hi.place-1) == i {
-					row.name = "" // TODO: this shouldn't be needed if we're appending new row
+					row.Name = "" // TODO: this shouldn't be needed if we're appending new row
 					name := buildNameFromLetters(m, hi.letters)
 					fs := m.replaceFormatSpecifiers(m.HiscoreInfo.Item.Name.Text["default"])
 					ts.text = fmt.Sprintf(fs, name)
 				} else {
 					fs := m.replaceFormatSpecifiers(m.HiscoreInfo.Item.Name.Text["default"])
-					ts.text = fmt.Sprintf(fs, row.name)
+					ts.text = fmt.Sprintf(fs, row.Name)
 				}
 				if m.HiscoreInfo.Item.Name.Uppercase {
 					ts.text = strings.ToUpper(ts.text)
@@ -5786,7 +5786,7 @@ func (hi *MotifHiscore) finalizeAndSave() {
 	if idx < 0 || idx >= len(hi.rows) {
 		return
 	}
-	name := strings.TrimSpace(hi.rows[idx].name)
+	name := strings.TrimSpace(hi.rows[idx].Name)
 	if name == "" {
 		// Keep blank if user never entered anything (matches legacy behavior).
 		hi.haveSaved = true
@@ -5838,7 +5838,7 @@ func (hi *MotifHiscore) handleBlinkers(m *Motif) {
 
 // Prepares a ranking portrait from the character's preloaded assets
 // A nil result lets the caller use the screenpack's unknown portrait
-func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
+func hiscorePortraitAnim(def string, pal int, m *Motif, x, y float32) *Anim {
 	if def == "" {
 		return nil
 	}
@@ -5878,8 +5878,16 @@ func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
 	a := NewAnim(nil, "")
 	a.anim = anim
 	if faceCfg.ApplyPal && anim.sff != nil {
-		anim.sff.loadActPalettes(charRef, 1)
-		if idx, ok := anim.sff.palList.findSelectablePalIndex(1); ok {
+		if pal < 1 || pal > int(sys.cfg.Config.PaletteMax) {
+			pal = 1
+		}
+		anim.sff.loadActPalettes(charRef, pal)
+		idx, ok := anim.sff.palList.findSelectablePalIndex(pal)
+		if !ok && pal != 1 {
+			anim.sff.loadActPalettes(charRef, 1)
+			idx, ok = anim.sff.palList.findSelectablePalIndex(1)
+		}
+		if ok {
 			sys.runMainThreadTask()
 			a = a.Copy()
 			a.setPaletteIndex(idx)
@@ -5918,19 +5926,7 @@ func parseRankingRows(path, mode string) []rankingRow {
 	}
 	out := make([]rankingRow, 0, int(res.Get("#").Int()))
 	res.ForEach(func(_, v gjson.Result) bool {
-		row := rankingRow{
-			score: int(v.Get("score").Int()),
-			time:  v.Get("time").Float(),
-			win:   int(v.Get("win").Int()),
-			name:  v.Get("name").Str,
-		}
-		if ca := v.Get("chars"); ca.Exists() && ca.IsArray() {
-			ca.ForEach(func(_, c gjson.Result) bool {
-				row.chars = append(row.chars, c.Str)
-				return true
-			})
-		}
-		out = append(out, row)
+		out = append(out, rankingRow{rankingEntry: readRankingEntry(v)})
 		return true
 	})
 	return out
@@ -5982,7 +5978,7 @@ func updateRowNameFromLetters(mo *Motif, row *rankingRow, letters []int) {
 	if mo.HiscoreInfo.Item.Name.Uppercase {
 		name = strings.ToUpper(name)
 	}
-	row.name = name
+	row.Name = name
 	fmtStr := mo.replaceFormatSpecifiers(mo.HiscoreInfo.Item.Name.Text["default"])
 	if row.nameData != nil {
 		row.nameData.text = fmt.Sprintf(fmtStr, name)
