@@ -2096,6 +2096,43 @@ func (s *Sff) readSffv2Palette(f io.ReadSeeker, lofs uint32, index uint16) ([]ui
 	return s.ReadPalette(f, int64(lofs+offset), size)
 }
 
+func (s *Sff) readSffv2BaseSpritePalette(f io.ReadSeeker, lofs, tofs uint32) ([]uint32, error) {
+	var spr Sprite
+	var ofs, size uint32
+	var link uint16
+	readHeader := func(i uint32) error {
+		offset := int64(s.header.FirstSpriteHeaderOffset) + int64(i)*28
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return err
+		}
+		return spr.readHeaderV2(f, &ofs, &size, lofs, tofs, &link)
+	}
+	for i := uint32(0); i < s.header.NumberOfSprites; i++ {
+		if err := readHeader(i); err != nil {
+			return nil, err
+		}
+		if spr.Group != 0 || spr.Number != 0 {
+			continue
+		}
+		palIndex := spr.palidx
+		if palIndex >= len(s.palList.palettes) {
+			break
+		}
+		// Linked sprites keep their own palette index but inherit the pixel format
+		for size == 0 && uint32(link) < i {
+			i = uint32(link)
+			if err := readHeader(i); err != nil {
+				return nil, err
+			}
+		}
+		if size > 0 && spr.coldepth <= 8 {
+			return s.palList.palettes[palIndex], nil
+		}
+		break
+	}
+	return nil, nil
+}
+
 // Loads a SFF with only specific sprites
 func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool, selectableKeys map[int][2]uint16) (*Sff, []int32, error) {
 	sff := newSff(sffType)
@@ -2152,6 +2189,27 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 			break
 		}
 	}
+	var fallbackPalette []uint32
+	if coloredPalette < 0 && len(palKeys) > 0 && sffType == SffTypeChar && sff.header.Version[0] == 2 {
+		fallbackPalette, err = sff.readSffv2BaseSpritePalette(f, lofs, tofs)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	setFallbackPalette := func(spr *Sprite) {
+		if spr.coldepth > 8 {
+			return
+		}
+		palIndex := spr.palidx
+		spr.palidx, spr.Pal = 1, nil
+		if palIndex < len(sff.palList.palettes) {
+			spr.Pal = sff.palList.palettes[palIndex]
+			// Palette links share the same data as the source palette
+			if len(spr.Pal) > 0 && &spr.Pal[0] == &fallbackPalette[0] {
+				spr.palidx = 0
+			}
+		}
+	}
 
 	for i := range spriteList {
 		spr := newSprite()
@@ -2195,6 +2253,10 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 				copyPal := func(srcIdx int) {
 					src := spriteList[srcIdx]
 					spr.shareCopy(src)
+					if len(fallbackPalette) > 0 {
+						setFallbackPalette(spr)
+						return
+					}
 					if src.palidx < 0 || int(src.palidx) >= len(pl.paletteMap) {
 						spr.palidx = 0
 					} else {
@@ -2271,6 +2333,8 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 								spr.sffv1BasePal = true
 							}
 						}
+					} else if len(fallbackPalette) > 0 {
+						setFallbackPalette(spr)
 					} else if spr.coldepth <= 8 {
 						var err error
 						spr.Pal, err = sff.readSffv2Palette(f, lofs, uint16(spr.palidx))
