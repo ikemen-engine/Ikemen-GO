@@ -1523,7 +1523,9 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 			return nil, err
 		}
 		if err = sec.LoadFile("model", []string{def, "", "data/"}, "", func(filename string) error {
-			model, err := loadglTFModel(filename)
+			// Keep legacy texture colors for stages targeting Ikemen 1.0 or earlier
+			straightAlpha := s.ikemenver[0] > 1 || (s.ikemenver[0] == 1 && (s.ikemenver[1] > 0 || s.ikemenver[2] > 0))
+			model, err := loadglTFModelWithAlpha(filename, straightAlpha)
 			if err != nil {
 				return err
 			}

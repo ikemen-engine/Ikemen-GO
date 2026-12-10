@@ -421,25 +421,39 @@ func loadEnvironment(filepath string) (*Environment, error) {
 
 // Downscales img to fit within maxDim (0 = no limit). Metal aborts the process
 // instead of failing when a texture exceeds the device limit
-func scaleTextureToLimit(img *image.RGBA, maxDim int32) *image.RGBA {
-	if maxDim <= 0 {
-		return img
+func prepareModelTexture(img image.Image, maxDim int32, straightAlpha bool) ([]byte, int32, int32) {
+	newImage := func(bounds image.Rectangle) (draw.Image, []byte) {
+		if straightAlpha {
+			// Model shaders apply alpha when compositing, so preserve the source RGB
+			dst := image.NewNRGBA(bounds)
+			return dst, dst.Pix
+		}
+		dst := image.NewRGBA(bounds)
+		return dst, dst.Pix
 	}
-	w := int32(img.Bounds().Dx())
-	h := int32(img.Bounds().Dy())
-	if w <= 0 || h <= 0 || (w <= maxDim && h <= maxDim) {
-		return img
+
+	bounds := img.Bounds()
+	texture, pixels := newImage(bounds)
+	draw.Draw(texture, bounds, img, bounds.Min, draw.Src)
+	w, h := int32(bounds.Dx()), int32(bounds.Dy())
+	if maxDim <= 0 || w <= 0 || h <= 0 || (w <= maxDim && h <= maxDim) {
+		return pixels, w, h
 	}
+
 	scale := math.Min(float64(maxDim)/float64(w), float64(maxDim)/float64(h))
 	nw := Max(int32(math.Round(float64(w)*scale)), 1)
 	nh := Max(int32(math.Round(float64(h)*scale)), 1)
-	dst := image.NewRGBA(image.Rect(0, 0, int(nw), int(nh)))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	dst, scaledPixels := newImage(image.Rect(0, 0, int(nw), int(nh)))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), texture, bounds, xdraw.Src, nil)
 	LogMessage("Model texture %dx%d exceeds the GPU limit of %d; downscaled to %dx%d", w, h, maxDim, nw, nh)
-	return dst
+	return scaledPixels, nw, nh
 }
 
 func loadglTFModel(filepath string) (*Model, error) {
+	return loadglTFModelWithAlpha(filepath, false)
+}
+
+func loadglTFModelWithAlpha(filepath string, straightAlpha bool) (*Model, error) {
 	mdl := &Model{offset: [3]float32{0, 0, 0}, rotation: [3]float32{0, 0, 0}, scale: [3]float32{1, 1, 1}}
 
 	f, err := OpenFile(filepath)
@@ -555,18 +569,15 @@ func loadglTFModel(filepath string) (*Model, error) {
 					gltf.WrapRepeat:         TextureSamplingWrapRepeat,
 				}[s.WrapT]
 
-				img := images[*t.Source]
-				rgba := image.NewRGBA(img.Bounds())
-				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
-				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
+				pixels, width, height := prepareModelTexture(images[*t.Source], maxModelTextureDim, straightAlpha)
 				sys.mainThreadTask <- func() {
 					var err error
-					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
+					texture.tex, err = gfx.newModelTexture(width, height, 32, false)
 					if err != nil {
 						LogMessage("[VRAM] newModelTexture failed: %v", err)
 						return
 					}
-					texture.tex.SetDataG(rgba.Pix, mag, min, wrapS, wrapT)
+					texture.tex.SetDataG(pixels, mag, min, wrapS, wrapT)
 				}
 				textureMap[[2]int32{int32(*t.Source), int32(*t.Sampler)}] = texture
 				mdl.textures = append(mdl.textures, texture)
@@ -580,18 +591,15 @@ func loadglTFModel(filepath string) (*Model, error) {
 				min := TextureSamplingFilterNearest
 				wrapS := TextureSamplingWrapRepeat
 				wrapT := TextureSamplingWrapRepeat
-				img := images[*t.Source]
-				rgba := image.NewRGBA(img.Bounds())
-				draw.Draw(rgba, img.Bounds(), img, img.Bounds().Min, draw.Src)
-				rgba = scaleTextureToLimit(rgba, maxModelTextureDim)
+				pixels, width, height := prepareModelTexture(images[*t.Source], maxModelTextureDim, straightAlpha)
 				sys.mainThreadTask <- func() {
 					var err error
-					texture.tex, err = gfx.newModelTexture(int32(rgba.Bounds().Dx()), int32(rgba.Bounds().Dy()), 32, false)
+					texture.tex, err = gfx.newModelTexture(width, height, 32, false)
 					if err != nil {
 						LogMessage("[VRAM] newModelTexture failed: %v", err)
 						return
 					}
-					texture.tex.SetDataG(rgba.Pix, mag, min, wrapS, wrapT)
+					texture.tex.SetDataG(pixels, mag, min, wrapS, wrapT)
 				}
 				textureMap[[2]int32{int32(*t.Source), -1}] = texture
 				mdl.textures = append(mdl.textures, texture)
