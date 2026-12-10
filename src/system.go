@@ -5014,8 +5014,20 @@ func (bk *RoundStartBackup) Restore() {
 }
 
 type SelectPortrait struct {
-	anim []int32
-	spr  []int32
+	anim   []int32
+	spr    []int32
+	offset *[2]float32
+	scale  *[2]float32
+}
+
+func (p SelectPortrait) transform(offset, scale [2]float32) ([2]float32, [2]float32) {
+	if p.offset != nil {
+		offset = *p.offset
+	}
+	if p.scale != nil {
+		scale = *p.scale
+	}
+	return offset, scale
 }
 
 type SelectChar struct {
@@ -5799,10 +5811,10 @@ func readSffPaletteKey(value string) ([2]uint16, bool) {
 	return [2]uint16{uint16(g), uint16(n)}, gErr == nil && nErr == nil
 }
 
-func readSelectPortrait(section IniSection, role string) SelectPortrait {
+func readSelectPortrait(section IniSection, portraitKey string) SelectPortrait {
 	var params AnimationCharPreloadProperties
 	read := func(name string) bool {
-		key := role + "." + name
+		key := portraitKey + "." + name
 		value := strings.TrimSpace(section[key])
 		if value == "" {
 			return false
@@ -5817,6 +5829,14 @@ func readSelectPortrait(section IniSection, role string) SelectPortrait {
 	}
 	if read("spr") && len(params.Spr) == 2 && params.Spr[0] >= 0 && params.Spr[0] < 0xFFFF && params.Spr[1] >= 0 && params.Spr[1] <= 0xFFFF {
 		portrait.spr = params.Spr
+	}
+	if read("offset") {
+		offset := params.Offset
+		portrait.offset = &offset
+	}
+	if read("scale") {
+		scale := params.Scale
+		portrait.scale = &scale
 	}
 	return portrait
 }
@@ -5970,7 +5990,7 @@ func (s *Select) AddChar(def string) *SelectChar {
 			for _, role := range roles {
 				portrait := readSelectPortrait(isec, role)
 				key := prefix + role
-				if len(portrait.anim) == 0 && len(portrait.spr) == 0 {
+				if len(portrait.anim) == 0 && len(portrait.spr) == 0 && portrait.offset == nil && portrait.scale == nil {
 					delete(sc.portraits, key)
 					continue
 				}

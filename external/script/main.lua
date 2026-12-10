@@ -817,6 +817,7 @@ function main.f_materializeCharCell(row)
 	end
 	local params = motif.select_info.portrait
 	local portrait = ch.select_portraits and ch.select_portraits.portrait
+	local scale = portrait and portrait.scale or params.scale
 	for _, v in ipairs(main.f_animSprLookups(params, portrait)) do
 		local a = animGetPreloadedCharData(ch.char_ref, v[1], v[2])
 		if a then
@@ -825,8 +826,8 @@ function main.f_materializeCharCell(row)
 			animSetPos(a, 0, 0)
 			animSetScale(
 				a,
-				params.scale[1] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord,
-				params.scale[2] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord
+				scale[1] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord,
+				scale[2] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord
 			)
 			animSetTrans(a, params.trans, params.alpha[1], params.alpha[2])
 			animSetFacing(a, params.facing)

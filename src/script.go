@@ -3035,6 +3035,8 @@ func systemScriptInit(l *lua.LState) {
 				data := l.NewTable()
 				data.RawSetString("anim", toLValue(l, portrait.anim))
 				data.RawSetString("spr", toLValue(l, portrait.spr))
+				data.RawSetString("offset", toLValue(l, portrait.offset))
+				data.RawSetString("scale", toLValue(l, portrait.scale))
 				portraits.RawSetString(role, data)
 			}
 			tbl.RawSetString("select_portraits", portraits)

@@ -5322,6 +5322,7 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 	m.HiscoreInfo.Item.Face.Unknown.AnimData.Reset()
 	baseX, baseY := m.HiscoreInfo.Pos[0], m.HiscoreInfo.Pos[1]
 	itemOffX, itemOffY := m.HiscoreInfo.Item.Offset[0], m.HiscoreInfo.Item.Offset[1]
+	faceCfg := &m.HiscoreInfo.Item.Face
 	for i := 0; i < visible; i++ {
 		rowDefs := hi.rows[i].chars
 		rowBgs := make([]*Anim, 0, len(rowDefs))
@@ -5334,18 +5335,18 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 			if j >= limit {
 				break
 			}
-			// Compute the on-screen position for this face/background once.
-			x := baseX + itemOffX + m.HiscoreInfo.Item.Face.Offset[0] +
+			// Start from the shared slot position so the portrait can apply its own offset
+			x := baseX + itemOffX +
 				float32(i)*m.HiscoreInfo.Item.Spacing[0] +
-				float32(j)*m.HiscoreInfo.Item.Face.Spacing[0]
-			y := baseY + itemOffY + m.HiscoreInfo.Item.Face.Offset[1] +
-				float32(i)*(m.HiscoreInfo.Item.Spacing[1]+m.HiscoreInfo.Item.Face.Spacing[1])
+				float32(j)*faceCfg.Spacing[0]
+			y := baseY + itemOffY + float32(i)*(m.HiscoreInfo.Item.Spacing[1]+faceCfg.Spacing[1])
+			faceX, faceY := x+faceCfg.Offset[0], y+faceCfg.Offset[1]
 
 			// Background anim per face (clone so each slot has its own pos/state)
 			if m.HiscoreInfo.Item.Face.Bg.AnimData != nil {
 				bg := m.HiscoreInfo.Item.Face.Bg.AnimData.Copy()
 				if bg != nil {
-					bg.SetPos(x+m.HiscoreInfo.Item.Face.Bg.Offset[0], y+m.HiscoreInfo.Item.Face.Bg.Offset[1])
+					bg.SetPos(faceX+faceCfg.Bg.Offset[0], faceY+faceCfg.Bg.Offset[1])
 				}
 				rowBgs = append(rowBgs, bg)
 			} else {
@@ -5359,7 +5360,7 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 				// Use a cloned "unknown" placeholder per slot so we can position/update independently.
 				ua := m.HiscoreInfo.Item.Face.Unknown.AnimData.Copy()
 				if ua != nil {
-					ua.SetPos(x+m.HiscoreInfo.Item.Face.Unknown.Offset[0], y+m.HiscoreInfo.Item.Face.Unknown.Offset[1])
+					ua.SetPos(faceX+faceCfg.Unknown.Offset[0], faceY+faceCfg.Unknown.Offset[1])
 				}
 				rowFaces = append(rowFaces, ua)
 			} else {
@@ -5875,9 +5876,9 @@ func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
 
 	a := NewAnim(nil, "")
 	a.anim = anim
-	scale := faceCfg.Scale
+	offset, scale := portrait.transform(faceCfg.Offset, faceCfg.Scale)
 	a.SetLocalcoord(float32(faceCfg.Localcoord[0]), float32(faceCfg.Localcoord[1]))
-	a.SetPos(x, y)
+	a.SetPos(x+offset[0], y+offset[1])
 	// Convert the character's portrait scale into the motif's coordinates
 	if sc.localcoord[0] > 0 {
 		factor := sc.portraitscale * float32(m.Info.Localcoord[0]) / float32(sc.localcoord[0])
@@ -6237,15 +6238,16 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	}
 	memberIdx := float32(e.memberNo)
 	// Main face
+	mainOffset, mainScale := face.transform(dst.Offset, dst.Scale)
 	mainSpacingX := float32(dst.Spacing[0]) * memberIdx
 	mainSpacingY := float32(dst.Spacing[1]) * memberIdx
-	mainX := dst.Pos[0] + dst.Offset[0] + mainSpacingX
-	mainY := dst.Pos[1] + dst.Offset[1] + mainSpacingY
+	mainX := dst.Pos[0] + mainOffset[0] + mainSpacingX
+	mainY := dst.Pos[1] + mainOffset[1] + mainSpacingY
 	dst.AnimData = victoryPortraitAnim(
 		sc, e.cn, face,
 		targetAnim, targetSpr,
 		dst.Localcoord, dst.Layerno, dst.Facing,
-		dst.Scale, dst.Xshear, dst.Angle, dst.XAngle,
+		mainScale, dst.Xshear, dst.Angle, dst.XAngle,
 		dst.YAngle, dst.Projection, dst.Focallength,
 		dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
 		dst.Window, mainX, mainY,
@@ -6253,15 +6255,16 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 		e.pal, faceBrightness, e.c,
 	)
 	// Face2
+	face2Offset, face2Scale := face2.transform(dst.Face2.Offset, dst.Face2.Scale)
 	face2SpacingX := float32(dst.Face2.Spacing[0]) * memberIdx
 	face2SpacingY := float32(dst.Face2.Spacing[1]) * memberIdx
-	face2X := dst.Pos[0] + dst.Face2.Offset[0] + face2SpacingX
-	face2Y := dst.Pos[1] + dst.Face2.Offset[1] + face2SpacingY
+	face2X := dst.Pos[0] + face2Offset[0] + face2SpacingX
+	face2Y := dst.Pos[1] + face2Offset[1] + face2SpacingY
 	dst.Face2.AnimData = victoryPortraitAnim(
 		sc, e.cn, face2,
 		targetFace2Anim, targetFace2Spr,
 		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
-		dst.Face2.Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
+		face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
 		dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
 		dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
 		dst.Face2.Window, face2X, face2Y,

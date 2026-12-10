@@ -690,6 +690,15 @@ local function getPortraitOverride(ref, role)
 	return role and charData and charData.select_portraits and charData.select_portraits[role]
 end
 
+local portraitBaseRole = {
+	['face.done'] = 'face',
+	['face2.done'] = 'face2',
+	['palmenu.preview'] = 'face',
+	['palmenu.preview2'] = 'face2',
+	['vs.face.done'] = 'vs.face',
+	['vs.face2.done'] = 'vs.face2',
+}
+
 -- reset temp data values
 function start.f_resetTempData(t, subname)
 	-- reset AnimData
@@ -733,7 +742,7 @@ function start.f_resetTempData(t, subname)
 	end
 end
 
-function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, role)
+function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, role, useBaseAsset)
 	if not ref then return nil, params.anim end
 	local velParams = velParams or params
 	local pn = 2 * (member - 1) + side
@@ -741,6 +750,14 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, ro
 	local selectCfg = f_getMotifP(motif.select_info, pn, side)
 	local selectRole = selectCfg and (params == selectCfg.face and 'face' or params == selectCfg.face2 and 'face2')
 	local portrait = getPortraitOverride(ref, role or selectRole)
+	local baseRole = portraitBaseRole[role]
+	local basePortrait = baseRole and getPortraitOverride(ref, baseRole)
+	local offset = (portrait and portrait.offset) or (basePortrait and basePortrait.offset) or velParams.offset
+	local scale = (portrait and portrait.scale) or (basePortrait and basePortrait.scale) or params.scale
+	local assetParams, assetOverride = params, portrait
+	if useBaseAsset then
+		assetParams, assetOverride = velParams, basePortrait
+	end
 	local pal
 	if params.applypal then
 		local selected = start.p[side].t_selected
@@ -752,7 +769,7 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, ro
 		end
 	end
 	-- Animation/sprite priority order
-	for _, v in ipairs(main.f_animSprLookups(params, portrait)) do
+	for _, v in ipairs(main.f_animSprLookups(assetParams, assetOverride)) do
 		local anim = v[1]
 		if anim ~= nil then
 			-- Try to load the animation
@@ -770,8 +787,8 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, ro
 				animSetMaxDist(a, velParams.maxdist[1], velParams.maxdist[2])
 				animSetAccel(a, velParams.accel[1], velParams.accel[2])
 				animSetFriction(a, velParams.friction[1], velParams.friction[2])
-				animSetPos(a, 0, 0)
-				animSetScale(a, params.scale[1] * xscale, params.scale[2] * yscale)
+				animSetPos(a, offset[1], offset[2])
+				animSetScale(a, scale[1] * xscale, scale[2] * yscale)
 				animSetTrans(a, params.trans, params.alpha[1], params.alpha[2])
 				animSetFacing(a, params.facing)
 				animSetXShear(a, params.xshear)
@@ -788,19 +805,16 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, ro
 					a = start.f_loadPalettes(a, ref, pal)
 				end
 				animUpdate(a)
-				return a, v.override and (v[2] == -1 and {anim} or {}) or params.anim
+				return a, v.override and (v[2] == -1 and {anim} or {}) or assetParams.anim
 			end
 		end
 	end
-	return nil, params.anim
+	return nil, assetParams.anim
 end
 
 -- calculate portraits x pos
-local function f_portraitsXCalc(side, member, paramsSide, params, skipOffset, offsetKey)
-	local x = paramsSide.pos[1]
-	if not skipOffset then
-		x = x + params.offset[1]
-	end
+local function f_portraitsXCalc(side, member, paramsSide, offsetX, offsetKey)
+	local x = paramsSide.pos[1] + (offsetX or 0)
 	if paramsSide.padding then
 		return x + (2 * member - 1) * paramsSide.spacing[1] * paramsSide.num / (2 * math.min(paramsSide.num, math.max(start.p[side].numChars, #start.p[side].t_selected)))
 	end
@@ -827,7 +841,7 @@ local function drawPortraitRandom(randomCfg, side, member, paramsSide, offsetKey
 	end
 	local spr = randomCfg.spr
 	if randomCfg.anim >= 0 or (spr and spr[1] >= 0 and spr[2] >= 0) then
-		local x = f_portraitsXCalc(side, member, paramsSide, randomCfg, false, offsetKey)
+		local x = f_portraitsXCalc(side, member, paramsSide, randomCfg.offset[1], offsetKey)
 		local y = paramsSide.pos[2] + randomCfg.offset[2] + (member - 1) * paramsSide.spacing[2]
 		animSetPos(randomCfg.AnimData, x, y)
 		animDraw(randomCfg.AnimData)
@@ -843,7 +857,7 @@ local function drawPortraitSlot(slotCfg, side, member, paramsSide, offsetKey)
 	end
 	local spr = slotCfg.spr
 	if slotCfg.anim >= 0 or (spr and spr[1] >= 0 and spr[2] >= 0) then
-		local x = f_portraitsXCalc(side, member, paramsSide, slotCfg, false, offsetKey)
+		local x = f_portraitsXCalc(side, member, paramsSide, slotCfg.offset[1], offsetKey)
 		local y = paramsSide.pos[2] + slotCfg.offset[2] + (member - 1) * paramsSide.spacing[2]
 		animSetPos(slotCfg.AnimData, x, y)
 		animDraw(slotCfg.AnimData)
@@ -859,24 +873,18 @@ end
 
 local function getPortraitDrawData(v, side, member, params, dataField, role)
 	local data = v[dataField]
-	local drawParams = params
-	if not v.skipCurrent and data ~= nil then
-		local state = v.ref ~= nil and getCharPreloadStatus(v.ref) or 'ready'
-		if state ~= 'ready' and hasPortraitAnim(params.loading) then
-			data = params.loading.AnimData
-			drawParams = params.loading
-		end
-	elseif not v.skipCurrent and v.ref ~= nil then
-		local state = getCharPreloadStatus(v.ref)
-		if state == 'ready' then
-			data, v[dataField == 'face2_data' and 'face2_anim' or 'face_anim'] = start.f_animGet(v.ref, side, member, params, nil, true, nil, role)
-			v[dataField] = data
-		elseif hasPortraitAnim(params.loading) then
-			data = params.loading.AnimData
-			drawParams = params.loading
-		end
+	if v.skipCurrent or v.ref == nil then
+		return data
 	end
-	return data, drawParams, drawParams == params.loading
+	if getCharPreloadStatus(v.ref) ~= 'ready' then
+		if hasPortraitAnim(params.loading) then
+			return params.loading.AnimData
+		end
+	elseif data == nil then
+		data, v[dataField == 'face2_data' and 'face2_anim' or 'face_anim'] = start.f_animGet(v.ref, side, member, params, nil, true, nil, role)
+		v[dataField] = data
+	end
+	return data
 end
 
 local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
@@ -890,12 +898,12 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	local offsetKey = 'select_info.p' .. pn .. '.face.offset'
 	if paramsSide.num == 1 and last then
 		local v = t_portraits[idx]
-		local data, drawParams, skipOffset = getPortraitDrawData(v, side, idx, params, dataField, role)
+		local data = getPortraitDrawData(v, side, idx, params, dataField, role)
 		if not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
-				f_portraitsXCalc(side, 1, paramsSide, drawParams, skipOffset, offsetKey),
-				paramsSide.pos[2] + (skipOffset and 0 or drawParams.offset[2])
+				f_portraitsXCalc(side, 1, paramsSide, nil, offsetKey),
+				paramsSide.pos[2]
 			)
 		end
 		-- we're done for this layer in this mode
@@ -919,12 +927,12 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 		local v = t_portraits[member]
 		local pn = 2 * (member - 1) + side
 		local offsetKey = 'select_info.p' .. pn .. '.face.offset'
-		local data, drawParams, skipOffset = getPortraitDrawData(v, side, member, params, dataField, role)
+		local data = getPortraitDrawData(v, side, member, params, dataField, role)
 		if member <= paramsSide.num and not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
-				f_portraitsXCalc(side, member, paramsSide, drawParams, skipOffset, offsetKey),
-				paramsSide.pos[2] + (skipOffset and 0 or drawParams.offset[2]) + (member - 1) * paramsSide.spacing[2]
+				f_portraitsXCalc(side, member, paramsSide, nil, offsetKey),
+				paramsSide.pos[2] + (member - 1) * paramsSide.spacing[2]
 			)
 		end
 	end
@@ -1004,7 +1012,7 @@ function start.f_drawPortraits(t_portraits, side, t, subname, last, iconDone)
 		end
 		main.f_animPosDraw(
 			animData,
-			f_portraitsXCalc(side, member, paramsSide, params),
+			f_portraitsXCalc(side, member, paramsSide, params.offset[1]),
 			paramsSide.pos[2] + params.offset[2] + (member - 1) * paramsSide.spacing[2]
 		)
 	end
@@ -2565,8 +2573,11 @@ function start.f_updateDrawList()
 					item.x = motif.select_info.pos[1] + t.x
 					item.y = motif.select_info.pos[2] + t.y
 					if not loadingPortrait then
-						item.x = item.x + portrait.offset[1]
-						item.y = item.y + portrait.offset[2]
+						local override = getPortraitOverride(charData.char_ref, 'portrait')
+						local offset = override and override.offset or portrait.offset
+						item.x = item.x + offset[1]
+						item.y = item.y + offset[2]
+						item.scale = override and override.scale or item.scale
 					end
 					-- apply cell scale override while preserving portrait resolution factor
 					-- loading portrait comes from system.sff, so don't apply character localcoord scaling to it
@@ -3662,10 +3673,18 @@ local function applyPalette(sel, palIndex)
 	end
 end
 
-local function setSelectPortraitPhase(ref, side, member, params, faceParams, role, layer, pal)
+local function hasPortraitTransform(portrait)
+	return portrait and (portrait.offset ~= nil or portrait.scale ~= nil)
+end
+
+local function setSelectPortraitPhase(ref, side, member, params, faceParams, role, layer, pal, useBaseAsset)
 	local st = start.p[side].t_selTemp[member]
 	local dataKey = layer .. '_data'
-	local a, anim = start.f_animGet(ref, side, member, params, faceParams, false, st[dataKey], role)
+	local a, anim = start.f_animGet(ref, side, member, params, faceParams, useBaseAsset or false, st[dataKey], role, useBaseAsset)
+	if a == nil and not useBaseAsset and hasPortraitTransform(getPortraitOverride(ref, role)) then
+		useBaseAsset = true
+		a, anim = start.f_animGet(ref, side, member, params, faceParams, true, st[dataKey], role, useBaseAsset)
+	end
 	if a == nil then
 		return false
 	end
@@ -3674,7 +3693,9 @@ local function setSelectPortraitPhase(ref, side, member, params, faceParams, rol
 		animUpdate(a)
 	end
 	st[dataKey], st[layer .. '_anim'] = a, anim
-	start.p[side].screenDelay = math.min(120, math.max(start.p[side].screenDelay, animGetLength(a)))
+	if not useBaseAsset then
+		start.p[side].screenDelay = math.min(120, math.max(start.p[side].screenDelay, animGetLength(a)))
+	end
 	return true
 end
 
@@ -3696,9 +3717,14 @@ local function confirmSelectFace2(ref, side, member, pCfg, pal)
 	local st = start.p[side].t_selTemp[member]
 	local done = pCfg.face2.done
 	local override = getPortraitOverride(ref, 'face2.done')
-	if not override and getPortraitOverride(ref, 'face2') and not hasExplicitFace2Done(side, member, done) then
+	local hasOverrideAsset = override and #main.f_animSprLookups(override) > 0
+	local transformedPreview = st.face2_preview and hasPortraitTransform(getPortraitOverride(ref, 'palmenu.preview2'))
+	if (override or getPortraitOverride(ref, 'face2') or transformedPreview) and not hasOverrideAsset and not hasExplicitFace2Done(side, member, done) then
 		-- An inherited motif portrait follows the character's base portrait
-		if st.face2_preview or st.face2_data == nil then
+		if override and setSelectPortraitPhase(ref, side, member, done, pCfg.face2, 'face2.done', 'face2', pal, true) then
+			st.face2_preview = nil
+			return
+		elseif st.face2_preview or st.face2_data == nil then
 			local face, anim = start.f_animGet(ref, side, member, pCfg.face2, nil, true, st.face2_data)
 			if face then
 				st.face2_data, st.face2_anim = face, anim
@@ -3710,8 +3736,8 @@ local function confirmSelectFace2(ref, side, member, pCfg, pal)
 		end
 		return
 	end
-	local hasPreview = pal and #main.f_animSprLookups(pCfg.palmenu.preview2, getPortraitOverride(ref, 'palmenu.preview2')) > 0
-	if #main.f_animSprLookups(done, override) > 0
+	local hasPreview = pal and (transformedPreview or #main.f_animSprLookups(pCfg.palmenu.preview2, getPortraitOverride(ref, 'palmenu.preview2')) > 0)
+	if (override or #main.f_animSprLookups(done) > 0)
 		and (override or not main.f_animListEqual(st.face2_anim, done.anim) or #main.f_sprList(done) > 0 or hasPreview) then
 		setSelectPortraitPhase(ref, side, member, done, pCfg.face2, 'face2.done', 'face2', pal)
 	end
@@ -3792,9 +3818,12 @@ function start.f_palMenu(side, cmd, player, member, selectState, demo)
 		local preview_anim = pCfg.palmenu.preview.anim
 		local overrideDone = getPortraitOverride(charRef, 'face.done')
 		local overridePreview = getPortraitOverride(charRef, 'palmenu.preview')
+		local transformedPreview = hasPortraitTransform(overridePreview)
 		if overrideDone or overridePreview or not main.f_animListEqual(done_anim, preview_anim) or hasDoneSpr then
-			if (overrideDone or not main.f_animListEqual(st.face_anim, done_anim) or hasDoneSpr) and ((main.coop and not motif.select_info.coopqueue) or motif.select_info['p' .. side].face.num > 1 or main.f_tableLength(start.p[side].t_selected) + 1 == start.p[side].numChars) then
-				setSelectPortraitPhase(charRef, side, member, pCfg.face.done, pCfg.face, 'face.done', 'face', pal)
+			if (overrideDone or transformedPreview or not main.f_animListEqual(st.face_anim, done_anim) or hasDoneSpr) and ((main.coop and not motif.select_info.coopqueue) or motif.select_info['p' .. side].face.num > 1 or main.f_tableLength(start.p[side].t_selected) + 1 == start.p[side].numChars) then
+				if not setSelectPortraitPhase(charRef, side, member, pCfg.face.done, pCfg.face, 'face.done', 'face', pal) and transformedPreview then
+					setSelectPortraitPhase(charRef, side, member, pCfg.face, pCfg.face, 'face.done', 'face', pal, true)
+				end
 			end
 		end
 
@@ -4579,12 +4608,12 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					if #main.f_animSprLookups(pCfg.done) > 0 then
 						faceCfg = pCfg.done
 					end
-					portrait.face_data, portrait.face_anim = start.f_animGet(v.ref, side, srcMember, faceCfg, pCfg, false, portrait.face_data, faceCfg == pCfg and 'vs.face')
+					portrait.face_data, portrait.face_anim = start.f_animGet(v.ref, side, srcMember, faceCfg, pCfg, false, portrait.face_data, faceCfg == pCfg and 'vs.face' or 'vs.face.done')
 					local face2Cfg = pCfg.face2
 					if #main.f_animSprLookups(pCfg.face2.done) > 0 then
 						face2Cfg = pCfg.face2.done
 					end
-					portrait.face2_data, portrait.face2_anim = start.f_animGet(v.ref, side, srcMember, face2Cfg, pCfg.face2, false, portrait.face2_data, face2Cfg == pCfg.face2 and 'vs.face2')
+					portrait.face2_data, portrait.face2_anim = start.f_animGet(v.ref, side, srcMember, face2Cfg, pCfg.face2, false, portrait.face2_data, face2Cfg == pCfg.face2 and 'vs.face2' or 'vs.face2.done')
 				end
 				if t_orderSelect[side] then
 					t_icon[side] = true

@@ -438,12 +438,17 @@ These optional sections of the character DEF choose portraits for each screen. C
 
 An `.anim` value is a single action number in the character's AIR. A `.spr` value is a `group, number` pair in its SFF. For each portrait the engine tries the character's action, the character's sprite, and then the screenpack's choices. The screenpack controls which screens and layers are shown. `[Select Portraits]` is also accepted for `[Select Screen]`.
 
+Portraits such as `face` and `face2` accept `.offset = x, y` and `.scale = x, y`. Either key can override the screenpack value on its own, in any player slot. The engine uses the screenpack's slot position and team spacing and scales the portrait for the character's resolution.
+
+Confirmation and palette previews inherit the main portrait's offset and scale unless the DEF sets those fields for the phase. A phase with no available portrait of its own uses the main portrait if the DEF sets its offset or scale, or keeps the current portrait otherwise.
 If neither the character DEF nor the screenpack sets a separate `face2.done` portrait, confirmation keeps the character's `face2` or restores it after a separate palette preview.
 
 ```ini
 [Select Screen]
 portrait.spr = 9000, 11
+portrait.scale = 0.8, 0.8
 face.anim = 2
+face.offset = 0, 0
 face.done.anim = 181
 palmenu.preview.anim = 185
 palmenu.preview2.spr = 9000, 2
@@ -457,6 +462,7 @@ face2.spr = 9000, 1
 
 [Hiscore Info]
 face.spr = 9000, 11
+face.scale = 0.4, 0.4
 ```
 
 ## <a name="def_map">[Map]</a>
