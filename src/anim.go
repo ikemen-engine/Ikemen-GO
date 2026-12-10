@@ -2347,6 +2347,23 @@ func (a *Anim) Copy() *Anim {
 	return newAnim
 }
 
+func (a *Anim) setPaletteIndex(idx int) {
+	pl := a.anim.palettedata
+	if len(pl.paletteMap) == 0 {
+		return
+	}
+	pl.paletteMap[0] = idx
+	// SFFv1 can preload an extra copy of the base palette for shared sprites
+	if a.anim.sff.header.Version[0] == 1 && len(pl.paletteMap) > 1 {
+		for _, spr := range a.anim.sff.sprites {
+			if spr != nil && spr.sffv1BasePal {
+				pl.paletteMap[1] = idx
+				break
+			}
+		}
+	}
+}
+
 // Makes this animation's palette data private without copying images
 // It preserves playback, remapping and PalFX, and leaves other instances unchanged
 func (a *Anim) PaletteCopy() bool {

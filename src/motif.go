@@ -5843,26 +5843,27 @@ func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
 		return nil
 	}
 	key := defKey(def)
-	var sc, folderMatch *SelectChar
+	charRef, folderMatch := -1, -1
 	for i := range sys.sel.charlist {
 		entry := &sys.sel.charlist[i]
 		if defKey(entry.def) == key {
-			sc = entry
+			charRef = i
 			break
 		}
 		// Older rankings saved the select.def entry, which could be a folder name
 		// For example, "kfm_zss" can match "chars/kfm_zss/char.def" as a fallback
-		if folderMatch == nil && strings.EqualFold(filepath.Base(filepath.Dir(strings.ReplaceAll(entry.def, "\\", "/"))), key) {
-			folderMatch = entry
+		if folderMatch < 0 && strings.EqualFold(filepath.Base(filepath.Dir(strings.ReplaceAll(entry.def, "\\", "/"))), key) {
+			folderMatch = i
 		}
 	}
-	if sc == nil {
-		sc = folderMatch
+	if charRef < 0 {
+		charRef = folderMatch
 	}
-	if sc == nil {
+	if charRef < 0 {
 		return nil
 	}
 
+	sc := &sys.sel.charlist[charRef]
 	faceCfg := &m.HiscoreInfo.Item.Face
 	portrait := sc.portraits["hiscore.face"]
 	// Try the character's animation or sprite before the screenpack's portrait
@@ -5876,6 +5877,14 @@ func hiscorePortraitAnim(def string, m *Motif, x, y float32) *Anim {
 
 	a := NewAnim(nil, "")
 	a.anim = anim
+	if faceCfg.ApplyPal && anim.sff != nil {
+		anim.sff.loadActPalettes(charRef, 1)
+		if idx, ok := anim.sff.palList.findSelectablePalIndex(1); ok {
+			sys.runMainThreadTask()
+			a = a.Copy()
+			a.setPaletteIndex(idx)
+		}
+	}
 	offset, scale := portrait.transform(faceCfg.Offset, faceCfg.Scale)
 	a.SetLocalcoord(float32(faceCfg.Localcoord[0]), float32(faceCfg.Localcoord[1]))
 	a.SetPos(x+offset[0], y+offset[1])
@@ -6695,16 +6704,7 @@ func victoryPortraitAnim(sc *SelectChar, charRef int, portrait SelectPortrait,
 			a = a.Copy()
 			isCopied = true
 			if idx, ok := a.anim.sff.palList.findSelectablePalIndex(pal); ok {
-				a.anim.sff.palList.paletteMap[0] = idx
-				// SFFv1 can preload a duplicate of the base palette at index 1
-				if a.anim.sff.header.Version[0] == 1 && len(a.anim.sff.palList.paletteMap) > 1 {
-					for _, spr := range a.anim.sff.sprites {
-						if spr != nil && spr.sffv1BasePal {
-							a.anim.sff.palList.paletteMap[1] = idx
-							break
-						}
-					}
-				}
+				a.setPaletteIndex(idx)
 			}
 		}
 	}
