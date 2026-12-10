@@ -180,7 +180,7 @@ type AnimationCharPreloadProperties struct {
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
 	AnimData    *Anim
-	ApplyPal    bool  `ini:"applypal" preload:"pal"` // not used by [Select Info] portrait
+	ApplyPal    bool  `ini:"applypal" preload:"pal"` // The grid uses the character's preferred available palette
 	DrawOrder   int32 `ini:"draworder"`              // not used by [Select Info] portrait
 }
 
@@ -6192,7 +6192,7 @@ func (vi *MotifVictory) buildSideOrder(side int, allowKO bool, maxNum int) []vic
 }
 
 // Fills one PlayerVictoryProperties slot from a victoryEntry.
-func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e victoryEntry, slotName string, isLoser bool) {
+func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry, isLoser bool) {
 	// Name
 	if e.c != nil {
 		dst.Name.TextSpriteData.text = e.c.gi().displayname
@@ -6248,7 +6248,7 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 	mainX := dst.Pos[0] + dst.Offset[0] + mainSpacingX
 	mainY := dst.Pos[1] + dst.Offset[1] + mainSpacingY
 	dst.AnimData = victoryPortraitAnim(
-		m, sc, slotName+".main",
+		sc, e.cn,
 		targetAnim, targetSpr,
 		dst.Localcoord, dst.Layerno, dst.Facing,
 		dst.Scale, dst.Xshear, dst.Angle, dst.XAngle,
@@ -6264,7 +6264,7 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 	face2X := dst.Pos[0] + dst.Face2.Offset[0] + face2SpacingX
 	face2Y := dst.Pos[1] + dst.Face2.Offset[1] + face2SpacingY
 	dst.Face2.AnimData = victoryPortraitAnim(
-		m, sc, slotName+".face2",
+		sc, e.cn,
 		targetFace2Anim, targetFace2Spr,
 		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
 		dst.Face2.Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
@@ -6316,16 +6316,14 @@ func (vi *MotifVictory) init(m *Motif) {
 	// Apply to motif slots: winners -> P1,P3,P5,P7 ; losers -> P2,P4,P6,P8
 	wSlots := []*PlayerVictoryProperties{&m.VictoryScreen.P1, &m.VictoryScreen.P3, &m.VictoryScreen.P5, &m.VictoryScreen.P7}
 	lSlots := []*PlayerVictoryProperties{&m.VictoryScreen.P2, &m.VictoryScreen.P4, &m.VictoryScreen.P6, &m.VictoryScreen.P8}
-	wNames := []string{"P1", "P3", "P5", "P7"}
-	lNames := []string{"P2", "P4", "P6", "P8"}
 	if m.VictoryScreen.KeepSide.Enabled && sys.winnerTeam() == 2 {
 		wSlots, lSlots = lSlots, wSlots
 	}
 	for i := 0; i < len(wEntries) && i < len(wSlots); i++ {
-		vi.applyEntry(m, wSlots[i], wEntries[i], wNames[i], false)
+		vi.applyEntry(wSlots[i], wEntries[i], false)
 	}
 	for i := 0; i < len(lEntries) && i < len(lSlots); i++ {
-		vi.applyEntry(m, lSlots[i], lEntries[i], lNames[i], true)
+		vi.applyEntry(lSlots[i], lEntries[i], true)
 	}
 
 	var leader *Char
@@ -6624,7 +6622,7 @@ func tryGetPortrait(sc *SelectChar, ownerC *Char, pairs [][2]int32) (anim *Anima
 // Builds a *Anim for a character select entry and positions it.
 // It uses per-character preloaded animations (sys.sel.charlist[cn].anims).
 // If no anim or spr is found, nothing is drawn.
-func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,
+func victoryPortraitAnim(sc *SelectChar, charRef int,
 	anims []int32, sprs []int32,
 	localcoord [2]int32, layerno int16, facing int32,
 	scale [2]float32, xshear float32, angle float32, xangle float32,
@@ -6692,10 +6690,13 @@ func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,
 	// Palette for non-loaded (or force-apply if requested)
 	isCopied := false
 	if applyPal && pal > 0 && a.anim != nil && a.anim.sff != nil {
+		if sc != nil && a.anim.sff == sc.sff {
+			sc.sff.loadActPalettes(charRef, pal)
+		}
 		if len(a.anim.sff.palList.paletteMap) > 0 {
 			a = a.Copy()
 			isCopied = true
-			if idx, ok := a.anim.sff.palList.PalTable[[2]uint16{1, uint16(pal)}]; ok {
+			if idx, ok := a.anim.sff.palList.findSelectablePalIndex(pal); ok {
 				a.anim.sff.palList.paletteMap[0] = idx
 				// SFFv1 can preload a duplicate of the base palette at index 1
 				if a.anim.sff.header.Version[0] == 1 && len(a.anim.sff.palList.paletteMap) > 1 {

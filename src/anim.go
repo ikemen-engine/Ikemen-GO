@@ -2263,6 +2263,7 @@ func (a *Anim) Copy() *Anim {
 	// Copy header and palette info
 	copySff.header = srcSff.header
 	copySff.palList = srcSff.palList.copyMap()
+	copySff.actPaletteRefs = srcSff.actPaletteRefs
 	// Serialize frames for NewAnim
 	var frameAnims strings.Builder
 	for _, f := range a.anim.frames {

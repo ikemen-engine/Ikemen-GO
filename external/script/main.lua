@@ -704,6 +704,7 @@ function main.f_syncCharPaletteData(ref)
 			ch.pal = t_info.pal
 			ch.pal_defaults = t_info.pal_defaults
 			ch.pal_keymap = t_info.pal_keymap
+			ch.portrait_pal = t_info.portrait_pal
 			if oldPalCount ~= #ch.pal or oldDefaultCount ~= #ch.pal_defaults then
 				changed = true
 			end
@@ -832,6 +833,9 @@ function main.f_materializeCharCell(row)
 			animSetProjection(a, params.projection)
 			animSetFocalLength(a, params.focallength)
 			animSetWindow(a, params.window[1], params.window[2], params.window[3], params.window[4])
+			if params.applypal then
+				a = start.f_loadPalettes(a, ch.char_ref, ch.portrait_pal or (ch.pal and ch.pal[1]) or 1)
+			end
 			animUpdate(a)
 			ch.cell_data = a
 			ch.cell_data_ready = true

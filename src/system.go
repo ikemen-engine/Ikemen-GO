@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -2654,6 +2655,9 @@ func (s *System) resetRound() {
 					[...]int32{1, 1}, [...]int32{1, s.cgi[i].palno})
 			}
 		}
+		if len(s.cgi[i].palettedata.palList.selectableKeys) > 0 {
+			p[0].remapPal(p[0].getPalfx(), [2]int32{1, 1}, [2]int32{1, s.cgi[i].palno})
+		}
 	}
 
 	// Place characters in state 5900
@@ -5019,7 +5023,7 @@ type SelectChar struct {
 	pal           []int32
 	pal_defaults  []int32
 	pal_keymap    []int32
-	pal_files     []string
+	pal_sources   map[int]string
 	localcoord    [2]int32
 	portraitscale float32
 	cns_scale     [2]float32
@@ -5449,9 +5453,15 @@ func (s *Select) preloadCharAssets(ref int) error {
 	if sc.preloadSprite != "" {
 		spritePath := sc.preloadSprite
 		var selPal []int32
+		selectableKeys := make(map[int][2]uint16)
+		for slot, value := range sc.pal_sources {
+			if key, ok := readSffPaletteKey(value); ok {
+				selectableKeys[slot] = key
+			}
+		}
 		if err := LoadFile(&spritePath, []string{sc.def, "", "data/"}, "", func(file string) error {
 			var err error
-			localSff, selPal, err = preloadSff(file, SffTypeChar, listSpr)
+			localSff, selPal, err = preloadSff(file, SffTypeChar, listSpr, selectableKeys)
 			if err != nil {
 				return err
 			}
@@ -5466,28 +5476,15 @@ func (s *Select) preloadCharAssets(ref int) error {
 		// Determine the character's selectable palettes based on the return from preloadSff()
 		if localSff.header.Version[0] != 1 {
 			// Merge SFF and ACT indexes
-			defPals := make(map[int32]bool)
-			for _, p := range sc.pal {
-				defPals[p] = true
-			}
 			maxPalSlots := sys.cfg.Config.PaletteMax
-			newPalFiles := make([]string, maxPalSlots)
-			for i, pIdx := range sc.pal {
-				if pIdx >= 1 && int(pIdx) <= maxPalSlots && i < len(sc.pal_files) {
-					newPalFiles[pIdx-1] = sc.pal_files[i]
-				}
-			}
 			newPal := make([]int32, 0, maxPalSlots)
-			newPalFilesOut := make([]string, 0, maxPalSlots)
 			for i := 1; i <= maxPalSlots; i++ {
-				existsInSff := slices.Contains(selPal, int32(i))
-				if defPals[int32(i)] || existsInSff {
+				_, internal := selectableKeys[i]
+				if slices.Contains(selPal, int32(i)) || (!internal && sc.pal_sources[i] != "") {
 					newPal = append(newPal, int32(i))
-					newPalFilesOut = append(newPalFilesOut, newPalFiles[i-1])
 				}
 			}
 			sc.pal = newPal
-			sc.pal_files = newPalFilesOut
 		} else if len(sc.pal) == 0 {
 			// Just use selPal directly
 			sc.pal = selPal
@@ -5506,7 +5503,6 @@ func (s *Select) preloadCharAssets(ref int) error {
 	dst.sff = localSff
 	dst.anims = localAnims
 	dst.pal = sc.pal
-	dst.pal_files = sc.pal_files
 	s.preloadMu.Unlock()
 	return nil
 }
@@ -5553,7 +5549,7 @@ func (s *Select) preloadStageAssets(ref int) error {
 		spritePath := ss.preloadSprite
 		if err := LoadFile(&spritePath, []string{ss.def, "", "data/"}, "", func(file string) error {
 			var err error
-			localSff, _, err = preloadSff(file, SffTypeStage, listSpr)
+			localSff, _, err = preloadSff(file, SffTypeStage, listSpr, nil)
 			if err != nil {
 				return err
 			}
@@ -5778,6 +5774,16 @@ func resolveStageDef(decl string) (string, error) {
 	}
 }
 
+func readSffPaletteKey(value string) ([2]uint16, bool) {
+	group, number, ok := strings.Cut(value, ",")
+	if !ok {
+		return [2]uint16{}, false
+	}
+	g, gErr := strconv.ParseUint(strings.TrimSpace(group), 10, 16)
+	n, nErr := strconv.ParseUint(strings.TrimSpace(number), 10, 16)
+	return [2]uint16{uint16(g), uint16(n)}, gErr == nil && nErr == nil
+}
+
 func (s *Select) AddChar(def string) *SelectChar {
 	tnow := time.Now()
 	s.charlist = append(s.charlist, *newSelectChar())
@@ -5887,11 +5893,11 @@ func (s *Select) AddChar(def string) *SelectChar {
 
 				// Clear and rebuild palettes to ensure localized files can overwrite defaults
 				sc.pal = nil
-				sc.pal_files = nil
+				sc.pal_sources = make(map[int]string)
 				for pIdx := 1; pIdx <= sys.cfg.Config.PaletteMax; pIdx++ {
 					if palFile := isec[fmt.Sprintf("pal%v", pIdx)]; palFile != "" {
 						sc.pal = append(sc.pal, int32(pIdx))
-						sc.pal_files = append(sc.pal_files, palFile)
+						sc.pal_sources[pIdx] = palFile
 					}
 				}
 
@@ -6908,38 +6914,19 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 		// Run palette replacement if applicable
 		if fa.teammate_face_palshare {
 			palIdx := teamSel[i][1]
-
-			// Check if palettes are already loaded
-			// SFFv2 already preloaded them, but SFFv1 needs to get the ACT files
-			// Unless the select screen already used "applypal" (or if the character was already used before maybe)
-			// https://github.com/ikemen-engine/Ikemen-GO/issues/3300
-			_, hasTarget := sc.sff.palList.PalTable[[2]uint16{1, uint16(palIdx)}]
-			_, has11 := sc.sff.palList.PalTable[[2]uint16{1, 1}]
-
-			// Only load palettes if necessary
-			if !hasTarget || !has11 {
-				sc.sff.loadActPalettes(charIdx)
-			}
-
-			// Get palette list
 			pl := &sc.sff.palList
-
-			// Check if the sprite uses or shares palette 1, 1
-			// Compare palette indexes directly because the select screen palette map was mutated by whatever was drawn last
+			// Use the preload's sharing flags because selection can remap the palette indexes
 			// https://github.com/ikemen-engine/Ikemen-GO/issues/3592
-			usesPal11 := false
-			if spr.coldepth <= 8 {
-				pal11Idx, ok := pl.PalTable[[2]uint16{1, 1}]
-				usesPal11 = ok && spr.palidx == pal11Idx
-			}
+			sharesBasePalette := spr.coldepth <= 8 && (spr.palidx == 0 || spr.sffv1BasePal)
 
 			// Create a new palette slice to avoid sharing
 			var srcPal []uint32
 
 			// Apply selected color only if the sprite shares the base palette
-			if usesPal11 {
-				// Recolor source
-				// Read the selected palette index from the palette table
+			if sharesBasePalette {
+				// Turns needs the selected ACT even when the select screen skipped ACT loading
+				// https://github.com/ikemen-engine/Ikemen-GO/issues/3300
+				sc.sff.loadActPalettes(charIdx, palIdx)
 				idx := pl.SelectablePalIndex(palIdx)
 				if idx >= 0 && idx < len(pl.palettes) {
 					srcPal = pl.palettes[idx]

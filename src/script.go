@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1232,7 +1233,14 @@ func systemScriptInit(l *lua.LState) {
 			return 0
 		}
 		if sys.usePalette == true {
-			a.anim.sff.loadActPalettes(int(numArg(l, 2)))
+			slot := 0
+			if !nilArg(l, 3) {
+				slot = int(numArg(l, 3))
+				if slot < 1 || slot > sys.cfg.Config.PaletteMax {
+					return 0
+				}
+			}
+			a.anim.sff.loadActPalettes(int(numArg(l, 2)), slot)
 		}
 		return 0
 	})
@@ -1345,6 +1353,8 @@ func systemScriptInit(l *lua.LState) {
 			return 0
 		}
 		if sys.usePalette {
+			// A preloaded sprite may still be waiting for its texture upload
+			sys.runMainThreadTask()
 			copyAnim := a.Copy()
 			l.Push(newUserData(l, copyAnim))
 		} else {
@@ -3029,12 +3039,27 @@ func systemScriptInit(l *lua.LState) {
 			subt.RawSetInt(1, lua.LNumber(1))
 		}
 		tbl.RawSetString("pal", subt)
+		portraitPal := int32(1)
+		if len(c.pal) > 0 {
+			portraitPal = c.pal[0]
+			for _, slot := range c.pal_defaults {
+				if slices.Contains(c.pal, slot) {
+					portraitPal = slot
+					break
+				}
+			}
+		}
+		tbl.RawSetString("portrait_pal", lua.LNumber(portraitPal))
 		// default palettes
 		subt = l.NewTable()
 		var n int
 		if len(c.pal_defaults) > 0 {
 			for _, v := range c.pal_defaults {
-				if v > 0 && int(v) <= len(c.pal) {
+				valid := v > 0 && int(v) <= len(c.pal)
+				if c.sff != nil && len(c.sff.palList.selectableKeys) > 0 {
+					valid = slices.Contains(c.pal, v)
+				}
+				if valid {
 					n++
 					subt.RawSetInt(n, lua.LNumber(v))
 				}

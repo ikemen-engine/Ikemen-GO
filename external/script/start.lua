@@ -734,17 +734,27 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim)
 	if not ref then return nil end
 	local velParams = velParams or params
 	local pn = 2 * (member - 1) + side
+	local charData = start.f_getCharData(ref)
+	local selectCfg = f_getMotifP(motif.select_info, pn, side)
+	local selectRole = selectCfg and (params == selectCfg.face and 'face' or params == selectCfg.face2 and 'face2')
+	local pal
+	if params.applypal then
+		local selected = start.p[side].t_selected
+		local sel = selected and selected[member]
+		if sel and sel.ref and (not selectRole or sel.ref == ref) then
+			pal = sel.pal
+		elseif selectRole and charData then
+			pal = charData.portrait_pal or (charData.pal and charData.pal[1]) or 1
+		end
+	end
 	-- Animation/sprite priority order
 	for _, v in ipairs(main.f_animSprLookups(params)) do
 		local anim = v[1]
 		if anim ~= nil then
-			-- Determine whether to apply palette
-			local usePal = params.applypal or false
 			-- Try to load the animation
 			local a = animGetPreloadedCharData(ref, anim, v[2], loop)
 			if a then
-				local charData = start.f_getCharData(ref)
-				local xscale = start.f_getCharData(ref).portraitscale * motif.info.localcoord[1] / start.f_getCharData(ref).localcoord
+				local xscale = charData.portraitscale * motif.info.localcoord[1] / charData.localcoord
 				local yscale = xscale
 				if v[2] == -1 then
 					xscale = xscale * (charData.cns_scale[1] or 1)
@@ -770,12 +780,8 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim)
 				if srcAnim ~= nil then
 					animApplyVel(a, srcAnim)
 				end
-				-- Apply palette if needed
-				if usePal then
-					local sel = start.p[side].t_selected[member]
-					if sel and sel.ref then
-						a = start.f_loadPalettes(a, ref, sel.pal)
-					end
+				if pal then
+					a = start.f_loadPalettes(a, ref, pal)
 				end
 				animUpdate(a)
 				return a
@@ -3556,22 +3562,9 @@ end
 -- ===========================================================
 --; Palette Select
 -- ===========================================================
-LoadedPals = {}
--- Tracks which characters have already had their palettes loaded to avoid redundant loading
-local function charPalettesLoaded(ref)
-	for _, v in ipairs(LoadedPals) do
-		if v == ref then
-			return true
-		end
-	end
-	table.insert(LoadedPals, ref)
-	return false
-end
--- Loads palettes for a character if needed, prepares the animation, and applies the palette
+-- Load the requested ACT if needed, then prepare and recolor the animation
 function start.f_loadPalettes(a, ref, pal)
-	if not charPalettesLoaded(ref) then
-		animLoadPalettes(a, ref)
-	end
+	animLoadPalettes(a, ref, pal)
 	local srcAnim = a
 	a = animPrepare(a)
 	animApplyVel(a, srcAnim)
@@ -3652,12 +3645,17 @@ local function resolvePalConflict(side, charRef, pal)
 	return pal
 end
 
+local function applyPortraitPalette(anim, ref, palIndex)
+	animLoadPalettes(anim, ref, palIndex)
+	return animSetColorPalette(anim, palIndex)
+end
+
 local function applyPalette(sel, palIndex)
 	if sel.face_data then
-		sel.face_data = animSetColorPalette(sel.face_data, palIndex)
+		sel.face_data = applyPortraitPalette(sel.face_data, sel.ref, palIndex)
 	end
 	if sel.face2_data then
-		sel.face2_data = animSetColorPalette(sel.face2_data, palIndex)
+		sel.face2_data = applyPortraitPalette(sel.face2_data, sel.ref, palIndex)
 	end
 end
 

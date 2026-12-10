@@ -356,6 +356,20 @@ movelist2 = poweredup.dat
 
 The active movelist can be changed during a match with [ChangeMovelist](State-controllers-(new).md#new_changemovelist). The selected movelist index persists between rounds and resets when the character is loaded or reused for a new match.
 
+### <a name="def_files_palettes">Internal palette slots</a> (nightly build only)
+
+For SFFv2, a `palN` entry can specify an internal palette as `group, index` or name an ACT file. `N` is the selectable slot number. A slot without an entry uses SFF palette `1,N`. A slot that references a missing internal palette is unavailable.
+
+```ini
+[Files]
+pal1 = 1, 1
+pal2 = 2, 1
+pal3 = 999, 578
+pal4 = alternate.act
+```
+
+`PalNo`, `pal.defaults`, and `[Palette Keymap]` use selectable slot numbers. Character portraits that apply the selected color and the common state 5900 resolve those slots to the configured palettes. Custom states can apply the selected slot with `RemapPal`, `source = 1, 1`, and `dest = 1, PalNo`. Use `DrawPal` to query the group and index of an internal palette after remapping.
+
 ## <a name="def_info">[Info]</a>
 
 The information section accepts the following new parameters.
