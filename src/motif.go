@@ -1920,6 +1920,8 @@ func loadMotif(def string) (*Motif, error) {
 
 	m.overrideParams()
 	m.fixLocalcoordOverrides()
+	// Resolve palette-only inheritance after the portrait layout
+	m.inheritFace2ApplyPal()
 	m.inheritCursorCellOverrides()
 	m.applyGlyphDefaultsFromMovelist()
 	m.populateDataPointers()
@@ -2074,6 +2076,7 @@ func (m *Motif) fixLocalcoordOverrides() {
 
 // InheritSpec describes how to inherit keys from one prefix to another inside the given INI sections.
 // Example: srcSec="Option Info", srcPrefix="menu.", dstSec="Option Info", dstPrefix="keymenu.menu."
+// A non-empty source prefix without a trailing dot matches a single key
 type InheritSpec struct {
 	SrcSec    string
 	SrcPrefix string
@@ -2092,6 +2095,7 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 	user := m.UserIniFile
 	defs := m.DefaultOnlyIni
 	merged := m.IniFile
+	lang := SelectedLanguage()
 
 	get := func(f *ini.File, sec, key string) (string, bool) {
 		if f == nil {
@@ -2165,6 +2169,7 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 	for _, sp := range specs {
 		// Build a set of suffixes present under either src/dst in user or default.
 		suffixes := map[string]struct{}{}
+		lookup := get
 		collect := func(f *ini.File, sec, prefix string) {
 			if f == nil {
 				return
@@ -2187,10 +2192,20 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 				}
 			}
 		}
-		collect(user, sp.SrcSec, sp.SrcPrefix)
-		collect(user, sp.DstSec, sp.DstPrefix)
-		collect(defs, sp.SrcSec, sp.SrcPrefix)
-		collect(defs, sp.DstSec, sp.DstPrefix)
+		if sp.SrcPrefix != "" && !strings.HasSuffix(sp.SrcPrefix, ".") {
+			suffixes[""] = struct{}{}
+			lookup = func(f *ini.File, sec, key string) (string, bool) {
+				if value, ok := get(f, lang+"."+sec, key); ok {
+					return value, true
+				}
+				return get(f, sec, key)
+			}
+		} else {
+			collect(user, sp.SrcSec, sp.SrcPrefix)
+			collect(user, sp.DstSec, sp.DstPrefix)
+			collect(defs, sp.SrcSec, sp.SrcPrefix)
+			collect(defs, sp.DstSec, sp.DstPrefix)
+		}
 
 		// Resolve and set final values following the precedence.
 		for suf := range suffixes {
@@ -2206,9 +2221,9 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 
 			// If the user didn't set dst/src, and the merged INI already has dst,
 			// skip touching it to avoid clobbering a resolved (e.g. font-index) value.
-			if _, uDst := get(user, sp.DstSec, dstKey); !uDst {
-				if _, uSrc := get(user, sp.SrcSec, srcKey); !uSrc {
-					if _, haveMerged := get(merged, sp.DstSec, dstKey); haveMerged {
+			if _, uDst := lookup(user, sp.DstSec, dstKey); !uDst {
+				if _, uSrc := lookup(user, sp.SrcSec, srcKey); !uSrc {
+					if _, haveMerged := lookup(merged, sp.DstSec, dstKey); haveMerged {
 						// Nothing to inherit here; keep the existing (possibly resolved) value.
 						continue
 					}
@@ -2222,20 +2237,20 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 
 			// Priority: user dst > user src > default dst > default src
 			fromSec, fromKey := sp.DstSec, dstKey
-			if _, ok := get(user, sp.DstSec, dstKey); ok {
+			if _, ok := lookup(user, sp.DstSec, dstKey); ok {
 				src = srcUserDst
-			} else if _, ok := get(user, sp.SrcSec, srcKey); ok {
+			} else if _, ok := lookup(user, sp.SrcSec, srcKey); ok {
 				fromSec, fromKey, src = sp.SrcSec, srcKey, srcUserSrc
-			} else if _, ok := get(defs, sp.DstSec, dstKey); ok {
+			} else if _, ok := lookup(defs, sp.DstSec, dstKey); ok {
 				src = srcDefDst
-			} else if _, ok := get(defs, sp.SrcSec, srcKey); ok {
+			} else if _, ok := lookup(defs, sp.SrcSec, srcKey); ok {
 				fromSec, fromKey, src = sp.SrcSec, srcKey, srcDefSrc
 			} else {
 				continue
 			}
 			// Read the value from the merged INI: font file names are already resolved
 			// to font indices there, while the user and default INIs hold the raw names.
-			val, _ = get(merged, fromSec, fromKey)
+			val, _ = lookup(merged, fromSec, fromKey)
 
 			// Write into the merged ini & struct.
 			secPath := strings.ReplaceAll(sp.DstSec, " ", "_")
@@ -2411,6 +2426,35 @@ func (m *Motif) overrideParams() {
 		)
 	}
 
+	m.mergeWithInheritance(specs)
+}
+
+func (m *Motif) inheritFace2ApplyPal() {
+	var specs []InheritSpec
+	for _, screen := range []struct {
+		section string
+		primary string
+		phases  []string
+	}{
+		{"Select Info", "face.", []string{"face2.done.", "palmenu.preview2."}},
+		{"VS Screen", "", []string{"face2.done."}},
+		{"Victory Screen", "", nil},
+	} {
+		for pn := 1; pn <= MaxSimul*2; pn++ {
+			player := fmt.Sprintf("p%d.", pn)
+			face2 := player + "face2.applypal"
+			specs = append(specs, InheritSpec{
+				SrcSec: screen.section, SrcPrefix: player + screen.primary + "applypal",
+				DstSec: screen.section, DstPrefix: face2,
+			})
+			for _, phase := range screen.phases {
+				specs = append(specs, InheritSpec{
+					SrcSec: screen.section, SrcPrefix: face2,
+					DstSec: screen.section, DstPrefix: player + phase + "applypal",
+				})
+			}
+		}
+	}
 	m.mergeWithInheritance(specs)
 }
 
