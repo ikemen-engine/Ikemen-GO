@@ -9619,6 +9619,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LNumber(sys.debugWC.sysVarGet(int32(numArg(l, 1))).ToI()))
 		return 1
 	})
+	// string (use tostring)
 	// tan (use math.tan)
 	luaRegister(l, "teamLeader", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.debugWC.teamLeader()))

@@ -500,6 +500,7 @@ var triggerMap = map[string]int{
 	"stagefrontedgedist": 1,
 	"stagetime":          1,
 	"standby":            1,
+	"string":             1,
 	"teamleader":         1,
 	"teamsize":           1,
 	"timeelapsed":        1,
@@ -5565,6 +5566,32 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		out.append(OC_ex_, OC_ex_stagetime)
 	case "standby":
 		out.append(OC_ex_, OC_ex_standby)
+	case "string":
+		if err := c.checkOpeningParenthesis(in); err != nil {
+			return bvNone(), err
+		}
+		if bv1, err = c.expBoolOr(&be1, in); err != nil {
+			return bvNone(), err
+		}
+		be1.appendValue(bv1)
+		opc = OC_ex_string
+		// Optional format, like "%.2f" in Text
+		if c.token == "," {
+			c.token = c.tokenizer(in)
+			if bv2, err = c.expBoolOr(&be1, in); err != nil {
+				return bvNone(), err
+			}
+			be1.appendValue(bv2)
+			opc = OC_ex_string_format
+		}
+		if err := c.checkClosingParenthesis(); err != nil {
+			return bvNone(), err
+		}
+		if rd {
+			out.appendI32Op(OC_run_caller, int32(len(be1)))
+		}
+		out.append(be1...)
+		out.append(OC_ex_, opc)
 	case "teamleader":
 		out.append(OC_ex_, OC_ex_teamleader)
 	case "teamsize":
