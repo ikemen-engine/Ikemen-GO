@@ -409,6 +409,11 @@ Which, with default screenpack and art resources distributed with the engine, is
 
 A `movelist.dat` file is a normal text file in which text can be mixed with image references (known as *glyphs*). Declared glyphs (by default prefixed with `_` and `^`, followed by uppercase letters or symbols) are swapped with appropriate images scaled to match the font height. Enclosing a portion of text between `<#hex_rgba></>` (where `hex_rgba` is an HTML-style RGBA hex color, such as `#ffffffff`) changes text color. Text alignment can be adjusted in each line via TAB key (none = left align, 1 TAB = text centered, 2 or more = right align). Other than that, the file's text is rendered exactly as-is.
 
+A line can set the hint shown while it is selected by ending with `<hint:"text">`. The tag, and the whitespace before it, are not part of the rendered line. Glyphs and color tags work in the hint text, and `\n` starts a new line. `<hint:"">` shows no hint for that line. Lines without the tag show the screenpack's default `movelist.menu.hint.text`.
+```
+Kung Fu Palm		_QDF^P		<hint:"Lunge attack. Damage varies by button. EX wires on hit.">
+```
+
 Refer to *chars/kfm_zss/movelist.dat* for another example of movelist declaration.
 
 Glyph sprites in an SFF file are expected to have the offsets: x = 0, y = sprite height. It is recommended to use a resolution of 64x64 for glyphs. New glyphs can be added into an SFF file and declared via a screenpack DEF file under the new `[Glyphs]` section, using the following format:

@@ -713,23 +713,47 @@ local function hasGlyph(line)
 	return false
 end
 
+-- Removes the <hint:"text"> tag and the whitespace before it. Returns the line and the hint, or nil without a tag.
+local function f_movelistHint(line)
+	local hint = nil
+	local function take(text)
+		hint = text
+		return ''
+	end
+	line = line:gsub('%s*<hint:"(.-)">', take, 1)
+	return line, hint
+end
+
 -- Turns the text of one movelist page into menu rows. Returns nil for an empty page.
 local function f_movelistRows(movelist)
 	if not movelist:find('%S') then
 		return nil
 	end
 	-- wrap the plain glyph names in <>, but leave existing tags alone
+	local glyphs = {}
 	for k, v in main.f_sortKeys(motif.glyphs, function(t, a, b) return string.len(a) > string.len(b) end) do
 		if k:sub(1, 1) ~= '<' then
-			local escaped = k:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;')
-			movelist = main.f_textTransform(movelist, function(text)
-				return (text:gsub(main.f_escapePattern(k), function() return '<' .. escaped .. '>' end))
+			table.insert(glyphs, {pattern = main.f_escapePattern(k), tag = '<' .. k:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;') .. '>'})
+		end
+	end
+	local function wrapGlyphs(text)
+		for _, g in ipairs(glyphs) do
+			text = main.f_textTransform(text, function(s)
+				return (s:gsub(g.pattern, function() return g.tag end))
 			end)
 		end
+		return text
 	end
 	local t = {}
 	movelist = movelist:gsub('\r\n', '\n'):gsub('\n$', '')
 	for line in (movelist .. '\n'):gmatch('(.-)\n') do
+		-- The hint tag is taken out before glyphs are wrapped, so glyph names in the hint become glyphs too.
+		local hint
+		line, hint = f_movelistHint(line)
+		if hint ~= nil then
+			hint = wrapGlyphs(hint)
+		end
+		line = wrapGlyphs(line)
 		line = line:gsub('%s+$', '')
 		local spacer
 		line, spacer = line:gsub('^<spacer>', '')
@@ -753,6 +777,7 @@ local function f_movelistRows(movelist)
 			paramname = tostring(#t + 1),
 			displayname = line,
 			columns = subt,
+			hint = hint,
 		})
 	end
 	return t

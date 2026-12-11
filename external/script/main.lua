@@ -4088,7 +4088,20 @@ end
 -- Draws the item description, checking the full path, shorter paths, then the name.
 -- List rows fall back to "<parent>_item". %s becomes the item name.
 function main.f_menuItemHintDraw(hint, item)
-	if hint == nil or item == nil or hint.text == nil then
+	if hint == nil or item == nil then
+		return
+	end
+	-- Rows can carry their own text, like movelist <hint:"..."> tags. An empty one hides the hint.
+	if item.hint ~= nil then
+		if item.hint ~= '' then
+			textImgReset(hint.TextSpriteData)
+			textImgSetGlyphDevice(hint.TextSpriteData, 0)
+			textImgSetText(hint.TextSpriteData, (item.hint:gsub('\\n', '\n')))
+			textImgDraw(hint.TextSpriteData)
+		end
+		return
+	end
+	if hint.text == nil then
 		return
 	end
 	local text = nil
