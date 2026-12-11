@@ -6683,6 +6683,30 @@ func (c *CharCompiler) paramValueLoose(is IniSection, sc *StateControllerBase,
 	return nil
 }
 
+// Format string parameters (Text, PrintToConsole etc). A single quoted literal keeps escape sequences like \t
+// Anything else is compiled as a string expression, so literals can be concatenated with maps or variables
+func (c *CharCompiler) paramFormatString(is IniSection, sc *StateControllerBase,
+	paramname string, id byte, mandatory bool) error {
+	found := false
+	if err := c.stateParam(is, paramname, false, func(data string) error {
+		found = true
+		data = strings.TrimSpace(data)
+		if len(data) > 0 && data[0] == '"' {
+			if s, err := strconv.Unquote(data); err == nil {
+				sc.add(id, c.stringToExp(s))
+				return nil
+			}
+		}
+		return c.scAdd(sc, id, data, VT_String, 1)
+	}); err != nil {
+		return err
+	}
+	if mandatory && !found {
+		return Error(paramname + " not specified")
+	}
+	return nil
+}
+
 func (c *CharCompiler) paramAnimtype(is IniSection, sc *StateControllerBase, paramName string, id byte) error {
 	return c.stateParam(is, paramName, false, func(data string) error {
 		conv := animTypeValue
