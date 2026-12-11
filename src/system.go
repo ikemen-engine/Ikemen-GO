@@ -10,13 +10,16 @@ import (
 	"unsafe"
 
 	//"log"
+	"maps"
 	"math"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -2654,6 +2657,9 @@ func (s *System) resetRound() {
 					[...]int32{1, 1}, [...]int32{1, s.cgi[i].palno})
 			}
 		}
+		if len(s.cgi[i].palettedata.palList.selectableKeys) > 0 {
+			p[0].remapPal(p[0].getPalfx(), [2]int32{1, 1}, [2]int32{1, s.cgi[i].palno})
+		}
 	}
 
 	// Place characters in state 5900
@@ -5007,6 +5013,30 @@ func (bk *RoundStartBackup) Restore() {
 	sys.lastCharId = bk.lastCharId
 }
 
+type SelectPortrait struct {
+	anim   []int32
+	spr    []int32
+	offset *[2]float32
+	scale  *[2]float32
+}
+
+func (p SelectPortrait) sprite(sff *Sff) *Sprite {
+	if len(p.spr) != 2 || sff == nil {
+		return nil
+	}
+	return sff.GetSprite(uint16(p.spr[0]), uint16(p.spr[1]))
+}
+
+func (p SelectPortrait) transform(offset, scale [2]float32) ([2]float32, [2]float32) {
+	if p.offset != nil {
+		offset = *p.offset
+	}
+	if p.scale != nil {
+		scale = *p.scale
+	}
+	return offset, scale
+}
+
 type SelectChar struct {
 	def           string
 	name          string
@@ -5019,9 +5049,10 @@ type SelectChar struct {
 	pal           []int32
 	pal_defaults  []int32
 	pal_keymap    []int32
-	pal_files     []string
+	pal_sources   map[int]string
 	localcoord    [2]int32
 	portraitscale float32
+	portraits     map[string]SelectPortrait
 	cns_scale     [2]float32
 	anims         PreloadedAnims
 	sff           *Sff
@@ -5414,10 +5445,21 @@ func (s *Select) preloadCharAssets(ref int) error {
 	}
 	sc := s.charlist[ref]
 	localAnims := NewPreloadedAnims()
-	listSpr := make(map[[2]uint16]bool)
-	for k := range s.charSpritePreload {
-		listSpr[k] = true
+	listSpr := maps.Clone(s.charSpritePreload)
+	listAnim := maps.Clone(s.charAnimPreload)
+	for portraitKey, portrait := range sc.portraits {
+		// Active lifebar portraits use the character's fully loaded SFF and AIR
+		if portraitKey == "lifebar.face" {
+			continue
+		}
+		if len(portrait.spr) > 0 {
+			listSpr[[2]uint16{uint16(portrait.spr[0]), uint16(portrait.spr[1])}] = true
+		}
+		if len(portrait.anim) > 0 {
+			listAnim[portrait.anim[0]] = true
+		}
 	}
+	loadSpr := maps.Clone(listSpr)
 	tempSff := newSff(SffTypeOther)
 
 	if sc.preloadAnim != "" {
@@ -5428,14 +5470,14 @@ func (s *Select) preloadCharAssets(ref int) error {
 				return err
 			}
 			at := ReadAnimationTable(sc.def, tempSff, &tempSff.palList, str, false)
-			for vAnim := range s.charAnimPreload {
+			for vAnim := range listAnim {
 				if animation := at.get(vAnim); animation != nil {
 					localAnims.addAnim(animation, vAnim)
 					for _, fr := range animation.frames {
 						if fr.Group < 0 || fr.Number < 0 {
 							continue
 						}
-						listSpr[[2]uint16{uint16(fr.Group), uint16(fr.Number)}] = true
+						loadSpr[[2]uint16{uint16(fr.Group), uint16(fr.Number)}] = true
 					}
 				}
 			}
@@ -5449,9 +5491,15 @@ func (s *Select) preloadCharAssets(ref int) error {
 	if sc.preloadSprite != "" {
 		spritePath := sc.preloadSprite
 		var selPal []int32
+		selectableKeys := make(map[int][2]uint16)
+		for slot, value := range sc.pal_sources {
+			if key, ok := readSffPaletteKey(value); ok {
+				selectableKeys[slot] = key
+			}
+		}
 		if err := LoadFile(&spritePath, []string{sc.def, "", "data/"}, "", func(file string) error {
 			var err error
-			localSff, selPal, err = preloadSff(file, SffTypeChar, listSpr)
+			localSff, selPal, err = preloadSff(file, SffTypeChar, loadSpr, selectableKeys)
 			if err != nil {
 				return err
 			}
@@ -5460,34 +5508,21 @@ func (s *Select) preloadCharAssets(ref int) error {
 			return err
 		}
 		localAnims.updateSff(localSff)
-		for k := range s.charSpritePreload {
+		for k := range listSpr {
 			localAnims.addSprite(localSff, k[0], k[1])
 		}
 		// Determine the character's selectable palettes based on the return from preloadSff()
 		if localSff.header.Version[0] != 1 {
 			// Merge SFF and ACT indexes
-			defPals := make(map[int32]bool)
-			for _, p := range sc.pal {
-				defPals[p] = true
-			}
 			maxPalSlots := sys.cfg.Config.PaletteMax
-			newPalFiles := make([]string, maxPalSlots)
-			for i, pIdx := range sc.pal {
-				if pIdx >= 1 && int(pIdx) <= maxPalSlots && i < len(sc.pal_files) {
-					newPalFiles[pIdx-1] = sc.pal_files[i]
-				}
-			}
 			newPal := make([]int32, 0, maxPalSlots)
-			newPalFilesOut := make([]string, 0, maxPalSlots)
 			for i := 1; i <= maxPalSlots; i++ {
-				existsInSff := slices.Contains(selPal, int32(i))
-				if defPals[int32(i)] || existsInSff {
+				_, internal := selectableKeys[i]
+				if slices.Contains(selPal, int32(i)) || (!internal && sc.pal_sources[i] != "") {
 					newPal = append(newPal, int32(i))
-					newPalFilesOut = append(newPalFilesOut, newPalFiles[i-1])
 				}
 			}
 			sc.pal = newPal
-			sc.pal_files = newPalFilesOut
 		} else if len(sc.pal) == 0 {
 			// Just use selPal directly
 			sc.pal = selPal
@@ -5496,7 +5531,7 @@ func (s *Select) preloadCharAssets(ref int) error {
 		// Make a dummy SFF
 		localSff = newSff(SffTypeOther)
 		localAnims.updateSff(localSff)
-		for k := range s.charSpritePreload {
+		for k := range listSpr {
 			localAnims.addSprite(localSff, k[0], k[1])
 		}
 	}
@@ -5506,7 +5541,6 @@ func (s *Select) preloadCharAssets(ref int) error {
 	dst.sff = localSff
 	dst.anims = localAnims
 	dst.pal = sc.pal
-	dst.pal_files = sc.pal_files
 	s.preloadMu.Unlock()
 	return nil
 }
@@ -5553,7 +5587,7 @@ func (s *Select) preloadStageAssets(ref int) error {
 		spritePath := ss.preloadSprite
 		if err := LoadFile(&spritePath, []string{ss.def, "", "data/"}, "", func(file string) error {
 			var err error
-			localSff, _, err = preloadSff(file, SffTypeStage, listSpr)
+			localSff, _, err = preloadSff(file, SffTypeStage, listSpr, nil)
 			if err != nil {
 				return err
 			}
@@ -5778,6 +5812,46 @@ func resolveStageDef(decl string) (string, error) {
 	}
 }
 
+func readSffPaletteKey(value string) ([2]uint16, bool) {
+	group, number, ok := strings.Cut(value, ",")
+	if !ok {
+		return [2]uint16{}, false
+	}
+	g, gErr := strconv.ParseUint(strings.TrimSpace(group), 10, 16)
+	n, nErr := strconv.ParseUint(strings.TrimSpace(number), 10, 16)
+	return [2]uint16{uint16(g), uint16(n)}, gErr == nil && nErr == nil
+}
+
+func readSelectPortrait(section IniSection, portraitKey string, allowAnim bool) SelectPortrait {
+	var params AnimationCharPreloadProperties
+	read := func(name string) bool {
+		key := portraitKey + "." + name
+		value := strings.TrimSpace(section[key])
+		if value == "" {
+			return false
+		}
+		field, property, ok := findFieldByINITag(reflect.ValueOf(&params), name)
+		// Use the screenpack's value parser without registering a global preload
+		return ok && setFieldValue(field, value, property.Tag.Get("default"), key, "", "") == nil
+	}
+	var portrait SelectPortrait
+	if allowAnim && read("anim") && len(params.Anim) == 1 && params.Anim[0] >= 0 {
+		portrait.anim = params.Anim
+	}
+	if read("spr") && len(params.Spr) == 2 && params.Spr[0] >= 0 && params.Spr[0] < 0xFFFF && params.Spr[1] >= 0 && params.Spr[1] <= 0xFFFF {
+		portrait.spr = params.Spr
+	}
+	if read("offset") {
+		offset := params.Offset
+		portrait.offset = &offset
+	}
+	if read("scale") {
+		scale := params.Scale
+		portrait.scale = &scale
+	}
+	return portrait
+}
+
 func (s *Select) AddChar(def string) *SelectChar {
 	tnow := time.Now()
 	s.charlist = append(s.charlist, *newSelectChar())
@@ -5839,6 +5913,7 @@ func (s *Select) AddChar(def string) *SelectChar {
 
 	lines, lnidx := SplitAndTrim(charDefContent, "\n"), 0
 	info, files, keymap, arcade := true, true, true, true
+	portraitSections := make(map[string]bool)
 	hasMusic := false
 	lanInfo, lanFiles, lanKeymap, lanArcade := true, true, true, true
 	langPrefix := sys.cfg.Config.Language + "."
@@ -5887,11 +5962,11 @@ func (s *Select) AddChar(def string) *SelectChar {
 
 				// Clear and rebuild palettes to ensure localized files can overwrite defaults
 				sc.pal = nil
-				sc.pal_files = nil
+				sc.pal_sources = make(map[int]string)
 				for pIdx := 1; pIdx <= sys.cfg.Config.PaletteMax; pIdx++ {
 					if palFile := isec[fmt.Sprintf("pal%v", pIdx)]; palFile != "" {
 						sc.pal = append(sc.pal, int32(pIdx))
-						sc.pal_files = append(sc.pal_files, palFile)
+						sc.pal_sources[pIdx] = palFile
 					}
 				}
 
@@ -5899,6 +5974,43 @@ func (s *Select) AddChar(def string) *SelectChar {
 					fnt_orig[fIdx][0] = isec[fmt.Sprintf("font%v", fIdx)]
 					fnt_orig[fIdx][1] = isec[fmt.Sprintf("fnt_height%v", fIdx)]
 				}
+			}
+
+		case "select ", "vs ", "victory ", "hiscore ", "lifebar":
+			sub := strings.TrimSpace(subname)
+			section := "screen"
+			if baseName == "hiscore " {
+				section = "info"
+			}
+			if baseName != "lifebar" && !strings.EqualFold(sub, section) && !(baseName == "select " && strings.EqualFold(sub, "portraits")) {
+				continue
+			}
+			if localized, exists := portraitSections[baseName]; exists && (localized || !isLan) {
+				continue
+			}
+			portraitSections[baseName] = isLan
+			portraitKeys := []string{"face"}
+			prefix := strings.TrimSpace(baseName) + "."
+			switch baseName {
+			case "select ":
+				portraitKeys = append(portraitKeys, "face2", "portrait", "face.done", "face2.done", "palmenu.preview", "palmenu.preview2")
+				prefix = ""
+			case "vs ", "victory ":
+				portraitKeys = append(portraitKeys, "face2")
+			case "lifebar":
+				portraitKeys = append(portraitKeys, "teammate.face")
+			}
+			for _, portraitKey := range portraitKeys {
+				portrait := readSelectPortrait(isec, portraitKey, portraitKey != "teammate.face")
+				key := prefix + portraitKey
+				if len(portrait.anim) == 0 && len(portrait.spr) == 0 && portrait.offset == nil && portrait.scale == nil {
+					delete(sc.portraits, key)
+					continue
+				}
+				if sc.portraits == nil {
+					sc.portraits = make(map[string]SelectPortrait)
+				}
+				sc.portraits[key] = portrait
 			}
 
 		case "palette ": // Note space
@@ -6881,6 +6993,7 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 	nm.teammate_name_strings = make([]string, nsel)
 	fa.teammate_face = make([]*Sprite, nsel)
 	fa.teammate_scale = make([]float32, nsel)
+	fa.teammate_lays = make([]Layout, nsel)
 	fa.teammate_face_pfx = make([]*PalFX, nsel)
 
 	// Wait for texture uploads before we clone the portraits. Fixes quick VS
@@ -6896,8 +7009,16 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 		// Calculate portrait scale
 		fa.teammate_scale[i] = sc.portraitscale * 320 / float32(sc.localcoord[0])
 
+		override := sc.portraits["lifebar.teammate.face"]
+		lay := fa.teammate_face_lay
+		lay.offset, lay.scale = override.transform(lay.offset, lay.scale)
+		fa.teammate_lays[i] = lay
+
 		// Get the sprite from the teammate's SFF
-		origSpr := sc.sff.GetSprite(uint16(fa.teammate_face_spr[0]), uint16(fa.teammate_face_spr[1]))
+		origSpr := override.sprite(sc.sff)
+		if origSpr == nil {
+			origSpr = sc.sff.GetSprite(uint16(fa.teammate_face_spr[0]), uint16(fa.teammate_face_spr[1]))
+		}
 		if origSpr == nil {
 			continue
 		}
@@ -6908,38 +7029,19 @@ func (l *Loader) prepareTurnsFaces(pn int, fa *FightScreenFace, nm *FightScreenN
 		// Run palette replacement if applicable
 		if fa.teammate_face_palshare {
 			palIdx := teamSel[i][1]
-
-			// Check if palettes are already loaded
-			// SFFv2 already preloaded them, but SFFv1 needs to get the ACT files
-			// Unless the select screen already used "applypal" (or if the character was already used before maybe)
-			// https://github.com/ikemen-engine/Ikemen-GO/issues/3300
-			_, hasTarget := sc.sff.palList.PalTable[[2]uint16{1, uint16(palIdx)}]
-			_, has11 := sc.sff.palList.PalTable[[2]uint16{1, 1}]
-
-			// Only load palettes if necessary
-			if !hasTarget || !has11 {
-				sc.sff.loadActPalettes(charIdx)
-			}
-
-			// Get palette list
 			pl := &sc.sff.palList
-
-			// Check if the sprite uses or shares palette 1, 1
-			// Compare palette indexes directly because the select screen palette map was mutated by whatever was drawn last
+			// Use the preload's sharing flags because selection can remap the palette indexes
 			// https://github.com/ikemen-engine/Ikemen-GO/issues/3592
-			usesPal11 := false
-			if spr.coldepth <= 8 {
-				pal11Idx, ok := pl.PalTable[[2]uint16{1, 1}]
-				usesPal11 = ok && spr.palidx == pal11Idx
-			}
+			sharesBasePalette := spr.coldepth <= 8 && (spr.palidx == 0 || spr.sffv1BasePal)
 
 			// Create a new palette slice to avoid sharing
 			var srcPal []uint32
 
 			// Apply selected color only if the sprite shares the base palette
-			if usesPal11 {
-				// Recolor source
-				// Read the selected palette index from the palette table
+			if sharesBasePalette {
+				// Turns needs the selected ACT even when the select screen skipped ACT loading
+				// https://github.com/ikemen-engine/Ikemen-GO/issues/3300
+				sc.sff.loadActPalettes(charIdx, palIdx)
 				idx := pl.SelectablePalIndex(palIdx)
 				if idx >= 0 && idx < len(pl.palettes) {
 					srcPal = pl.palettes[idx]

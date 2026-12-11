@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"golang.org/x/exp/maps"
 )
 
@@ -1079,14 +1080,8 @@ func (di *MotifDialogue) Clone() (result MotifDialogue) {
 
 func (rr *rankingRow) Clone() (result rankingRow) {
 	result = *rr
-	if rr.pals != nil {
-		result.pals = make([]int32, len(rr.pals), len(rr.pals))
-		copy(result.pals, rr.pals)
-	}
-	if rr.chars != nil {
-		result.chars = make([]string, len(rr.chars), len(rr.chars))
-		copy(result.chars, rr.chars)
-	}
+	result.Pals = slices.Clone(rr.Pals)
+	result.Chars = slices.Clone(rr.Chars)
 	// Per-slot anim state must not be shared between saved states.
 	if rr.bgs != nil {
 		result.bgs = make([]*Anim, len(rr.bgs), len(rr.bgs))

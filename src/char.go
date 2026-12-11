@@ -4963,6 +4963,18 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 	}
 	maps.Copy(gi.palettedata.palList.PalTable, gi.sff.palList.PalTable)
 	maps.Copy(gi.palettedata.palList.numcols, gi.sff.palList.numcols)
+	if gi.sff.header.Version[0] == 2 {
+		keys := make(map[int][2]uint16)
+		for i := range sys.cfg.Config.PaletteMax {
+			pal := gi.palInfo[i]
+			if key, ok := readSffPaletteKey(pal.filename); ok {
+				keys[i+1] = key
+				pal.filename = ""
+				gi.palInfo[i] = pal
+			}
+		}
+		gi.palettedata.palList.selectableKeys = keys
+	}
 
 	// Read animations
 	// One compiler for every source, so common files only fill in gaps
@@ -5123,31 +5135,20 @@ func (c *Char) loadPalettes() {
 			plist.duplicatePals[physical] = slices.Clone(duplicates)
 		}
 
-		// Overwrite SFF palettes with ACT palettes
+		// Resolve internal and ACT palette slots
 		for i := 0; i < maxPal; i++ {
 			pal := gi.palInfo[i]
-			pIdx, existsInSff := gi.palettedata.palList.PalTable[[...]uint16{1, uint16(i + 1)}]
+			key := plist.selectablePalKey(i + 1)
+			_, existsInSff := plist.PalTable[key]
 
 			if pl, ok := readAct(&pal); ok {
-				// Determine index where ACT file should go
-				var targetIdx int
-				if existsInSff && pIdx >= 0 {
-					// Overwrite existing SFFv2 slot with ACT data
-					targetIdx = pIdx
-				} else {
-					// Add a new slot
-					targetIdx = len(gi.palettedata.palList.palettes)
-				}
-
-				// Assign the new palette
-				gi.palettedata.palList.SetSource(targetIdx, pl)
-				gi.palettedata.palList.PalTex[targetIdx] = NewTextureFromPalette(pl)
-				gi.palettedata.palList.PalTable[[2]uint16{1, uint16(i + 1)}] = targetIdx
-				gi.palettedata.palList.numcols[[2]uint16{1, uint16(i + 1)}] = 256 // ACT files are always 256 colors
+				targetIdx := plist.setSffv2ACT(i+1, pl)
+				plist.PalTex[targetIdx] = NewTextureFromPalette(pl)
 
 				pal.exists = true
 			} else {
 				// If no external ACT file is found, fallback to whether the palette natively exists inside the SFF
+				delete(plist.selectableACTs, i+1)
 				pal.exists = existsInSff
 			}
 			gi.palInfo[i] = pal
@@ -5210,7 +5211,8 @@ func (c *Char) loadPalettes() {
 	// Update RemapPal to selected palette
 	// Mugen only does this for SFF v1 root players, at the start of each round
 	// Ikemen does it for all chars since defaulting to color 1 would be useless
-	gi.remappedpal = [2]int32{1, gi.palno}
+	key := gi.palettedata.palList.selectablePalKey(int(gi.palno))
+	gi.remappedpal = [2]int32{int32(key[0]), int32(key[1])}
 }
 
 func (c *Char) loadFx(def string, gi *CharGlobalInfo) error {
@@ -9887,6 +9889,8 @@ func (c *Char) hitFallSet(f int32, xv, yv, zv float32) {
 }
 
 func (c *Char) remapPal(pfx *PalFX, src [2]int32, dst [2]int32) {
+	// The common and legacy 5900 states apply the chosen slot using 1, PalNo
+	selectedSlot := src == [2]int32{1, 1} && dst == [2]int32{1, c.gi().palno}
 	// Clear all remaps
 	if src[0] == -1 && dst[0] == -1 {
 		pfx.remap = nil
@@ -9918,6 +9922,11 @@ func (c *Char) remapPal(pfx *PalFX, src [2]int32, dst [2]int32) {
 		return
 	}
 	di, ok := plist.PalTable[[...]uint16{uint16(dst[0]), uint16(dst[1])}]
+	if selectedSlot && len(plist.selectableKeys) > 0 {
+		di, ok = plist.findSelectablePalIndex(int(dst[1]))
+		key := plist.selectablePalKey(int(dst[1]))
+		dst = [2]int32{int32(key[0]), int32(key[1])}
+	}
 	if !ok || di < 0 {
 		sys.appendToConsole(c.warn() + fmt.Sprintf("has no dest palette for RemapPal: %v,%v", dst[0], dst[1]))
 		return
@@ -10016,7 +10025,19 @@ func (c *Char) forceRemapPal(pfx *PalFX, dst [2]int32) {
 }
 
 func (c *Char) getDrawPal(palIndex int) [2]int32 {
-	for key, val := range c.gi().palettedata.palList.PalTable {
+	gi := c.gi()
+	pl := &gi.palettedata.palList
+	if len(pl.selectableKeys) > 0 {
+		// Prefer the remap destination when multiple keys share a palette index
+		group, slot := gi.remappedpal[0], gi.remappedpal[1]
+		if idx, ok := pl.selectableACTs[int(slot)]; group == 1 && ok && idx == palIndex {
+			return gi.remappedpal
+		}
+		if idx, ok := pl.PalTable[[2]uint16{uint16(group), uint16(slot)}]; ok && idx == palIndex {
+			return gi.remappedpal
+		}
+	}
+	for key, val := range pl.PalTable {
 		if val == palIndex {
 			return [2]int32{int32(key[0]), int32(key[1])}
 		}

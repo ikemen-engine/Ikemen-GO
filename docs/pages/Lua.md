@@ -1289,17 +1289,18 @@ Get information about a sprite used by an animation.
 ### `animLoadPalettes`
 
 ```lua
-animLoadPalettes(anim, param)
+animLoadPalettes(anim, charRef[, slot])
 ```
 
-Load palettes for an animation's underlying sprite file, if palette usage is enabled.
+Load ACT palettes for an animation's underlying sprite file when palette usage is enabled. Omitting `slot` loads all declared ACT files for the character.
 
 **Parameters**
 
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `anim` | `Anim` | Animation userdata. |
-| 2 | `param` | `int` | Palette parameter passed to `loadActPalettes` (engine-specific semantics). |
+| 2 | `charRef` | `int` | Zero-based character index in the select list. |
+| 3 | `slot` | `int` | Optional palette slot to load. (nightly build only) |
 
 ### `animNew`
 
@@ -2471,6 +2472,12 @@ Get detailed information about a character slot.
 | Name | Type | Description |
 | --- | --- | --- |
 | `info` | `table` | A table:<br>- `name` (string) character display name<br>- `author` (string) author string<br>- `def` (string) definition file path<br>- `sound` (string) sound file path<br>- `intro` (string) intro def path<br>- `ending` (string) ending def path<br>- `arcadepath` (string) arcade path override<br>- `localcoord` (float32) base localcoord width<br>- `portraitscale` (float32) scale applied to portraits<br>- `cns_scale` (float32[]) scale values from the CNS configuration<br>- `pal` (int32[]) available palette numbers (at least `{1}`)<br>- `pal_defaults` (int32[]) default palette numbers (at least `{1}`)<br>- `pal_keymap` (table) palette key remaps, indexed by original palette slot |
+
+When the character DEF defines portrait overrides, `info.select_portraits` contains the configured entries (nightly build only). Use `portrait`, `face`, `face2`, `face.done`, `face2.done`, `palmenu.preview` and `palmenu.preview2` for the select screen. Use `vs.face` and `vs.face2` for versus, `victory.face` and `victory.face2` for victory, and `hiscore.face` for the ranking screen.
+Use `lifebar.face` for the main lifebar portrait and `lifebar.teammate.face` for the Turns teammate portrait.
+Each entry has `anim` (one AIR action number) and `spr` (SFF group and number) arrays. `offset` and `scale` are `{x, y}` arrays when set and `nil` when omitted.
+
+`info.portrait_pal` is the initial palette slot for selection portraits (nightly build only). It is the first available slot in the character's `pal.defaults` list, with the first available palette as the fallback.
 
 ### `getCharName`
 

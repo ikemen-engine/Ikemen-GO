@@ -547,6 +547,9 @@ type PaletteList struct {
 	numcols       map[[2]uint16]int
 	PalTex        []Texture
 	duplicatePals map[int][]int
+
+	selectableKeys map[int][2]uint16
+	selectableACTs map[int]int
 }
 
 func (pl *PaletteList) init() {
@@ -556,6 +559,8 @@ func (pl *PaletteList) init() {
 	pl.numcols = make(map[[2]uint16]int)
 	pl.PalTex = nil
 	pl.duplicatePals = make(map[int][]int)
+	pl.selectableKeys = nil
+	pl.selectableACTs = nil
 }
 
 // Shares palette data but gives the copy its own remapping
@@ -597,6 +602,8 @@ func (pl *PaletteList) copyPalettes(plc paletteCopier) PaletteList {
 	}
 	result.PalTable = maps.Clone(pl.PalTable)
 	result.numcols = maps.Clone(pl.numcols)
+	result.selectableKeys = maps.Clone(pl.selectableKeys)
+	result.selectableACTs = maps.Clone(pl.selectableACTs)
 	result.duplicatePals = maps.Clone(pl.duplicatePals)
 	for i, duplicates := range result.duplicatePals {
 		result.duplicatePals[i] = slices.Clone(duplicates)
@@ -673,18 +680,60 @@ func (pl *PaletteList) SwapPalMap(palMap *[]int) bool {
 	return true
 }
 
+func (pl *PaletteList) selectablePalKey(palNum int) [2]uint16 {
+	if key, ok := pl.selectableKeys[palNum]; ok {
+		return key
+	}
+	return [2]uint16{1, uint16(palNum)}
+}
+
+func (pl *PaletteList) findSelectablePalIndex(palNum int) (int, bool) {
+	if idx, ok := pl.selectableACTs[palNum]; ok {
+		return idx, true
+	}
+	idx, ok := pl.PalTable[pl.selectablePalKey(palNum)]
+	return idx, ok && idx >= 0
+}
+
 // Returns the real index of a selectable palette
-// For instance if palette 3 is requested, it checks palette 1,3's location and returns that index
 func (pl *PaletteList) SelectablePalIndex(palNum int) int {
-	if palNum < 1 || palNum > sys.cfg.Config.PaletteMax {
-		return 0 // Fallback
+	if palNum >= 1 && palNum <= sys.cfg.Config.PaletteMax {
+		if idx, ok := pl.findSelectablePalIndex(palNum); ok {
+			return idx
+		}
 	}
-	key := [2]uint16{1, uint16(palNum)}
-	palIdx, ok := pl.PalTable[key]
-	if !ok {
-		return 0
+	if len(pl.selectableKeys) > 0 {
+		for slot := 1; slot <= sys.cfg.Config.PaletteMax; slot++ {
+			if idx, ok := pl.findSelectablePalIndex(slot); ok {
+				return idx
+			}
+		}
 	}
-	return palIdx
+	return 0
+}
+
+func (pl *PaletteList) setSffv2ACT(slot int, colors []uint32) int {
+	idx := len(pl.palettes)
+	if len(pl.selectableKeys) > 0 {
+		// An internal slot can point at the original SFF palette associated with this ACT slot
+		if pl.selectableACTs == nil {
+			pl.selectableACTs = make(map[int]int)
+		}
+		if previous, ok := pl.selectableACTs[slot]; ok {
+			idx = previous
+		}
+		pl.selectableACTs[slot] = idx
+	} else {
+		key := [2]uint16{1, uint16(slot)}
+		if previous, ok := pl.PalTable[key]; ok && previous >= 0 {
+			idx = previous
+		}
+		pl.PalTable[key] = idx
+		pl.numcols[key] = 256
+	}
+	pl.SetSource(idx, colors)
+	pl.PalTex[idx] = nil
+	return idx
 }
 
 // Convert palette color slice into the format used in textures
@@ -1704,6 +1753,8 @@ type Sff struct {
 	filename     string
 	debugMissing map[[2]uint16]bool // Sprites not found by animations
 	SpriteTextureAtlas
+	actPaletteData map[int][]uint32
+	actPaletteRefs map[int]int
 }
 
 type SffType int
@@ -2045,8 +2096,45 @@ func (s *Sff) readSffv2Palette(f io.ReadSeeker, lofs uint32, index uint16) ([]ui
 	return s.ReadPalette(f, int64(lofs+offset), size)
 }
 
+func (s *Sff) readSffv2BaseSpritePalette(f io.ReadSeeker, lofs, tofs uint32) ([]uint32, error) {
+	var spr Sprite
+	var ofs, size uint32
+	var link uint16
+	readHeader := func(i uint32) error {
+		offset := int64(s.header.FirstSpriteHeaderOffset) + int64(i)*28
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return err
+		}
+		return spr.readHeaderV2(f, &ofs, &size, lofs, tofs, &link)
+	}
+	for i := uint32(0); i < s.header.NumberOfSprites; i++ {
+		if err := readHeader(i); err != nil {
+			return nil, err
+		}
+		if spr.Group != 0 || spr.Number != 0 {
+			continue
+		}
+		palIndex := spr.palidx
+		if palIndex >= len(s.palList.palettes) {
+			break
+		}
+		// Linked sprites keep their own palette index but inherit the pixel format
+		for size == 0 && uint32(link) < i {
+			i = uint32(link)
+			if err := readHeader(i); err != nil {
+				return nil, err
+			}
+		}
+		if size > 0 && spr.coldepth <= 8 {
+			return s.palList.palettes[palIndex], nil
+		}
+		break
+	}
+	return nil, nil
+}
+
 // Loads a SFF with only specific sprites
-func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool) (*Sff, []int32, error) {
+func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool, selectableKeys map[int][2]uint16) (*Sff, []int32, error) {
 	sff := newSff(sffType)
 	sff.filename = filename
 
@@ -2065,6 +2153,9 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool)
 	var lofs, tofs uint32
 	if err := sff.header.Read(f, &lofs, &tofs); err != nil {
 		return nil, nil, err
+	}
+	if sff.header.Version[0] == 2 && sffType == SffTypeChar {
+		sff.palList.selectableKeys = selectableKeys
 	}
 
 	read := func(x interface{}) error {
@@ -2096,6 +2187,27 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool)
 		if key == [2]uint16{1, 1} {
 			coloredPalette = i
 			break
+		}
+	}
+	var fallbackPalette []uint32
+	if coloredPalette < 0 && len(palKeys) > 0 && sffType == SffTypeChar && sff.header.Version[0] == 2 {
+		fallbackPalette, err = sff.readSffv2BaseSpritePalette(f, lofs, tofs)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	setFallbackPalette := func(spr *Sprite) {
+		if spr.coldepth > 8 {
+			return
+		}
+		palIndex := spr.palidx
+		spr.palidx, spr.Pal = 1, nil
+		if palIndex < len(sff.palList.palettes) {
+			spr.Pal = sff.palList.palettes[palIndex]
+			// Palette links share the same data as the source palette
+			if len(spr.Pal) > 0 && &spr.Pal[0] == &fallbackPalette[0] {
+				spr.palidx = 0
+			}
 		}
 	}
 
@@ -2141,6 +2253,10 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool)
 				copyPal := func(srcIdx int) {
 					src := spriteList[srcIdx]
 					spr.shareCopy(src)
+					if len(fallbackPalette) > 0 {
+						setFallbackPalette(spr)
+						return
+					}
 					if src.palidx < 0 || int(src.palidx) >= len(pl.paletteMap) {
 						spr.palidx = 0
 					} else {
@@ -2217,6 +2333,8 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool)
 								spr.sffv1BasePal = true
 							}
 						}
+					} else if len(fallbackPalette) > 0 {
+						setFallbackPalette(spr)
 					} else if spr.coldepth <= 8 {
 						var err error
 						spr.Pal, err = sff.readSffv2Palette(f, lofs, uint16(spr.palidx))
@@ -2255,16 +2373,11 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool)
 	// Build selectable palette list
 	var selPal []int32
 	if sff.header.Version[0] != 1 && sffType == SffTypeChar {
-		for _, key := range palKeys {
-			palNum := int16(key[1])
-			if key[0] == 1 && palNum >= 1 && palNum <= int16(sys.cfg.Config.PaletteMax) {
+		for palNum := 1; palNum <= sys.cfg.Config.PaletteMax; palNum++ {
+			if _, ok := sff.palList.findSelectablePalIndex(palNum); ok {
 				selPal = append(selPal, int32(palNum))
 			}
-			if len(selPal) >= sys.cfg.Config.PaletteMax {
-				break
-			}
 		}
-		slices.Sort(selPal)
 	}
 	// Keep the SFFv1 palettes loaded during preload available to animations using this SFF
 	if sff.header.Version[0] == 1 {
@@ -2422,52 +2535,76 @@ func (s *Sff) ReadPalette(f io.ReadSeeker, offset int64, size uint32) ([]uint32,
 	return pal, nil
 }
 
-// Loads a char's selectable ACT palettes for the motif/scripts
-// Used by things like palette selection and Turns faces colors
-func (s *Sff) loadActPalettes(ref int) error {
-	// No need to reopen the SFF since the preload already grabbed the palettes
-	//f, err := OpenFile(filename)
+// Cache ACT reads on the character's preloaded SFF so portrait copies can share them
+func (s *Sff) cachedActPalette(slot int, filename string, dirs []string) []uint32 {
+	if pal, ok := s.actPaletteData[slot]; ok {
+		return pal
+	}
+	path := SearchFile(filename, dirs)
+	pal, err := readActPalette(path)
+	if err != nil {
+		LogMessage("Error reading " + path)
+	}
+	if s.actPaletteData == nil {
+		s.actPaletteData = make(map[int][]uint32)
+	}
+	s.actPaletteData[slot] = pal
+	return pal
+}
 
-	c := sys.sel.charlist[ref]
+// A zero slot loads every declared ACT for Lua callers that request the full palette list
+func (s *Sff) loadActPalettes(ref, slot int) {
+	if ref < 0 || ref >= len(sys.sel.charlist) {
+		return
+	}
+	c := &sys.sel.charlist[ref]
+	if c.sff == nil {
+		return
+	}
 	maxPal := int(sys.cfg.Config.PaletteMax)
 	searchDirs := []string{c.def, "", "data/"}
+	detached := false
 
-	// Read each palette
-	for x := 0; x < len(c.pal_files) && x < len(c.pal); x++ {
-		if c.pal_files[x] == "" {
+	for _, p := range c.pal {
+		palSlot := int(p)
+		filename := c.pal_sources[palSlot]
+		_, internal := c.sff.palList.selectableKeys[palSlot]
+		if filename == "" || internal || palSlot < 1 || palSlot > maxPal || (slot != 0 && palSlot != slot) {
 			continue
 		}
-
-		palSlot := uint16(c.pal[x])
-		targetIdx := int(palSlot) - 1
-
-		if targetIdx < 0 || targetIdx >= maxPal {
+		if prevRef, ok := s.actPaletteRefs[palSlot]; ok && prevRef == ref {
 			continue
 		}
-
-		palPath := SearchFile(c.pal_files[x], searchDirs)
-		pal, err := readActPalette(palPath)
-		if err != nil {
-			LogMessage("Error reading " + palPath)
+		pal := c.sff.cachedActPalette(palSlot, filename, searchDirs)
+		if pal == nil {
 			continue
 		}
-
-		// Use existing SFFv2 slots or append missing ones
-		if s.header.Version[0] == 2 {
-			if idx, exists := s.palList.PalTable[[2]uint16{1, palSlot}]; exists && idx >= 0 {
-				targetIdx = idx
-			} else {
-				targetIdx = len(s.palList.palettes)
+		if !detached {
+			// A portrait copy can still share the original palette table and storage
+			s.palList.PalTable = maps.Clone(s.palList.PalTable)
+			s.palList.numcols = maps.Clone(s.palList.numcols)
+			s.palList.selectableACTs = maps.Clone(s.palList.selectableACTs)
+			s.palList.palettes = slices.Clone(s.palList.palettes)
+			s.palList.PalTex = slices.Clone(s.palList.PalTex)
+			s.actPaletteRefs = maps.Clone(s.actPaletteRefs)
+			if s.actPaletteRefs == nil {
+				s.actPaletteRefs = make(map[int]int)
 			}
+			detached = true
 		}
 
-		// Update the PalTable mapping
-		s.palList.SetSource(targetIdx, pal)
-		s.palList.PalTable[[2]uint16{1, palSlot}] = targetIdx
-		s.palList.numcols[[2]uint16{1, palSlot}] = 256 // ACT files are always 256 colors
+		if s.header.Version[0] == 2 {
+			s.palList.setSffv2ACT(palSlot, slices.Clone(pal))
+		} else {
+			key := [2]uint16{1, uint16(palSlot)}
+			targetIdx := palSlot - 1
+			s.palList.SetSource(targetIdx, slices.Clone(pal))
+			s.palList.PalTable[key] = targetIdx
+			s.palList.PalTex[targetIdx] = nil
+			s.palList.numcols[key] = 256 // ACT files are always 256 colors
+		}
+		s.actPaletteRefs[palSlot] = ref
 	}
-
-	return nil
 }
 
 func (s *Sff) GetSprite(g, n uint16) *Sprite {

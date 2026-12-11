@@ -1452,6 +1452,18 @@ func (l *Layout) calcLBRect(window [4]int32) [4]int32 {
 	return [4]int32{int32(x), int32(y), int32(w), int32(h)}
 }
 
+func (l *Layout) facePosition(x, y, scale float32, spr *Sprite) (float32, float32) {
+	// TODO: test "phantom pixel"
+	if l.facing < 0 {
+		x += sys.fightScreen.fnt_scale * sys.fightScreen.scale
+	}
+	if l.vfacing < 0 {
+		y += sys.fightScreen.fnt_scale * sys.fightScreen.scale
+	}
+	xshearOffset := -l.xshear * (float32(spr.Offset[1]) * l.scale[1] * scale)
+	return x + l.offset[0]*sys.fightScreen.scale - xshearOffset, y + l.offset[1]*sys.fightScreen.scale
+}
+
 func (l *Layout) DrawFaceSprite(x, y float32, ln int16, s *Sprite, fx *PalFX, fscale float32, window *[4]int32) {
 	if l.layerno == ln && s != nil {
 		drawwindow := &sys.scrrect
@@ -1460,24 +1472,28 @@ func (l *Layout) DrawFaceSprite(x, y float32, ln int16, s *Sprite, fx *PalFX, fs
 			rect := l.calcLBRect(*window)
 			drawwindow = &rect
 		}
-		// TODO: test "phantom pixel"
-		if l.facing < 0 {
-			x += sys.fightScreen.fnt_scale * sys.fightScreen.scale
-		}
-		if l.vfacing < 0 {
-			y += sys.fightScreen.fnt_scale * sys.fightScreen.scale
-		}
 		if s.coldepth <= 8 && s.PalTex == nil {
 			s.PalTex = s.CachePalTex(s.Pal)
 		}
-		// Xshear offset correction
-		xshear := -l.xshear
-		xsoffset := xshear * (float32(s.Offset[1]) * l.scale[1] * fscale)
-
-		s.Draw(x+l.offset[0]*sys.fightScreen.scale-xsoffset, y+l.offset[1]*sys.fightScreen.scale,
+		x, y = l.facePosition(x, y, fscale, s)
+		s.Draw(x, y,
 			l.scale[0]*float32(l.facing)*fscale, l.scale[1]*float32(l.vfacing)*fscale,
-			xshear, l.rot, int32(l.projection), l.fLength*sys.fightScreen.scale, fx, drawwindow)
+			-l.xshear, l.rot, int32(l.projection), l.fLength*sys.fightScreen.scale, fx, drawwindow)
 	}
+}
+
+func (l *Layout) DrawFaceAnim(x, y float32, ln int16, a *Animation, fx *PalFX, scale float32) {
+	if l.layerno != ln || a.isBlank() {
+		return
+	}
+	window := l.calcLBRect(l.window)
+	x, y = l.facePosition(x, y, scale, a.spr)
+	x += (sys.gameWidth - 320) / 2
+	y += sys.gameHeight - 240
+	xs := l.scale[0] * float32(l.facing) * scale
+	ys := l.scale[1] * float32(l.vfacing) * scale
+	a.Draw(&window, x, y, 1, 1, xs, xs, ys, -l.xshear, l.rot, 0, [2]float32{},
+		fx, 1, [2]float32{1, 1}, int32(l.projection), l.fLength*sys.fightScreen.scale, false, CustomShaderRenderData{})
 }
 
 func (l *Layout) DrawAnim(r *[4]int32, x, y, scl, xscl, yscl float32, ln int16, a *Animation, palfx *PalFX) {

@@ -356,6 +356,20 @@ movelist2 = poweredup.dat
 
 The active movelist can be changed during a match with [ChangeMovelist](State-controllers-(new).md#new_changemovelist). The selected movelist index persists between rounds and resets when the character is loaded or reused for a new match.
 
+### <a name="def_files_palettes">Internal palette slots</a> (nightly build only)
+
+For SFFv2, a `palN` entry can specify an internal palette as `group, index` or name an ACT file. `N` is the selectable slot number. A slot without an entry uses SFF palette `1,N`. A slot that references a missing internal palette is unavailable.
+
+```ini
+[Files]
+pal1 = 1, 1
+pal2 = 2, 1
+pal3 = 999, 578
+pal4 = alternate.act
+```
+
+`PalNo`, `pal.defaults`, and `[Palette Keymap]` use selectable slot numbers. Character portraits that apply the selected color and the common state 5900 resolve those slots to the configured palettes. Custom states can apply the selected slot with `RemapPal`, `source = 1, 1`, and `dest = 1, PalNo`. Use `DrawPal` to query the group and index of an internal palette after remapping.
+
 ## <a name="def_info">[Info]</a>
 
 The information section accepts the following new parameters.
@@ -407,6 +421,66 @@ snd = kfm_gofx.snd
 ```
 When you use anim = F10 in this character's states, the engine will look for the animation from the CommonFX with the prefix KFMGO instead of the default one from fight.def.
 This allows to give their characters unique hit sparks, guard effects, and other common visuals without modifying global files.
+
+## <a name="def_select_portraits">[Select Screen], [VS Screen], [Victory Screen] and [Hiscore Info]</a> (nightly build only)
+
+These optional sections of the character DEF choose portraits for each screen. Characters with separate DEFs can use different portraits while sharing an SFF and AIR.
+
+| Key | Select screen portrait |
+| --- | --- |
+| `face.anim`, `face.spr` | First portrait layer on the specified screen, or the ranking portrait in `[Hiscore Info]` |
+| `face2.anim`, `face2.spr` | Second large portrait layer on the select, versus and victory screens |
+| `portrait.anim`, `portrait.spr` | Small portrait in the character grid (select screen) |
+| `face.done.anim`, `face.done.spr` | First layer on confirmation (select screen) |
+| `face2.done.anim`, `face2.done.spr` | Second layer on confirmation (select screen) |
+| `palmenu.preview.anim`, `palmenu.preview.spr` | First layer when entering the palette menu (select screen) |
+| `palmenu.preview2.anim`, `palmenu.preview2.spr` | Second layer when entering the palette menu (select screen) |
+
+An `.anim` value is a single action number in the character's AIR. A `.spr` value is a `group, number` pair in its SFF. For each portrait the engine tries the character's action, the character's sprite, and then the screenpack's choices. The screenpack controls which screens and layers are shown. `[Select Portraits]` is also accepted for `[Select Screen]`.
+
+Portraits such as `face` and `face2` accept `.offset = x, y` and `.scale = x, y`. Either key can override the screenpack value on its own, in any player slot. The engine uses the screenpack's slot position and team spacing and scales the portrait for the character's resolution.
+
+Confirmation and palette previews inherit the main portrait's offset and scale unless the DEF sets those fields for the phase. A phase with no available portrait of its own uses the main portrait if the DEF sets its offset or scale, or keeps the current portrait otherwise.
+If neither the character DEF nor the screenpack sets a separate `face2.done` portrait, confirmation keeps the character's `face2` or restores it after a separate palette preview.
+
+```ini
+[Select Screen]
+portrait.spr = 9000, 11
+portrait.scale = 0.8, 0.8
+face.anim = 2
+face.offset = 0, 0
+face.done.anim = 181
+palmenu.preview.anim = 185
+palmenu.preview2.spr = 9000, 2
+
+[VS Screen]
+face.anim = 2
+
+[Victory Screen]
+face.anim = 185
+face2.spr = 9000, 1
+
+[Hiscore Info]
+face.spr = 9000, 11
+face.scale = 0.4, 0.4
+```
+
+## <a name="def_lifebar">[Lifebar]</a> (nightly build only)
+
+This section can override the character's portrait in any player slot. The lifebar tries the DEF's `face.anim`, then `face.spr`, then the assets configured in `fight.def`. An animation is an AIR action number. A sprite is an SFF `group, number` pair.
+`face.offset` and `face.scale` independently replace the corresponding values from `fight.def`. The slot position, palette sharing and other lifebar settings still apply.
+For portraits of waiting or defeated teammates in Turns, use `teammate.face.spr`, `teammate.face.offset` and `teammate.face.scale`. The teammate slot and spacing still come from `fight.def`.
+
+```ini
+[Lifebar]
+face.anim = 0
+face.spr = 9000, 10
+face.offset = 8, 24
+face.scale = 0.5, 0.5
+teammate.face.spr = 9000, 10
+```
+
+[RemapSprite](State-controllers-(new).md#new_remapsprite) acts on the override sprite or the sprites used by the action. A remap of the original `fight.def` portrait sprite also works. For a static override, a remap of the override sprite takes priority. If an overridden action uses the original sprite in its frames, the remap applies to those frames. Otherwise, the remapped original sprite is displayed while that remap is active. A remap back to its original sprite clears the replacement.
 
 ## <a name="def_map">[Map]</a>
 

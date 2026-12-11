@@ -704,6 +704,7 @@ function main.f_syncCharPaletteData(ref)
 			ch.pal = t_info.pal
 			ch.pal_defaults = t_info.pal_defaults
 			ch.pal_keymap = t_info.pal_keymap
+			ch.portrait_pal = t_info.portrait_pal
 			if oldPalCount ~= #ch.pal or oldDefaultCount ~= #ch.pal_defaults then
 				changed = true
 			end
@@ -781,8 +782,11 @@ function main.f_sprList(params)
 end
 
 -- Anims to try, in order, followed by the sprites.
-function main.f_animSprLookups(params)
-	local t = {}
+function main.f_animSprLookups(params, portrait)
+	local t = portrait and main.f_animSprLookups(portrait) or {}
+	for _, v in ipairs(t) do
+		v.override = true
+	end
 	for _, a in ipairs(f_animList(params.anim)) do
 		table.insert(t, {a, -1})
 	end
@@ -812,7 +816,9 @@ function main.f_materializeCharCell(row)
 		return ch and ch.cell_data_ready or false
 	end
 	local params = motif.select_info.portrait
-	for _, v in ipairs(main.f_animSprLookups(params)) do
+	local portrait = ch.select_portraits and ch.select_portraits.portrait
+	local scale = portrait and portrait.scale or params.scale
+	for _, v in ipairs(main.f_animSprLookups(params, portrait)) do
 		local a = animGetPreloadedCharData(ch.char_ref, v[1], v[2])
 		if a then
 			animSetLocalcoord(a, motif.info.localcoord[1], motif.info.localcoord[2])
@@ -820,8 +826,8 @@ function main.f_materializeCharCell(row)
 			animSetPos(a, 0, 0)
 			animSetScale(
 				a,
-				params.scale[1] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord,
-				params.scale[2] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord
+				scale[1] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord,
+				scale[2] * ch.portraitscale * motif.info.localcoord[1] / ch.localcoord
 			)
 			animSetTrans(a, params.trans, params.alpha[1], params.alpha[2])
 			animSetFacing(a, params.facing)
@@ -832,6 +838,9 @@ function main.f_materializeCharCell(row)
 			animSetProjection(a, params.projection)
 			animSetFocalLength(a, params.focallength)
 			animSetWindow(a, params.window[1], params.window[2], params.window[3], params.window[4])
+			if params.applypal then
+				a = start.f_loadPalettes(a, ch.char_ref, ch.portrait_pal or (ch.pal and ch.pal[1]) or 1)
+			end
 			animUpdate(a)
 			ch.cell_data = a
 			ch.cell_data_ready = true

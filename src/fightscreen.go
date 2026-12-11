@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -1823,8 +1824,10 @@ type FightScreenFace struct {
 	bg2                    AnimLayout
 	top                    AnimLayout
 	ko                     AnimLayout
+	face_anim              int32
 	face_spr               [2]int32
 	face                   *Sprite
+	face_sff               *Sff
 	face_lay               Layout
 	face_palshare          bool
 	face_palfxshare        bool
@@ -1840,6 +1843,7 @@ type FightScreenFace struct {
 	teammate_face_spr      [2]int32
 	teammate_face          []*Sprite
 	teammate_face_lay      Layout
+	teammate_lays          []Layout
 	teammate_scale         []float32
 	teammate_ko_hide       bool
 	teammate_face_palshare bool
@@ -1853,6 +1857,7 @@ type FightScreenFace struct {
 
 func newFightScreenFace() *FightScreenFace {
 	return &FightScreenFace{
+		face_anim:              -1,
 		face_spr:               [2]int32{-1},
 		teammate_face_spr:      [2]int32{-1},
 		face_palshare:          true,
@@ -1878,6 +1883,7 @@ func readFightScreenFace(pre string, is IniSection, sff *Sff, at AnimationTable)
 	fa.top = ReadAnimLayout(pre+"top.", is, sff, at, 0)
 	fa.ko = ReadAnimLayout(pre+"ko.", is, sff, at, 0)
 
+	is.ReadI32(pre+"face.anim", &fa.face_anim)
 	is.ReadI32(pre+"face.spr", &fa.face_spr[0], &fa.face_spr[1])
 	fa.face_lay = *ReadLayout(pre+"face.", is, 0)
 	is.ReadBool(pre+"face.palshare", &fa.face_palshare)
@@ -1907,26 +1913,93 @@ func readFightScreenFace(pre string, is IniSection, sff *Sff, at AnimationTable)
 	return fa
 }
 
-func (fa *FightScreenFace) step(charpn int, refFace *FightScreenFace) {
-	refChar := sys.chars[charpn][0]
-	group, number := fa.face_spr[0], fa.face_spr[1]
-	if refChar != nil && refChar.anim != nil {
-		if mg, ok := refChar.anim.remap[group]; ok {
-			if mn, ok := mg[number]; ok {
-				group, number = mn[0], mn[1]
-			}
+type fightScreenFaceAnim struct {
+	source    *Animation
+	anim      Animation
+	useSprite bool
+}
+
+func (p *fightScreenFaceAnim) step(source *Animation, c *Char) {
+	if c == nil || source == nil || len(source.frames) == 0 {
+		p.source = nil
+		return
+	}
+	if p.source != source {
+		p.source = source
+		p.anim = *source
+		p.anim.Reset()
+	}
+	// Apply sprite remaps even when a portrait frame is held
+	p.anim.remap = c.remapSpr
+	p.anim.newframe = true
+	p.anim.Action()
+	p.anim.remap = nil
+}
+
+func lifebarPortrait(c *Char) SelectPortrait {
+	if c == nil || c.selectNo < 0 || c.selectNo >= len(sys.sel.charlist) {
+		return SelectPortrait{}
+	}
+	return c.si().portraits["lifebar.face"]
+}
+
+func (fa *FightScreenFace) remapPortrait(remap RemapPreset, sprite [2]int32, overrideAnim *Animation) ([2]int32, bool) {
+	legacy := fa.face_spr
+	if sprite != legacy {
+		if mapped, ok := remap[sprite[0]][sprite[1]]; ok && mapped != sprite {
+			return mapped, false
 		}
+	}
+	if mapped, ok := remap[legacy[0]][legacy[1]]; ok && mapped != legacy {
+		if overrideAnim == nil {
+			return mapped, false
+		}
+		// AIR frames that use the original portrait ID already follow its remap
+		if !slices.ContainsFunc(overrideAnim.frames, func(frame AnimFrame) bool {
+			return frame.Group == legacy[0] && frame.Number == legacy[1]
+		}) {
+			return mapped, true
+		}
+	}
+	return sprite, false
+}
+
+func (fa *FightScreenFace) stepPortrait(charpn int, refFace *FightScreenFace, portrait *fightScreenFaceAnim) {
+	refChar := sys.chars[charpn][0]
+	refgi := &sys.cgi[charpn]
+	override := lifebarPortrait(refChar)
+	sprite := fa.face_spr
+	var overrideAnim, source *Animation
+	if len(override.anim) > 0 {
+		if anim := refgi.animTable.anims[override.anim[0]]; anim != nil && len(anim.frames) > 0 {
+			overrideAnim = anim
+		}
+	}
+	switch {
+	case overrideAnim != nil:
+		source = overrideAnim
+	case override.sprite(refgi.sff) != nil:
+		sprite = [2]int32{override.spr[0], override.spr[1]}
+	case fa.face_anim >= 0:
+		source = refgi.animTable.anims[fa.face_anim]
+	}
+	portrait.step(source, refChar)
+	portrait.useSprite = false
+	if refChar != nil && refChar.anim != nil {
+		sprite, portrait.useSprite = fa.remapPortrait(refChar.anim.remap, sprite, overrideAnim)
 	}
 
 	// Update sprite only when necessary
-	refgi := sys.cgi[charpn]
-	if refFace.old_spr[0] != group || refFace.old_spr[1] != number ||
-		refFace.old_pal[0] != refgi.remappedpal[0] || refFace.old_pal[1] != refgi.remappedpal[1] {
-		refFace.face = refgi.sff.cloneSpriteWithPal(uint16(group), uint16(number), &refgi.palettedata.palList)
-		refFace.old_spr = [2]int32{group, number}
-		refFace.old_pal = [2]int32{refgi.remappedpal[0], refgi.remappedpal[1]}
+	if refFace.face_sff != refgi.sff || refFace.old_spr != sprite || refFace.old_pal != refgi.remappedpal {
+		refFace.face = refgi.sff.cloneSpriteWithPal(uint16(sprite[0]), uint16(sprite[1]), &refgi.palettedata.palList)
+		refFace.face_sff = refgi.sff
+		refFace.old_spr = sprite
+		refFace.old_pal = refgi.remappedpal
 	}
+}
 
+func (fa *FightScreenFace) step(charpn int, refFace *FightScreenFace, portrait *fightScreenFaceAnim) {
+	fa.stepPortrait(charpn, refFace, portrait)
 	fa.bg.Action()
 	fa.bg0.Action()
 	fa.bg1.Action()
@@ -1955,6 +2028,7 @@ func (fa *FightScreenFace) reset() {
 	fa.teammate_top.Reset()
 	fa.teammate_ko.Reset()
 	if !sys.roundResetFlg {
+		fa.face_sff = nil
 		fa.old_spr = [2]int32{}
 		fa.old_pal = [2]int32{}
 	}
@@ -1967,10 +2041,11 @@ func (fa *FightScreenFace) bgDraw(layerno int16) {
 	fa.bg2.Draw(float32(fa.pos[0])+sys.fightScreen.offsetX, float32(fa.pos[1]), layerno, sys.fightScreen.scale)
 }
 
-func (fa *FightScreenFace) draw(layerno int16, charpn int, refFace *FightScreenFace) {
+func (fa *FightScreenFace) draw(layerno int16, charpn int, refFace *FightScreenFace, portrait *fightScreenFaceAnim) {
 	refChar := sys.chars[charpn][0]
+	useAnim := portrait.source != nil && !portrait.useSprite
 
-	if refFace.face != nil {
+	if useAnim || refFace.face != nil {
 		// Get player current PalFX if applicable
 		// These flags should check "fa" instead of "refFace"
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/2269
@@ -1979,7 +2054,7 @@ func (fa *FightScreenFace) draw(layerno int16, charpn int, refFace *FightScreenF
 		}
 
 		// Update portrait palette
-		if refFace.face.coldepth <= 8 {
+		if !useAnim && refFace.face.coldepth <= 8 {
 			// Check the player's current palette
 			palIdx := refFace.face.palidx
 			if fa.face_palshare {
@@ -2004,11 +2079,24 @@ func (fa *FightScreenFace) draw(layerno int16, charpn int, refFace *FightScreenF
 			sys.brightness = 1.0
 		}
 
-		// Draw the actual face sprite
 		gi := &sys.cgi[charpn]
 		portraitScale := gi.portraitscale * gi.rawlocalscl * sys.fightScreen.portraitScale
-		fa.face_lay.DrawFaceSprite((float32(fa.pos[0])+sys.fightScreen.offsetX)*sys.fightScreen.scale, float32(fa.pos[1])*sys.fightScreen.scale, layerno,
-			refFace.face, fa.face_pfx, portraitScale, &fa.face_lay.window)
+		lay := fa.face_lay
+		lay.offset, lay.scale = lifebarPortrait(refChar).transform(lay.offset, lay.scale)
+		x := (float32(fa.pos[0]) + sys.fightScreen.offsetX) * sys.fightScreen.scale
+		y := float32(fa.pos[1]) * sys.fightScreen.scale
+		if useAnim {
+			anim := portrait.anim
+			anim.palettedata = &gi.palettedata.palList
+			pfx := *fa.face_pfx
+			pfx.remap = nil
+			if fa.face_palshare {
+				pfx.remap = refChar.getPalMap()
+			}
+			lay.DrawFaceAnim(x, y, layerno, &anim, &pfx, portraitScale)
+		} else {
+			lay.DrawFaceSprite(x, y, layerno, refFace.face, fa.face_pfx, portraitScale, &lay.window)
+		}
 
 		// Draw KO layer
 		if !refChar.alive() {
@@ -2085,8 +2173,9 @@ func (fa *FightScreenFace) drawTeammates(layerno int16) {
 		//}
 
 		// Draw face
-		fa.teammate_face_lay.DrawFaceSprite((x+sys.fightScreen.offsetX)*sys.fightScreen.scale, y*sys.fightScreen.scale, layerno,
-			fa.teammate_face[i], pfx, fa.teammate_scale[i]*sys.fightScreen.portraitScale, &fa.teammate_face_lay.window)
+		lay := &fa.teammate_lays[i]
+		lay.DrawFaceSprite((x+sys.fightScreen.offsetX)*sys.fightScreen.scale, y*sys.fightScreen.scale, layerno,
+			fa.teammate_face[i], pfx, fa.teammate_scale[i]*sys.fightScreen.portraitScale, &lay.window)
 
 		// Draw top layer
 		fa.teammate_top.Draw((x + sys.fightScreen.offsetX), y, layerno, sys.fightScreen.scale)
@@ -3686,8 +3775,9 @@ func (ro *FightScreenRound) handleRoundIntro() {
 		if ro.roundDisplayTimer >= ro.round_time {
 			ro.roundDisplayPhase = 1
 			animTime := ro.roundDisplayTimer - ro.round_time + 1 // Because animations start on frame 1 rather than 0
-			if sys.roundIsSingle() && ro.round_single.snd[0] != -1 {
-				if ro.round_single.End(animTime, true) && ro.round_default.End(animTime, true) {
+			useSingleCall := ro.usesSingleRoundCall()
+			if useSingleCall || sys.roundIsSingle() && ro.round_single.snd[0] != -1 {
+				if ro.round_single.End(animTime, true) && (useSingleCall || ro.round_default.End(animTime, true)) {
 					ro.roundDisplayPhase = 2
 				} else {
 					if len(ro.round_single_top.anim.frames) > 0 {
@@ -3696,7 +3786,9 @@ func (ro *FightScreenRound) handleRoundIntro() {
 						ro.round_default_top.Action()
 					}
 					ro.round_single.Action()
-					ro.round_default.Action()
+					if !useSingleCall {
+						ro.round_default.Action()
+					}
 					if len(ro.round_single_bg[0].anim.frames) > 0 {
 						for i := len(ro.round_single_bg) - 1; i >= 0; i-- {
 							ro.round_single_bg[i].Action()
@@ -4033,6 +4125,10 @@ func (ro *FightScreenRound) reset() {
 	ro.winDisplayPhase = 0
 }
 
+func (ro *FightScreenRound) usesSingleRoundCall() bool {
+	return sys.roundIsSingle() && ro.round_single.HasDrawable()
+}
+
 func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 	// Temporarily override system brightness
 	oldBright := sys.brightness
@@ -4058,9 +4154,9 @@ func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 		}
 
 		// Draw background and select round reference
+		useSingleCall := ro.usesSingleRoundCall()
 		switch {
-		case sys.roundIsSingle() &&
-			(ro.round_single.HasDrawable() || len(ro.round_single_bg) > 0 && ro.round_single_bg[0].HasAnim()):
+		case useSingleCall || sys.roundIsSingle() && ro.round_single_bg[0].HasAnim():
 			// Single round
 			for i := range ro.round_single_bg {
 				ro.round_single_bg[i].Draw(
@@ -4088,24 +4184,26 @@ func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 			round_ref = ro.round[roundNum-1]
 		}
 
-		// Backup default text
-		tmp := ro.round_default.text.text
+		if !useSingleCall {
+			// Backup default text
+			tmp := ro.round_default.text.text
 
-		// If round_ref text is empty, format the default round text
-		if round_ref.text.text == "" {
-			ro.round_default.text.text = OldSprintf(tmp, roundNum)
-		} else {
-			ro.round_default.text.text = ""
+			// If round_ref text is empty, format the default round text
+			if round_ref.text.text == "" {
+				ro.round_default.text.text = OldSprintf(tmp, roundNum)
+			} else {
+				ro.round_default.text.text = ""
+			}
+
+			// Draw default round
+			ro.round_default.Draw(float32(ro.pos[0])+sys.fightScreen.offsetX, float32(ro.pos[1]), layerno, f, sys.fightScreen.scale)
+
+			// Restore default text
+			ro.round_default.text.text = tmp
 		}
 
-		// Draw default round
-		ro.round_default.Draw(float32(ro.pos[0])+sys.fightScreen.offsetX, float32(ro.pos[1]), layerno, f, sys.fightScreen.scale)
-
-		// Restore default text
-		ro.round_default.text.text = tmp
-
 		// Backup round_ref text
-		tmp = round_ref.text.text
+		tmp := round_ref.text.text
 
 		// Format the round_ref text with the round number
 		round_ref.text.text = OldSprintf(tmp, roundNum)
@@ -4790,6 +4888,7 @@ type FightScreen struct {
 	guardBars     [8][]*GuardBar
 	stunBars      [8][]*StunBar
 	faces         [8][]*FightScreenFace
+	faceAnims     [MaxSimul * 2]fightScreenFaceAnim
 	names         [8][]*FightScreenName
 	winIcons      [2]*FightScreenWinIcon
 	time          *FightScreenTime // The normal round time
@@ -5587,7 +5686,7 @@ func (fs *FightScreen) step() {
 			// StunBar
 			fs.stunBars[layout][index].step(charpn, fs.stunBars[layout][charpn], fs.snd)
 			// Face
-			fs.faces[layout][index].step(charpn, fs.faces[layout][charpn])
+			fs.faces[layout][index].step(charpn, fs.faces[layout][charpn], &fs.faceAnims[charpn])
 			// Name
 			fs.names[layout][index].step()
 		}
@@ -5721,6 +5820,7 @@ func (fs *FightScreen) reset() {
 			fs.faces[i][j].reset()
 		}
 	}
+	clear(fs.faceAnims[:])
 	for i := range fs.names {
 		for j := range fs.names[i] {
 			fs.names[i][j].reset()
@@ -5876,7 +5976,7 @@ func (fs *FightScreen) draw(layerno int16) {
 						fs.faces[layout][side].drawTeammates(layerno)
 					}
 					fs.faces[layout][barpn].bgDraw(layerno)
-					fs.faces[layout][barpn].draw(layerno, charpn, fs.faces[layout][charpn])
+					fs.faces[layout][barpn].draw(layerno, charpn, fs.faces[layout][charpn], &fs.faceAnims[charpn])
 				}
 			}
 
