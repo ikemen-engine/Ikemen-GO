@@ -932,6 +932,7 @@ const (
 	OC_ex_stagefrontedgedist
 	OC_ex_stagetime
 	OC_ex_standby
+	OC_ex_string
 	OC_ex_teamleader
 	OC_ex_teamsize
 	OC_ex_timeelapsed
@@ -3961,6 +3962,11 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(sys.stage.stageTime)
 	case OC_ex_standby:
 		sys.bcStack.PushB(c.scf(SCF_standby))
+	case OC_ex_string:
+		// Uses the same formatting as %v in Text and PrintToConsole
+		if v := sys.bcStack.Top(); v.vtype != VT_String {
+			*v = BytecodeString(fmt.Sprint(v.ToAny()))
+		}
 	case OC_ex_teamleader:
 		sys.bcStack.PushI(int32(c.teamLeader()))
 	case OC_ex_teamsize:

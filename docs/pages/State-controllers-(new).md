@@ -53,7 +53,7 @@ TODO: list of sctrls that can't be redirected.
 
 ## <a name="changed_all_strings">String concatenation</a> (nightly build only)
 
-Any parameter that takes a string can join strings with `+`. That includes string literals, maps, custom constants and ZSS local variables holding strings, and triggers that return strings, like `Name`. Both sides must be strings, since numbers aren't converted to text.
+Any parameter that takes a string can join strings with `+`. That includes string literals, maps, custom constants and ZSS local variables holding strings, and triggers that return strings, like `Name`. Both sides must be strings. Use [String](Triggers-(new).md#new_string) to convert numbers.
 
 **Example:**
 ```ini
