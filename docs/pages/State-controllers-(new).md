@@ -51,6 +51,19 @@ RedirectID = Player(TeamLeader), ID
 Due to limitations in how some logic must be handled, certain state controllers may not work with RedirectID. Usually because of the order the players are processed in.
 TODO: list of sctrls that can't be redirected.
 
+## <a name="changed_all_strings">String concatenation</a> (nightly build only)
+
+Any parameter that takes a string can join strings with `+`. That includes string literals, maps, custom constants and ZSS local variables holding strings, and triggers that return strings, like `Name`. Both sides must be strings, since numbers aren't converted to text.
+
+**Example:**
+```ini
+[State Test]
+type = Text
+trigger1 = Time = 0
+text = "Hello, " + Map(Title) + " " + Name + "! Life: %d"
+params = Life
+```
+
 # <a name="new">New state controllers</a>
 
 ## <a name="new_assertanalogvector">AssertAnalogVector</a>
@@ -1871,9 +1884,9 @@ Accepts all [DisplayToClipboard](State-controllers-(changed).md#changed_clipboar
 **Required parameters:**
 
 **text = "*format_string*" (string)**
-*format_string* must be encased in double-quotes. It is a printf format string, so if you know about printf, you can skip this description. The format string contains any text you wish to display. You can also use \n to generate a line break, and \t to generate a tab character (tab width is equivalent to 4 characters). To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string.
+*format_string* is a string, which can be [joined](#changed_all_strings) with `+` (nightly build only). It is a printf format string, so if you know about printf, you can skip this description. The format string contains any text you wish to display. You can also use \n to generate a line break, and \t to generate a tab character (tab width is equivalent to 4 characters). To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string.
 
-Following format specifiers are accepted: %v (any type), %d, %i, %f, %F, %e, %E, %g, or %G. Format specifier syntax such as %0.2f is also supported. Recognized escape sequences are \n, \t, \\, and \".
+Following format specifiers are accepted: %v (any type), %s, %d, %i, %f, %F, %e, %E, %g, or %G. Format specifier syntax such as %0.2f is also supported. Recognized escape sequences are \n, \t, \\, and \".
 
 **Optional parameters:**
 
@@ -2707,7 +2720,7 @@ Sets the layer to which the text will be drawn on. 0 is in front of the backgrou
 Sets custom localcoord. If omitted, lifebar font defaults to the lifebar localcoord, character font and debug font defaults to the screen localcoord.
 
 **text = "*format_string*" (string)**
-Text to be rendered. Defaults to "%v" (rendering first *params* argument of any type). *format_string* must be encased in double-quotes. It is a *printf* format string. You can use \t to generate a tab character (tab width is equivalent to 4 characters) and \n to break lines. To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string. Accepted format specifiers: %v (any type), %d, %i, %f, %F, %e, %E, %g, or %G. Syntax such as %0.2f is also supported.
+Text to be rendered. Defaults to "%v" (rendering first *params* argument of any type). *format_string* is a string, which can be [joined](#changed_all_strings) with `+` (nightly build only). It is a *printf* format string. You can use \t to generate a tab character (tab width is equivalent to 4 characters) and \n to break lines. To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string. Accepted format specifiers: %v (any type), %s, %d, %i, %f, %F, %e, %E, %g, or %G. Syntax such as %0.2f is also supported.
 
 **params = *exp_1*, *exp_2*, ... (int, float or string)**
 

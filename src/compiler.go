@@ -32,6 +32,7 @@ type CharCompiler struct {
 	stateNo          int32
 	zssMode          bool
 	currentFile      string
+	unescape         bool // String literals in format strings read escape sequences like \n
 }
 
 func inputTimeButtonOpCode(key CommandKey) OpCode {
@@ -1401,6 +1402,11 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		}
 		c.token = (*in)[:i]
 		*in = (*in)[i+1:]
+		if c.unescape {
+			if s, err := strconv.Unquote("\"" + c.token + "\""); err == nil {
+				c.token = s
+			}
+		}
 		return nil
 	}
 
@@ -6680,6 +6686,32 @@ func (c *CharCompiler) paramValueLoose(is IniSection, sc *StateControllerBase,
 		return err
 	}
 
+	return nil
+}
+
+// Format string parameters (Text, PrintToConsole etc), which can be joined with +
+// Literals read escapes like \n. A single quoted literal can also contain \"
+func (c *CharCompiler) paramFormatString(is IniSection, sc *StateControllerBase,
+	paramname string, id byte, mandatory bool) error {
+	found := false
+	if err := c.stateParam(is, paramname, false, func(data string) error {
+		found = true
+		data = strings.TrimSpace(data)
+		if len(data) > 0 && data[0] == '"' {
+			if s, err := strconv.Unquote(data); err == nil {
+				sc.add(id, c.stringToExp(s))
+				return nil
+			}
+		}
+		c.unescape = true
+		defer func() { c.unescape = false }()
+		return c.scAdd(sc, id, data, VT_String, 1)
+	}); err != nil {
+		return err
+	}
+	if mandatory && !found {
+		return Error(paramname + " not specified")
+	}
 	return nil
 }
 
