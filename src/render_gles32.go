@@ -229,7 +229,7 @@ func (r *Renderer_GLES32) bindTextureToUnit(unit int32, target uint32, tex *Text
 	var root *Texture_GLES32
 	if tex != nil {
 		handle = tex.handle
-		root = tex.root
+		root = tex.owner()
 	}
 
 	cur := &r.boundTex[unit]
@@ -252,7 +252,7 @@ func (r *Renderer_GLES32) bindTextureToUnitForced(unit int32, target uint32, tex
 	var root *Texture_GLES32
 	if tex != nil {
 		handle = tex.handle
-		root = tex.root
+		root = tex.owner()
 	}
 
 	gl.ActiveTexture(gl.TEXTURE0 + uint32(unit))
@@ -272,8 +272,16 @@ type Texture_GLES32 struct {
 	uvst   [4]float32
 	filter bool
 	handle uint32 // GL side handle
-	// Texture that owns the handle. Atlas sub-textures share it
+	// Texture that owns the handle, for atlas sub-textures and palette slots. Nil when it owns it
 	root *Texture_GLES32
+}
+
+// Returns the texture that owns the handle. Owners leave root nil, as pointing to themselves blocks the finalizer
+func (t *Texture_GLES32) owner() *Texture_GLES32 {
+	if t.root != nil {
+		return t.root
+	}
+	return t
 }
 
 // Helper that wraps the actual GL call to generate a texture
@@ -290,12 +298,11 @@ func (r *Renderer_GLES32) generateTexture(width, height, depth int32, filter boo
 		filter: filter,
 		handle: h,
 	}
-	tex.root = tex
 
 	runtime.SetFinalizer(tex, func(t *Texture_GLES32) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			gl.DeleteTextures(1, &t.handle)
-		}
+		})
 	})
 
 	return tex
@@ -310,18 +317,18 @@ func (r *Renderer_GLES32) newTexture(width, height, depth int32, filter bool) (T
 
 func (r *Renderer_GLES32) newPaletteTexture(slot [2]uint32, offset [2]int32, uvst [4]float32) Texture {
 	parent := (*(sys.palTexture.textures[slot[0]])).(*Texture_GLES32)
-	t := &Texture_GLES32{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.root}
+	t := &Texture_GLES32{width: 256, height: 1, depth: 32, offset: offset, uvst: uvst, handle: parent.handle, root: parent.owner()}
 	runtime.SetFinalizer(t, func(t *Texture_GLES32) {
-		sys.mainThreadTask <- func() {
+		queueRequiredTask(func() {
 			sys.palTexture.emptySlot.PushFront(slot)
-		}
+		})
 	})
 	return t
 }
 
 func (r *Renderer_GLES32) newSubTexture(tex Texture, width, height int32, uvst [4]float32) Texture {
 	p := tex.(*Texture_GLES32)
-	t := &Texture_GLES32{width: width, height: height, depth: p.depth, uvst: uvst, filter: p.filter, handle: p.handle, root: p.root}
+	t := &Texture_GLES32{width: width, height: height, depth: p.depth, uvst: uvst, filter: p.filter, handle: p.handle, root: p.owner()}
 	return t
 }
 
@@ -477,6 +484,38 @@ func (t *Texture_GLES32) SetDataG(data []byte, mag, min, ws, wt TextureSamplingP
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
 }
 
+// Creates a texture for mipmap levels made on the CPU, see queueModelTextureUpload
+func (t *Texture_GLES32) AllocMipmaps(levels int32, mag, min, ws, wt TextureSamplingParam) {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	// Fixed storage (part of GLES since 3.0)
+	gl.TexStorage2D(gl.TEXTURE_2D, levels, t.MapSizedInternalFormat(Max(t.depth, 8)), t.width, t.height)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels-1)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, t.MapTextureSamplingParam(mag))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, t.MapTextureSamplingParam(min))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, t.MapTextureSamplingParam(ws))
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, t.MapTextureSamplingParam(wt))
+}
+
+// Uploads some rows of one level of a texture made by AllocMipmaps
+func (t *Texture_GLES32) SetMipmapRows(level, y, rows int32, px []byte) {
+	bits := Max(t.depth, 8)
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	// Through a pixel buffer, so the driver can convert the pixels on the GPU instead of on this thread
+	if r.uploadBuffer == 0 {
+		gl.GenBuffers(1, &r.uploadBuffer)
+	}
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, r.uploadBuffer)
+	gl.BufferData(gl.PIXEL_UNPACK_BUFFER, len(px), unsafe.Pointer(&px[0]), gl.STREAM_DRAW)
+	gl.TexSubImage2D(gl.TEXTURE_2D, level, 0, y, Max(1, t.width>>level), rows, t.MapUploadFormat(bits), t.MapUploadType(bits), nil)
+	// Other uploads pass CPU pointers, which a bound pixel buffer would turn into offsets
+	r.bindBuffer(gl.PIXEL_UNPACK_BUFFER, 0)
+}
+
 func (t *Texture_GLES32) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 	var SamplingParam = map[TextureSamplingParam]int32{
 		TextureSamplingFilterNearest:              gl.NEAREST,
@@ -490,6 +529,22 @@ func (t *Texture_GLES32) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 		TextureSamplingWrapRepeat:                 gl.REPEAT,
 	}
 	return SamplingParam[i]
+}
+
+// Creates an HDR texture without pixels, to be filled by SetPixelDataRows
+func (t *Texture_GLES32) AllocPixelData() {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, t.width, t.height, 0, gl.RGBA, gl.FLOAT, nil)
+}
+
+// Uploads some rows of an HDR texture made by AllocPixelData
+func (t *Texture_GLES32) SetPixelDataRows(y, rows int32, data []float32) {
+	r := gfx.(*Renderer_GLES32)
+	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, t, 0)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+	gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, y, t.width, rows, gl.RGBA, gl.FLOAT, unsafe.Pointer(&data[0]))
 }
 
 func (t *Texture_GLES32) SetPixelData(data []float32) {
@@ -601,6 +656,8 @@ func (t *Texture_GLES32) MapSizedInternalFormat(i int32) uint32 {
 // Renderer_GLES32
 
 type Renderer_GLES32 struct {
+	uploadBuffer uint32 // Pixel buffer for model texture uploads
+
 	fbo         uint32
 	fbo_texture uint32
 	// Normal rendering
@@ -2115,7 +2172,7 @@ func (r *Renderer_GLES32) SetTextureSub(uMap map[string]int32, tMap map[string]i
 
 		// Look for a hit or the oldest slot
 		for i, bound := range r.boundTex {
-			if bound.tex == t.root {
+			if bound.tex == t.owner() {
 				r.texCacheLastUsed[i] = r.texCacheTimer
 				r.SetUniformISub(loc, int32(i))
 				return
@@ -2246,6 +2303,24 @@ func (r *Renderer_GLES32) SetModelVertexData(bufferIndex uint32, values []byte) 
 	gl.BufferData(gl.ARRAY_BUFFER, len(values), unsafe.Pointer(&values[0]), gl.STATIC_DRAW)
 }
 
+// Creates empty model buffers, to be filled by SetModelVertexDataRange and SetModelIndexDataRange
+func (r *Renderer_GLES32) AllocModelBuffers(bufferIndex uint32, vertexBytes, indexBytes int) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferData(gl.ARRAY_BUFFER, vertexBytes, nil, gl.STATIC_DRAW)
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes, nil, gl.STATIC_DRAW)
+}
+
+func (r *Renderer_GLES32) SetModelVertexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
+func (r *Renderer_GLES32) SetModelIndexDataRange(bufferIndex uint32, offset int, data []byte) {
+	r.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
+	gl.BufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, len(data), unsafe.Pointer(&data[0]))
+}
+
 func (r *Renderer_GLES32) SetModelIndexData(bufferIndex uint32, values ...uint32) {
 	data := new(bytes.Buffer)
 	binary.Write(data, binary.LittleEndian, values)
@@ -2270,7 +2345,15 @@ func (r *Renderer_GLES32) RenderShadowMapElements(mode PrimitiveMode, count, off
 	r.RenderElements(mode, count, offset)
 }
 
+// Returns a function that restores the viewport, as tasks can run in the middle of a frame
+func (r *Renderer_GLES32) keepViewport() func() {
+	var viewport [4]int32
+	gl.GetIntegerv(gl.VIEWPORT, &viewport[0])
+	return func() { gl.Viewport(viewport[0], viewport[1], viewport[2], viewport[3]) }
+}
+
 func (r *Renderer_GLES32) RenderCubeMap(envTex Texture, cubeTex Texture) {
+	defer r.keepViewport()()
 	envTexture := envTex.(*Texture_GLES32)
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	textureSize := cubeTexture.width
@@ -2308,6 +2391,7 @@ func (r *Renderer_GLES32) RenderCubeMap(envTex Texture, cubeTex Texture) {
 }
 
 func (r *Renderer_GLES32) RenderFilteredCubeMap(distribution int32, cubeTex Texture, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	filteredTexture := filteredTex.(*Texture_GLES32)
 	textureSize := filteredTexture.width
@@ -2355,6 +2439,7 @@ func (r *Renderer_GLES32) RenderFilteredCubeMap(distribution int32, cubeTex Text
 }
 
 func (r *Renderer_GLES32) RenderLUT(distribution int32, cubeTex Texture, lutTex Texture, sampleCount int32) {
+	defer r.keepViewport()()
 	cubeTexture := cubeTex.(*Texture_GLES32)
 	lutTexture := lutTex.(*Texture_GLES32)
 	textureSize := lutTexture.width

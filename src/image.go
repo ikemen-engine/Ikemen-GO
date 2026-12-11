@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -11,8 +12,12 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -980,6 +985,49 @@ func (s *Sprite) GetPalTex(pl *PaletteList) Texture {
 	return pl.PalTex[mapIdx]
 }
 
+// Decoding pauses while too many sprites wait for upload. The limit follows the measured upload speed
+const (
+	minPendingSpriteUploadBytes = 64 << 20
+	maxPendingSpriteUploadBytes = 256 << 20
+)
+
+var (
+	pendingSpriteUploadBytes atomic.Int64 // Decoded, not uploaded yet
+	pendingSpriteUploadLimit atomic.Int64 // The minimum applies until the first frame is measured
+	uploadedSpriteBytes      atomic.Int64 // Total so far, to measure the upload speed
+	spriteUploadsPerFrame    int64        // Average, main thread only
+)
+
+func spriteUploaded(n int64) {
+	pendingSpriteUploadBytes.Add(-n)
+	uploadedSpriteBytes.Add(n)
+}
+
+// Sets the limit to about 8 frames of uploads, so the main thread doesn't run out of work
+func updateSpriteUploadLimit(n int64) {
+	// A frame that ran out of uploads underrates the speed, so it only counts if it raises the average
+	if n == 0 || pendingSpriteUploadBytes.Load() == 0 && n <= spriteUploadsPerFrame {
+		return
+	}
+	if spriteUploadsPerFrame == 0 {
+		spriteUploadsPerFrame = n
+	} else {
+		spriteUploadsPerFrame += (n - spriteUploadsPerFrame) / 8
+	}
+	pendingSpriteUploadLimit.Store(min(max(8*spriteUploadsPerFrame, minPendingSpriteUploadBytes), maxPendingSpriteUploadBytes))
+}
+
+// Waits while too many decoded sprites wait for upload. Not for the main thread, as it does the uploads
+func waitForSpriteUploads() {
+	for !loadingCanceled() {
+		limit := max(pendingSpriteUploadLimit.Load(), minPendingSpriteUploadBytes)
+		if pendingSpriteUploadBytes.Load() <= limit {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (s *Sprite) SetPxl(px []byte) {
 	if len(px) == 0 {
 		return
@@ -987,8 +1035,10 @@ func (s *Sprite) SetPxl(px []byte) {
 	if int64(len(px)) != int64(s.Size[0])*int64(s.Size[1]) {
 		return
 	}
+	pending := int64(len(px))
+	pendingSpriteUploadBytes.Add(pending)
 	sys.mainThreadTask <- func() {
-
+		defer spriteUploaded(pending)
 		if s.textureAtlas != nil && int32(s.Size[0]) < s.textureAtlas.textureSize/2 && int32(s.Size[1]) < s.textureAtlas.textureSize/2 {
 			// Pack into texture atlas
 			textureIndex := -1
@@ -1033,7 +1083,10 @@ func (s *Sprite) SetRaw(data []byte, sprWidth int32, sprHeight int32, sprDepth i
 			data[i+2] = uint8((uint32(data[i+2]) * 0x101 * uint32(a) / 0xff) >> 8)
 		}
 	}
+	pending := int64(len(data))
+	pendingSpriteUploadBytes.Add(pending)
 	sys.mainThreadTask <- func() {
+		defer spriteUploaded(pending)
 		if s.textureAtlas != nil && int32(sprWidth) < s.textureAtlas.textureSize/2 && int32(sprHeight) < s.textureAtlas.textureSize/2 {
 			// Pack into texture atlas
 			var data32 []byte
@@ -1166,17 +1219,28 @@ func (s *Sprite) RlePcxDecode(rle []byte) (p []byte) {
 
 func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uint32,
 	nextSubheader uint32, prev *Sprite, pl *PaletteList, isCharFirstSprite bool) error {
+	px, err := s.readV1Data(f, sh, offset, datasize, nextSubheader, prev, pl, isCharFirstSprite)
+	if err != nil {
+		return err
+	}
+	s.SetPxl(s.RlePcxDecode(px))
+	return nil
+}
+
+// Reads an SFFv1 sprite but leaves its pixels for later, so they can be decoded in parallel
+func (s *Sprite) readV1Data(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uint32,
+	nextSubheader uint32, prev *Sprite, pl *PaletteList, isCharFirstSprite bool) ([]byte, error) {
 
 	read := func(x interface{}) error {
 		return binary.Read(f, binary.LittleEndian, x)
 	}
 	var ps byte
 	if err := read(&ps); err != nil {
-		return err
+		return nil, err
 	}
 	paletteSame := ps != 0 && prev != nil
 	if err := s.readPcxHeader(f, offset); err != nil {
-		return err
+		return nil, err
 	}
 	pcxDataStart := offset + 128
 
@@ -1198,7 +1262,7 @@ func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uin
 		f.Seek(pcxDataStart, io.SeekStart)
 
 		if err := read(px); err != nil {
-			return err
+			return nil, err
 		}
 
 		paletteOffset = offset + int64(datasize) - 768
@@ -1221,7 +1285,7 @@ func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uin
 				f.Seek(pos, io.SeekStart)
 
 				if _, err := f.Read(b[:]); err != nil {
-					return err
+					return nil, err
 				}
 
 				if b[0] == 0x0C {
@@ -1244,7 +1308,7 @@ func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uin
 		f.Seek(pcxDataStart, io.SeekStart)
 
 		if err := read(px); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
@@ -1265,7 +1329,7 @@ func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uin
 		var rgb [3]byte
 		for i := range pal {
 			if err := read(rgb[:]); err != nil {
-				return err
+				return nil, err
 			}
 			var alpha byte = 255
 			if i == 0 {
@@ -1274,8 +1338,7 @@ func (s *Sprite) read(f io.ReadSeeker, sh *SffHeader, offset int64, datasize uin
 			pal[i] = uint32(alpha)<<24 | uint32(rgb[2])<<16 | uint32(rgb[1])<<8 | uint32(rgb[0])
 		}
 	}
-	s.SetPxl(s.RlePcxDecode(px))
-	return nil
+	return px, nil
 }
 
 func (s *Sprite) readHeaderV2(r io.Reader, ofs *uint32, size *uint32,
@@ -1457,81 +1520,93 @@ func (s *Sprite) Lz5Decode(rle []byte) (p []byte) {
 }
 
 func (s *Sprite) readV2(f io.ReadSeeker, offset int64, datasize uint32) error {
-	var px []byte
-	var isRaw bool = false
+	if -s.rle >= 10 && -s.rle <= 12 {
+		// PNG sprites are decoded straight from the file, which works even if the stored size is wrong
+		f.Seek(offset+4, 0)
+		return s.decodePngV2(f)
+	}
+	data, err := s.readV2Data(f, offset, datasize)
+	if err != nil {
+		return err
+	}
+	return s.decodeV2(data)
+}
 
+// Reads an SFFv2 sprite's data without decoding it, so it can be decoded later in parallel
+func (s *Sprite) readV2Data(f io.ReadSeeker, offset int64, datasize uint32) ([]byte, error) {
+	if s.rle > 0 {
+		return nil, nil
+	}
+	if s.rle == 0 {
+		f.Seek(offset, 0)
+		px := make([]uint8, datasize)
+		binary.Read(f, binary.LittleEndian, px)
+		return px, nil
+	}
+	f.Seek(offset+4, 0)
+	if datasize < 4 {
+		datasize = 4
+	}
+	data := make([]byte, datasize-4)
+	if err := binary.Read(f, binary.LittleEndian, data); err != nil {
+		format := -s.rle
+		if 2 <= format && format <= 4 {
+			panic(err)
+		}
+		return nil, err
+	}
+	return data, nil
+}
+
+// Decodes the data read by readV2Data and queues the texture upload
+func (s *Sprite) decodeV2(data []byte) error {
 	if s.rle > 0 {
 		return nil
-
-	} else if s.rle == 0 {
-		f.Seek(offset, 0)
-		px = make([]uint8, datasize)
-		binary.Read(f, binary.LittleEndian, px)
-
+	}
+	if s.rle == 0 {
 		switch s.coldepth {
 		case 8:
-			// Do nothing, px is already in the expected format
+			s.SetPxl(data)
 		case 24, 32:
-			isRaw = true
-			s.SetRaw(px, int32(s.Size[0]), int32(s.Size[1]), int32(s.coldepth))
+			s.SetRaw(data, int32(s.Size[0]), int32(s.Size[1]), int32(s.coldepth))
 		default:
 			return Error("Unknown color depth")
 		}
-
-	} else {
-		f.Seek(offset+4, 0)
-		format := -s.rle
-
-		var rect image.Rectangle
-
-		if 2 <= format && format <= 4 {
-			if datasize < 4 {
-				datasize = 4
-			}
-			px = make([]byte, datasize-4)
-			if err := binary.Read(f, binary.LittleEndian, px); err != nil {
-				panic(err)
-				//return err
-			}
-		}
-
-		switch format {
-		case 2:
-			px = s.Rle8Decode(px)
-		case 3:
-			px = s.Rle5Decode(px)
-		case 4:
-			px = s.Lz5Decode(px)
-		case 10:
-			img, err := png.Decode(f)
-			if err != nil {
-				return err
-			}
-			pi, ok := img.(*image.Paletted)
-			if ok {
-				px = pi.Pix
-			}
-		case 11, 12:
-			isRaw = true
-
-			// Decode PNG image to straight RGBA, which SetRaw() premultiplies for the renderer
-			img, err := png.Decode(f)
-			if err != nil {
-				return err
-			}
-
-			rect = img.Bounds()
-			nrgba := image.NewNRGBA(rect)
-			draw.Draw(nrgba, rect, img, rect.Min, draw.Src)
-			s.SetRaw(nrgba.Pix, int32(rect.Max.X-rect.Min.X), int32(rect.Max.Y-rect.Min.Y), 32)
-		default:
-			return Error("Unknown format")
-		}
+		return nil
 	}
+	switch -s.rle {
+	case 2:
+		s.SetPxl(s.Rle8Decode(data))
+	case 3:
+		s.SetPxl(s.Rle5Decode(data))
+	case 4:
+		s.SetPxl(s.Lz5Decode(data))
+	case 10, 11, 12:
+		return s.decodePngV2(bytes.NewReader(data))
+	default:
+		return Error("Unknown format")
+	}
+	return nil
+}
 
-	if !isRaw {
+func (s *Sprite) decodePngV2(r io.Reader) error {
+	img, err := png.Decode(r)
+	if err != nil {
+		return err
+	}
+	if -s.rle == 10 {
+		var px []byte
+		if pi, ok := img.(*image.Paletted); ok {
+			px = pi.Pix
+		}
 		s.SetPxl(px)
+		return nil
 	}
+	// Decode PNG image to straight RGBA, which SetRaw() premultiplies for the renderer
+	rect := img.Bounds()
+	nrgba := image.NewNRGBA(rect)
+	draw.Draw(nrgba, rect, img, rect.Min, draw.Src)
+	s.SetRaw(nrgba.Pix, int32(rect.Max.X-rect.Min.X), int32(rect.Max.Y-rect.Min.Y), 32)
 	return nil
 }
 
@@ -1892,6 +1967,12 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 	spriteList := make([]*Sprite, int(s.header.NumberOfSprites))
 	var prev *Sprite
 	shofs := int64(s.header.FirstSpriteHeaderOffset)
+	// Sprites decode on other threads while the file is read. Links are set up after, to get the finished textures
+	// Characters and stages load off the main thread, so their decoding can wait for uploads
+	dec := newSffDecoder(isMainThread, !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage))
+	defer dec.finish()
+	var decodeJobs []*sffDecodeJob
+	var links [][2]int
 	for i := range spriteList {
 		if loadingCanceled() {
 			return nil, ErrLoadingCanceled
@@ -1916,7 +1997,7 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 				if loadingCanceled() {
 					return nil, ErrLoadingCanceled
 				}
-				spr.shareCopy(spriteList[indexOfPrevious])
+				links = append(links, [2]int{i, int(indexOfPrevious)})
 			} else {
 				spr.palidx = 0 // index out of range
 			}
@@ -1924,17 +2005,23 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 			switch s.header.Version[0] {
 			case 1:
 				isCharFirstSprite := (sffType == SffTypeChar || isActPal) && (prev == nil || spr.Group == 0 && spr.Number == 0)
-				if err := spr.read(f, &s.header, shofs+32, size,
-					xofs, prev, &s.palList, isCharFirstSprite); err != nil {
+				data, err := spr.readV1Data(f, &s.header, shofs+32, size,
+					xofs, prev, &s.palList, isCharFirstSprite)
+				if err != nil {
 					return nil, err
 				}
 				if isActPal && spr.Group == 0 && spr.Number == 0 {
 					spr.Pal = nil
 					spr.palidx = 0
 				}
+				dec.add(&sffDecodeJob{spr: spr, data: data, v1: true})
 			case 2:
-				if err := spr.readV2(f, int64(xofs), size); err != nil {
-					return nil, err
+				data, err := spr.readV2Data(f, int64(xofs), size)
+				j := &sffDecodeJob{spr: spr, data: data, xofs: xofs, size: size, failed: err != nil}
+				decodeJobs = append(decodeJobs, j)
+				// Data that couldn't be read is decoded from the file again below
+				if !j.failed {
+					dec.add(j)
 				}
 			}
 			prev = spr
@@ -1957,11 +2044,111 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 			sys.runMainThreadTask()
 		}
 	}
+	if err := dec.finish(); err != nil {
+		return nil, err
+	}
+	// Sprites whose stored data didn't decode are read again straight from the file
+	for _, j := range decodeJobs {
+		if j.failed {
+			if err := j.spr.readV2(f, int64(j.xofs), j.size); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, l := range links {
+		spriteList[l[0]].shareCopy(spriteList[l[1]])
+	}
+	if isMainThread {
+		sys.runMainThreadTask()
+	}
 	if loadingCanceled() {
 		return nil, ErrLoadingCanceled
 	}
 
 	return s, nil
+}
+
+type sffDecodeJob struct {
+	spr        *Sprite
+	data       []byte
+	xofs, size uint32
+	v1         bool // SFFv1 sprite
+	failed     bool
+}
+
+// Decodes SFF sprites on several threads while the file is read, keeping only a few in memory
+type sffDecoder struct {
+	jobs         chan *sffDecodeJob
+	wg           sync.WaitGroup
+	canceled     atomic.Bool
+	isMainThread bool
+	throttle     bool // waits while too many decoded sprites wait for upload
+	finishOnce   sync.Once
+}
+
+func newSffDecoder(isMainThread, throttle bool) *sffDecoder {
+	workers := loadWorkerCount()
+	if isMainThread {
+		// The main thread only reads the file, so all the other threads can decode
+		workers = max(1, runtime.NumCPU()-1)
+	}
+	d := &sffDecoder{jobs: make(chan *sffDecodeJob, 4*workers), isMainThread: isMainThread, throttle: throttle}
+	for w := 0; w < workers; w++ {
+		d.wg.Add(1)
+		SafeGo(func() {
+			defer d.wg.Done()
+			for j := range d.jobs {
+				if d.throttle {
+					waitForSpriteUploads()
+				}
+				if loadingCanceled() {
+					d.canceled.Store(true)
+				}
+				switch {
+				case d.canceled.Load():
+					// Only empty the queue
+				case j.v1:
+					j.spr.SetPxl(j.spr.RlePcxDecode(j.data))
+				default:
+					j.failed = j.spr.decodeV2(j.data) != nil
+				}
+				j.data = nil
+			}
+		})
+	}
+	return d
+}
+
+// Queues a sprite for decoding. On the main thread, it keeps running queued tasks while it waits
+func (d *sffDecoder) add(j *sffDecodeJob) {
+	if !d.isMainThread {
+		d.jobs <- j
+		return
+	}
+	for {
+		select {
+		case d.jobs <- j:
+			return
+		case task := <-sys.mainThreadTask:
+			task()
+		}
+	}
+}
+
+// Waits until every queued sprite is decoded. Safe to call more than once
+func (d *sffDecoder) finish() error {
+	d.finishOnce.Do(func() {
+		close(d.jobs)
+		if d.isMainThread {
+			waitOnMainThread(&d.wg)
+		} else {
+			d.wg.Wait()
+		}
+	})
+	if d.canceled.Load() {
+		return ErrLoadingCanceled
+	}
+	return nil
 }
 
 // Tracks SFFv1 palette sharing while reading sprite headers

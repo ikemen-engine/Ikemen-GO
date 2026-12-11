@@ -15,10 +15,12 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ikemen-engine/beep/v2"
@@ -290,6 +292,7 @@ type System struct {
 	workingState        *StateBytecode // State currently running
 	stage               *Stage
 	stageList           map[int32]*Stage
+	stageModelUploaded  *Model // Stage model whose geometry is currently uploaded
 	stageLocalcoords    map[string][2]int32
 	wireframeDisplay    bool
 	shortcutScripts     map[ShortcutKey]*ShortcutScript
@@ -865,7 +868,30 @@ func (s *System) runTerminalLua() {
 	}
 }
 
+// Main thread work that must run even when a canceled load empties mainThreadTask, like texture frees and forwarded panics
+var requiredTasks struct {
+	sync.Mutex
+	tasks []func()
+}
+
+func queueRequiredTask(f func()) {
+	requiredTasks.Lock()
+	requiredTasks.tasks = append(requiredTasks.tasks, f)
+	requiredTasks.Unlock()
+}
+
+func runRequiredTasks() {
+	requiredTasks.Lock()
+	tasks := requiredTasks.tasks
+	requiredTasks.tasks = nil
+	requiredTasks.Unlock()
+	for _, f := range tasks {
+		f()
+	}
+}
+
 func (s *System) runMainThreadTask() {
+	runRequiredTasks()
 	for {
 		select {
 		case f := <-s.mainThreadTask:
@@ -938,7 +964,10 @@ func (s *System) await(fps int) bool {
 		defer gfx.BeginFrame(sys.netConnection == nil)
 	}
 
-	s.runMainThreadTask()
+	// Uploads outside frames, like the boot preload, would skew the measured speed
+	uploaded := uploadedSpriteBytes.Load()
+	s.runMainThreadTaskFor(mainThreadTaskFrameBudget)
+	updateSpriteUploadLimit(uploadedSpriteBytes.Load() - uploaded)
 
 	now := time.Now()
 	diff := s.redrawWait.nextTime.Sub(now)
@@ -982,6 +1011,23 @@ func (s *System) await(fps int) bool {
 	s.eventUpdate()
 
 	return !s.gameEnd
+}
+
+// How long each frame may spend on queued main thread tasks, so loading can't freeze a frame
+const mainThreadTaskFrameBudget = 8 * time.Millisecond
+
+// Runs queued main thread tasks until the queue is empty or the time is up
+func (s *System) runMainThreadTaskFor(budget time.Duration) {
+	runRequiredTasks()
+	deadline := time.Now().Add(budget)
+	for time.Now().Before(deadline) {
+		select {
+		case f := <-s.mainThreadTask:
+			f()
+		default:
+			return
+		}
+	}
 }
 
 func (s *System) soundPanView() (view soundPanView) {
@@ -1293,6 +1339,13 @@ func (s *System) dropCanceledLoadData() {
 		}
 	}
 drained:
+	// The dropped uploads never run, so they no longer wait either
+	pendingSpriteUploadBytes.Store(0)
+	s.releaseLoadedData()
+}
+
+// Drops the loaded characters and stages, so nothing of them stays in memory
+func (s *System) releaseLoadedData() {
 	s.loadMutex.Lock()
 	defer s.loadMutex.Unlock()
 
@@ -1309,6 +1362,9 @@ drained:
 		s.cgi[i].palettedata = nil
 		s.cgi[i].snd = nil
 		s.cgi[i].states = nil
+		// Animations point to the SFF, and fonts have their own
+		s.cgi[i].animTable = NewAnimationTable()
+		s.cgi[i].fnt = make(map[int]*Fnt)
 		s.chars[i] = nil
 		s.cgi[i].palno = -1
 	}
@@ -1318,7 +1374,39 @@ drained:
 		s.stage = nil
 	}
 	s.stageList = make(map[int32]*Stage)
+	s.stageModelUploaded = nil
 	s.stageLoop = false
+}
+
+// Frees everything the last game mode loaded, when going back to the menus
+func (s *System) unloadMatch() {
+	if !s.loader.hasLoaded {
+		return
+	}
+	s.loader.hasLoaded = false
+	s.loader.reset()
+	s.clearPreloadedChars()
+	// Helpers, projectiles, explods and every list that still points to the characters
+	s.resetMatchData(true)
+	s.charList.clear()
+	s.workingChar = nil
+	// Lua functions expect a character here
+	s.debugWC = newChar(0, 0)
+	// Lifebars, victory and dialogue portraits and the last frame's draw lists hold character sprites
+	s.fightScreen.releaseCharData()
+	s.clearSpriteData()
+	// Old entries past the length would keep their sprites and SFFs alive
+	clear(s.spriteList[:cap(s.spriteList)])
+	clear(s.shadowList[:cap(s.shadowList)])
+	clear(s.reflectionList[:cap(s.reflectionList)])
+	s.motif.vi.clear(&s.motif)
+	s.motif.di.clear(&s.motif)
+	s.hitDetectionSort, s.projectileTradeSort = nil, nil
+	s.releaseLoadedData()
+	s.roundBackup = RoundStartBackup{}
+	s.matchBackup = RoundStartBackup{}
+	// The garbage collector would give the memory back to the system only over minutes
+	debug.FreeOSMemory()
 }
 
 func (s *System) loadCancel() {
@@ -2527,11 +2615,11 @@ func (s *System) handleStageSwap() bool {
 		if s.roundNo > 1 && !s.roundResetFlg {
 			swap = true
 		}
-		if s.stage.model != nil {
-			sys.mainThreadTask <- func() {
-				gfx.SetModelVertexData(0, s.stage.model.vertexBuffer)
-				gfx.SetModelIndexData(0, s.stage.model.elementBuffer...)
-			}
+		// The loader already uploaded the first round's geometry
+		if s.stage.model != nil && s.stage.model != s.stageModelUploaded {
+			queueStageModelUpload(s.stage.model, false)
+			// Finish queued uploads so the new stage draws right away
+			s.runMainThreadTask()
 		}
 	}
 	return swap
@@ -2890,7 +2978,6 @@ func (s *System) runIntroSkip() {
 	}
 }
 
-// TODO: Maybe these could get a more thorough clear between matches, to prevent holding onto previous character sprites
 func (s *System) clearSpriteData() {
 	// Main sprites
 	s.spriteList = s.spriteList[:0]
@@ -5083,51 +5170,7 @@ type Select struct {
 	sdefOverwrite      string
 	music              Music
 	gameParams         *GameParams
-	preloadMu          sync.Mutex
-	preloadCond        *sync.Cond
-	preloadWorkerRun   bool
-	preloadOrder       int64
-	charPreload        []PreloadEntry
-	stagePreload       []PreloadEntry
 	preloadStarted     bool
-}
-
-type PreloadState int32
-
-const (
-	PS_Idle PreloadState = iota
-	PS_Queued
-	PS_Loading
-	PS_Ready
-	//PS_Error // We simply crash when preloading invalid assets
-)
-
-func (ps PreloadState) String() string {
-	switch ps {
-	case PS_Idle:
-		return "idle"
-	case PS_Queued:
-		return "queued"
-	case PS_Loading:
-		return "loading"
-	case PS_Ready:
-		return "ready"
-		// case PS_Error:
-		// return "error"
-	}
-	return "idle"
-}
-
-const (
-	PreloadPriorityLow  = 1
-	PreloadPriorityHigh = 2
-)
-
-type PreloadEntry struct {
-	State    PreloadState
-	Priority int
-	Order    int64
-	//Err      string
 }
 
 func newSelect() *Select {
@@ -5145,266 +5188,42 @@ func newSelect() *Select {
 	}
 }
 
-func (s *Select) initPreloadSync() {
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if s.preloadCond == nil {
-		s.preloadCond = sync.NewCond(&s.preloadMu)
-	}
-}
-
-func (s *Select) ensurePreloadWorker() {
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	if s.preloadWorkerRun {
-		s.preloadMu.Unlock()
-		return
-	}
-	s.preloadWorkerRun = true
-	s.preloadMu.Unlock()
-	SafeGo(func() {
-		s.preloadWorkerLoop()
-	})
-}
-
-func (s *Select) ensureCharPreloadSlot(ref int) {
-	if ref < 0 {
-		return
-	}
-	for len(s.charPreload) <= ref {
-		s.charPreload = append(s.charPreload, PreloadEntry{})
-	}
-}
-
-func (s *Select) ensureStagePreloadSlot(ref int) {
-	if ref <= 0 {
-		return
-	}
-	idx := ref - 1
-	for len(s.stagePreload) <= idx {
-		s.stagePreload = append(s.stagePreload, PreloadEntry{})
-	}
-}
-
-func (s *Select) QueueCharPreload(ref int, priority int) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return
-	}
-	if ref < 0 || ref >= len(s.charlist) {
-		return
-	}
-	s.initPreloadSync()
-	s.ensurePreloadWorker()
-	s.preloadMu.Lock()
-	defer func() {
-		s.preloadCond.Broadcast()
-		s.preloadMu.Unlock()
-	}()
-	s.ensureCharPreloadSlot(ref)
-	e := &s.charPreload[ref]
-	if e.State == PS_Ready {
-		return
-	}
-	if e.State == PS_Loading {
-		e.Priority = priority
-		return
-	}
-	if e.State == PS_Idle { // || e.State == PS_Error {
-		e.State = PS_Queued
-	}
-	if e.Priority == priority {
-		return
-	}
-	e.Priority = priority
-	if priority <= PreloadPriorityLow {
-		e.Order = 0
-	} else {
-		s.preloadOrder++
-		e.Order = s.preloadOrder
-	}
-}
-
-func (s *Select) QueueStagePreload(ref int, priority int) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return
-	}
-	if ref <= 0 || ref > len(s.stagelist) {
-		return
-	}
-	s.initPreloadSync()
-	s.ensurePreloadWorker()
-	s.preloadMu.Lock()
-	defer func() {
-		s.preloadCond.Broadcast()
-		s.preloadMu.Unlock()
-	}()
-	s.ensureStagePreloadSlot(ref)
-	e := &s.stagePreload[ref-1]
-	if e.State == PS_Ready {
-		return
-	}
-	if e.State == PS_Loading {
-		e.Priority = priority
-		return
-	}
-	if e.State == PS_Idle { // || e.State == PS_Error {
-		e.State = PS_Queued
-	}
-	if e.Priority == priority {
-		return
-	}
-	e.Priority = priority
-	if priority <= PreloadPriorityLow {
-		e.Order = 0
-	} else {
-		s.preloadOrder++
-		e.Order = s.preloadOrder
-	}
-}
-
-func (s *Select) CharPreloadStatus(ref int) PreloadState { // (PreloadState, string) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return PS_Ready //, ""
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if ref < 0 || ref >= len(s.charPreload) {
-		return PS_Idle //, ""
-	}
-	return s.charPreload[ref].State //, s.charPreload[ref].Err
-}
-
-func (s *Select) StagePreloadStatus(ref int) PreloadState { // (PreloadState, string) {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return PS_Ready //, ""
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	if ref <= 0 || ref-1 >= len(s.stagePreload) {
-		return PS_Idle //, ""
-	}
-	return s.stagePreload[ref-1].State //, s.stagePreload[ref-1].Err
-}
-
-func (s *Select) AllPreloadsReady() bool {
-	if sys.cfg.Config.BootLoadingMode == 0 {
-		return true
-	}
-	s.initPreloadSync()
-	s.preloadMu.Lock()
-	defer s.preloadMu.Unlock()
-	for _, e := range s.charPreload {
-		switch e.State {
-		case PS_Queued, PS_Loading:
-			return false
-		}
-	}
-	for _, e := range s.stagePreload {
-		switch e.State {
-		case PS_Queued, PS_Loading:
-			return false
-		}
-	}
-	return true
-}
-
-func (s *Select) preloadWorkerLoop() {
-	s.initPreloadSync()
-	for {
-		s.preloadMu.Lock()
-		for {
-			kind := ""
-			ref := -1
-			bestPriority := -1
-			bestOrder := int64(-1)
-			for i, e := range s.charPreload {
-				if e.State != PS_Queued {
-					continue
-				}
-				if e.Priority > bestPriority || (e.Priority == bestPriority && e.Order > bestOrder) {
-					bestPriority = e.Priority
-					bestOrder = e.Order
-					kind = "char"
-					ref = i
-				}
-			}
-			for i, e := range s.stagePreload {
-				if e.State != PS_Queued {
-					continue
-				}
-				if e.Priority > bestPriority || (e.Priority == bestPriority && e.Order > bestOrder) {
-					bestPriority = e.Priority
-					bestOrder = e.Order
-					kind = "stage"
-					ref = i + 1
-				}
-			}
-			if ref >= 0 {
-				if kind == "char" {
-					s.charPreload[ref].State = PS_Loading
-					//s.charPreload[ref].Err = ""
-				} else {
-					s.stagePreload[ref-1].State = PS_Loading
-					//s.stagePreload[ref-1].Err = ""
-				}
-				s.preloadMu.Unlock()
-
-				var err error
-				if kind == "char" {
-					err = s.preloadCharAssets(ref)
-				} else {
-					err = s.preloadStageAssets(ref)
-				}
-
-				// Panic before relocking, otherwise the main thread deadlocks on preloadMu and never shows the error
-				if err != nil {
-					panic(fmt.Sprintf("Preloading error: %s", err))
-				}
-
-				s.preloadMu.Lock()
-
-				if kind == "char" {
-					s.charPreload[ref].State = PS_Ready
-				} else {
-					s.stagePreload[ref-1].State = PS_Ready
-				}
-				s.preloadCond.Broadcast()
-				break
-			}
-			s.preloadCond.Wait()
-		}
-		s.preloadMu.Unlock()
-	}
-}
-
-// Called once after modules load. In BootLoadingMode 0 it preloads the chars and stages added so far.
+// Called once after modules load. Preloads the chars and stages added so far.
 func (s *Select) StartPreloads() {
 	if s.preloadStarted {
 		return
 	}
 	s.preloadStarted = true
-	if sys.cfg.Config.BootLoadingMode > 0 {
-		return
-	}
+	var jobs []func() error
 	for i := range s.charlist {
 		if !s.charlist[i].deferPreload {
 			continue
 		}
 		s.charlist[i].deferPreload = false
-		if err := s.preloadCharAssets(i); err != nil {
-			panic(fmt.Errorf("failed to preload %v: %v", s.charlist[i].def, err))
-		}
+		jobs = append(jobs, func() error {
+			if err := s.preloadCharAssets(i); err != nil {
+				return fmt.Errorf("failed to preload %v: %v", s.charlist[i].def, err)
+			}
+			return nil
+		})
 	}
 	for i := range s.stagelist {
 		if !s.stagelist[i].deferPreload {
 			continue
 		}
 		s.stagelist[i].deferPreload = false
-		if err := s.preloadStageAssets(i + 1); err != nil {
-			panic(fmt.Errorf("failed to preload %v: %v", s.stagelist[i].def, err))
-		}
+		jobs = append(jobs, func() error {
+			if err := s.preloadStageAssets(i + 1); err != nil {
+				return fmt.Errorf("failed to preload %v: %v", s.stagelist[i].def, err)
+			}
+			return nil
+		})
+	}
+	// Workers load in parallel while this thread runs the texture uploads they queue
+	err := parallelFor(len(jobs), loadWorkerCount(), true, func(i int) error { return jobs[i]() })
+	sys.runMainThreadTask()
+	if err != nil {
+		panic(err)
 	}
 }
 
@@ -5420,7 +5239,8 @@ func (s *Select) preloadCharAssets(ref int) error {
 	}
 	tempSff := newSff(SffTypeOther)
 
-	if sc.preloadAnim != "" {
+	// The AIR file is only read for the animations the screenpack shows
+	if sc.preloadAnim != "" && len(s.charAnimPreload) > 0 {
 		animPath := sc.preloadAnim
 		if err := LoadFile(&animPath, []string{sc.def}, "", func(filename string) error {
 			str, err := LoadText(filename)
@@ -5501,13 +5321,11 @@ func (s *Select) preloadCharAssets(ref int) error {
 		}
 	}
 
-	s.preloadMu.Lock()
 	dst := &s.charlist[ref]
 	dst.sff = localSff
 	dst.anims = localAnims
 	dst.pal = sc.pal
 	dst.pal_files = sc.pal_files
-	s.preloadMu.Unlock()
 	return nil
 }
 
@@ -5516,17 +5334,20 @@ func (s *Select) preloadStageAssets(ref int) error {
 		return nil
 	}
 	ss := s.stagelist[ref-1]
+	// The stage .def is only read for the animations the screenpack shows
 	defText := ""
 	defPath := ss.def
-	if err := LoadFile(&defPath, nil, "", func(file string) error {
-		str, err := LoadText(file)
-		if err != nil {
+	if len(s.stageAnimPreload) > 0 {
+		if err := LoadFile(&defPath, nil, "", func(file string) error {
+			str, err := LoadText(file)
+			if err != nil {
+				return err
+			}
+			defText = str
+			return nil
+		}); err != nil {
 			return err
 		}
-		defText = str
-		return nil
-	}); err != nil {
-		return err
 	}
 
 	localAnims := NewPreloadedAnims()
@@ -5549,7 +5370,7 @@ func (s *Select) preloadStageAssets(ref int) error {
 	}
 
 	var localSff *Sff
-	if ss.preloadSprite != "" {
+	if ss.preloadSprite != "" && len(listSpr) > 0 {
 		spritePath := ss.preloadSprite
 		if err := LoadFile(&spritePath, []string{ss.def, "", "data/"}, "", func(file string) error {
 			var err error
@@ -5570,11 +5391,9 @@ func (s *Select) preloadStageAssets(ref int) error {
 		localAnims.updateSff(localSff)
 	}
 
-	s.preloadMu.Lock()
 	dst := &s.stagelist[ref-1]
 	dst.sff = localSff
 	dst.anims = localAnims
-	s.preloadMu.Unlock()
 	return nil
 }
 
@@ -5710,6 +5529,86 @@ func resolveCharDef(decl string) (defPath, reason string) {
 			}
 		}
 		return "", "DEF not found"
+	}
+}
+
+// Reads a select.def's character and stage files in parallel, so they're cached when loaded
+func prefetchRoster(selectDef string) {
+	text, err := LoadText(selectDef)
+	if err != nil {
+		return
+	}
+	var chars, stages []string
+	section := ""
+	for _, line := range SplitAndTrim(NormalizeNewlines(text), "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+		if name, _ := SectionName(line); name != "" {
+			section = strings.TrimSpace(name)
+			continue
+		}
+		parts := strings.Split(line, ",")
+		first := strings.TrimSpace(parts[0])
+		if first == "" {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(section, "characters"):
+			chars = append(chars, first)
+			// The character's own stage
+			if len(parts) > 1 {
+				if st := strings.TrimSpace(parts[1]); st != "" && !strings.Contains(st, "=") {
+					stages = append(stages, st)
+				}
+			}
+		case strings.HasSuffix(section, "extrastages"):
+			stages = append(stages, first)
+		}
+	}
+	jobs := make(chan func(), 64)
+	// Reads mostly wait for the disk, so more run at once than loadWorkerCount
+	for i := 0; i < 16; i++ {
+		SafeGo(func() {
+			for job := range jobs {
+				job()
+			}
+		})
+	}
+	SafeGo(func() {
+		for _, decl := range chars {
+			jobs <- func() { prefetchChar(decl) }
+		}
+		for _, decl := range stages {
+			jobs <- func() {
+				if def, err := resolveStageDef(decl); err == nil && def != "" {
+					LoadText(def)
+				}
+			}
+		}
+		close(jobs)
+	})
+}
+
+// Reads a character's .def and the part of its .cns that AddChar reads
+func prefetchChar(decl string) {
+	def, _ := resolveCharDef(decl)
+	if def == "" {
+		return
+	}
+	text, err := LoadText(def)
+	if err != nil {
+		return
+	}
+	lines, i := SplitAndTrim(text, "\n"), 0
+	for i < len(lines) {
+		is, name, _ := ReadIniSection(lines, &i)
+		if name == "files" {
+			cns := is["cns"]
+			LoadFile(&cns, []string{def, "", "data/"}, "", func(filename string) error {
+				_, err := LoadIniSection(filename, "size")
+				return err
+			})
+			return
+		}
 	}
 }
 
@@ -5950,11 +5849,11 @@ func (s *Select) AddChar(def string) *SelectChar {
 	}
 
 	LoadFile(&cns_orig, []string{sc.def, "", "data/"}, "", func(filename string) error {
-		str, err := LoadText(filename)
+		lines, err := LoadIniSection(filename, "size")
 		if err != nil {
 			return err
 		}
-		lines, lnidx := SplitAndTrim(str, "\n"), 0
+		lnidx := 0
 		for lnidx < len(lines) {
 			is, name, _ := ReadIniSection(lines, &lnidx)
 			switch name {
@@ -5980,14 +5879,14 @@ func (s *Select) AddChar(def string) *SelectChar {
 	if len(sprite_orig) > 0 {
 		sc.preloadSprite = sprite_orig
 	}
-	if sys.cfg.Config.BootLoadingMode > 0 || !s.preloadStarted {
-		// Placeholder, real assets are loaded later
+	if !s.preloadStarted {
+		// Placeholder, real assets are loaded by StartPreloads
 		sc.sff = newSff(SffTypeChar)
 		sc.anims.updateSff(sc.sff)
 		for k := range s.charSpritePreload {
 			sc.anims.addSprite(sc.sff, k[0], k[1])
 		}
-		sc.deferPreload = sys.cfg.Config.BootLoadingMode == 0
+		sc.deferPreload = true
 	} else {
 		if err := s.preloadCharAssets(len(s.charlist) - 1); err != nil {
 			panic(fmt.Errorf("failed to preload %v: %v", sc.def, err))
@@ -6114,14 +6013,7 @@ func (s *Select) AddStage(def string) (*SelectStage, error) {
 	if spr != "" {
 		ss.preloadSprite = spr
 	}
-	if sys.cfg.Config.BootLoadingMode > 0 {
-		ss.sff = newSff(SffTypeStage)
-		ss.anims.updateSff(ss.sff)
-		for k := range s.stageSpritePreload {
-			ss.anims.addSprite(ss.sff, k[0], k[1])
-		}
-		s.ensureStagePreloadSlot(len(s.stagelist))
-	} else if !s.preloadStarted {
+	if !s.preloadStarted {
 		// Placeholder, real assets are loaded by StartPreloads
 		ss.sff = newSff(SffTypeStage)
 		ss.anims.updateSff(ss.sff)
@@ -6190,6 +6082,13 @@ type Loader struct {
 	err        error
 	cancelCh   chan struct{}
 	cancelOnce sync.Once
+	uploaded   atomic.Bool // Set once the last load's texture uploads have run
+	hasLoaded  bool        // Set when a load starts, cleared by unloadMatch
+}
+
+// Reports if a load is running, or has finished but its textures are still being uploaded
+func (l *Loader) busy() bool {
+	return l.state == LS_Loading || l.state == LS_Complete && !l.uploaded.Load()
 }
 
 func newLoader() *Loader {
@@ -7016,6 +6915,8 @@ func (l *Loader) loadStage() bool {
 			sys.stage.destroy()
 		}
 		sys.stageList = make(map[int32]*Stage)
+		// Forget the old model, so its textures and geometry can be freed
+		sys.stageModelUploaded = nil
 		sys.stageLoop = false
 		sys.stageList[0], l.err = loadStage(def, true)
 
@@ -7026,6 +6927,10 @@ func (l *Loader) loadStage() bool {
 		}
 
 		sys.stage = sys.stageList[0]
+		if sys.stage.model != nil {
+			// Upload it during the VS screen, not when the first round starts
+			queueStageModelUpload(sys.stage.model, true)
+		}
 		tstr = fmt.Sprintf("New stage loaded: %v", def)
 	}
 
@@ -7194,6 +7099,12 @@ func (l *Loader) load() {
 		sys.clearPreloadedChars()
 	}
 
+	// Queued after every upload of this load, so it runs when they're all done
+	l.uploaded.Store(false)
+	sys.mainThreadTask <- func() {
+		l.uploaded.Store(true)
+	}
+
 	// Flag loading state as complete
 	l.state = LS_Complete
 }
@@ -7266,6 +7177,7 @@ func (l *Loader) runTread() bool {
 	l.cancelCh = make(chan struct{})
 	l.cancelOnce = sync.Once{}
 	l.state = LS_Loading
+	l.hasLoaded = true
 	SafeGo(func() {
 		l.load()
 	})

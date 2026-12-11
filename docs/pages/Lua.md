@@ -2492,26 +2492,6 @@ Get the display name of a character slot.
 | --- | --- | --- |
 | `name` | `string` | Character display name. |
 
-### `getCharPreloadStatus`
-
-```lua
-getCharPreloadStatus(charRef)
-```
-
-Query the background preload state of a character slot.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `charRef` | `int` | 0-based character index in the select list. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `state` | `string` | Preload state: `"idle"`, `"queued"`, `"loading"`, or `"ready"`. |
-
 ### `getCharRandomPalette`
 
 ```lua
@@ -3062,26 +3042,6 @@ Get the currently selected stage slot index.
 | Name | Type | Description |
 | --- | --- | --- |
 | `stageRef` | `int` | Currently selected stage reference as stored by the select system: `0` means random stage, `-1` means no stage selected, positive values are 1-based stage slots. |
-
-### `getStagePreloadStatus`
-
-```lua
-getStagePreloadStatus(stageRef)
-```
-
-Query the background preload state of a stage slot.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `stageRef` | `int` | Stage index as used by the select system. |
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `state` | `string` | Preload state: `"idle"`, `"queued"`, `"loading"`, or `"ready"`. |
 
 ### `getStageSelectParams`
 
@@ -3768,20 +3728,6 @@ Check whether post-match processing is active.
 | --- | --- | --- |
 | `active` | `boolean` | `true` if the engine is in post-match state. |
 
-### `preloading`
-
-```lua
-preloading()
-```
-
-Check whether resources are currently being preloaded.
-
-**Returns**
-
-| Name | Type | Description |
-| --- | --- | --- |
-|  | `boolean` | `true` if assets are still being preloaded. |
-
 ### `preloadListChar`
 
 ```lua
@@ -3840,36 +3786,6 @@ Print text to standard output (stdout) only.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `text` | `string` | Text to print. |
-
-### `queueCharPreload`
-
-```lua
-queueCharPreload(charRef, priority)
-```
-
-Queue a character for background preloading of portraits and palettes.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `charRef` | `int` | 0-based character index in the select list. |
-| 2 | `priority`* | `int` | Optional. Default: `1`. Priority level (`1` = low, `2` = high). |
-
-### `queueStagePreload`
-
-```lua
-queueStagePreload(stageRef, priority)
-```
-
-Queue a stage for background preloading of portraits.
-
-**Parameters**
-
-| # | Name | Type | Description |
-| --- | --- | --- | --- |
-| 1 | `stageRef` | `int` | Stage index as used by the select system. |
-| 2 | `priority`* | `int` | Optional. Default: `1`. Priority level (`1` = low, `2` = high). |
 
 ### `rectDebug`
 
@@ -5737,6 +5653,14 @@ Toggle wireframe rendering mode (debug only).
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `state`* | `boolean` | Optional. If provided, sets wireframe display on/off; otherwise toggles it. |
+
+### `unloadMatch` (nightly build only)
+
+```lua
+unloadMatch()
+```
+
+Free the characters and stages loaded for the last game mode. Call it when going back to the menus.
 
 ### `updateVolume`
 

@@ -518,7 +518,6 @@ function start.f_setStage(num, assigned)
 		end
 	end
 	selectStage(num)
-	main.f_preloadBoostStage(num)
 	return num
 end
 
@@ -786,11 +785,8 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim)
 end
 
 -- calculate portraits x pos
-local function f_portraitsXCalc(side, member, paramsSide, params, skipOffset, offsetKey)
-	local x = paramsSide.pos[1]
-	if not skipOffset then
-		x = x + params.offset[1]
-	end
+local function f_portraitsXCalc(side, member, paramsSide, params, offsetKey)
+	local x = paramsSide.pos[1] + params.offset[1]
 	if paramsSide.padding then
 		return x + (2 * member - 1) * paramsSide.spacing[1] * paramsSide.num / (2 * math.min(paramsSide.num, math.max(start.p[side].numChars, #start.p[side].t_selected)))
 	end
@@ -817,7 +813,7 @@ local function drawPortraitRandom(randomCfg, side, member, paramsSide, offsetKey
 	end
 	local spr = randomCfg.spr
 	if randomCfg.anim >= 0 or (spr and spr[1] >= 0 and spr[2] >= 0) then
-		local x = f_portraitsXCalc(side, member, paramsSide, randomCfg, false, offsetKey)
+		local x = f_portraitsXCalc(side, member, paramsSide, randomCfg, offsetKey)
 		local y = paramsSide.pos[2] + randomCfg.offset[2] + (member - 1) * paramsSide.spacing[2]
 		animSetPos(randomCfg.AnimData, x, y)
 		animDraw(randomCfg.AnimData)
@@ -833,7 +829,7 @@ local function drawPortraitSlot(slotCfg, side, member, paramsSide, offsetKey)
 	end
 	local spr = slotCfg.spr
 	if slotCfg.anim >= 0 or (spr and spr[1] >= 0 and spr[2] >= 0) then
-		local x = f_portraitsXCalc(side, member, paramsSide, slotCfg, false, offsetKey)
+		local x = f_portraitsXCalc(side, member, paramsSide, slotCfg, offsetKey)
 		local y = paramsSide.pos[2] + slotCfg.offset[2] + (member - 1) * paramsSide.spacing[2]
 		animSetPos(slotCfg.AnimData, x, y)
 		animDraw(slotCfg.AnimData)
@@ -847,28 +843,6 @@ local function hasPortraitAnim(params)
 	return params ~= nil and params.AnimData ~= nil and ((params.anim or -1) ~= -1 or (params.spr ~= nil and params.spr[1] ~= -1))
 end
 
-local function getPortraitDrawData(v, side, member, params, dataField)
-	local data = v[dataField]
-	local drawParams = params
-	if not v.skipCurrent and data ~= nil then
-		local state = v.ref ~= nil and getCharPreloadStatus(v.ref) or 'ready'
-		if state ~= 'ready' and hasPortraitAnim(params.loading) then
-			data = params.loading.AnimData
-			drawParams = params.loading
-		end
-	elseif not v.skipCurrent and v.ref ~= nil then
-		local state = getCharPreloadStatus(v.ref)
-		if state == 'ready' then
-			data = start.f_animGet(v.ref, side, member, params, nil, true)
-			v[dataField] = data
-		elseif hasPortraitAnim(params.loading) then
-			data = params.loading.AnimData
-			drawParams = params.loading
-		end
-	end
-	return data, drawParams, drawParams == params.loading
-end
-
 local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	local lastIdx = #t_portraits
 	local skipField = dataField == 'face2_data' and 'skipCurrentFace2' or 'skipCurrentFace'
@@ -879,12 +853,12 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	local offsetKey = 'select_info.p' .. pn .. '.face.offset'
 	if paramsSide.num == 1 and last then
 		local v = t_portraits[idx]
-		local data, drawParams, skipOffset = getPortraitDrawData(v, side, idx, params, dataField)
+		local data = v[dataField]
 		if not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
-				f_portraitsXCalc(side, 1, paramsSide, drawParams, skipOffset, offsetKey),
-				paramsSide.pos[2] + (skipOffset and 0 or drawParams.offset[2])
+				f_portraitsXCalc(side, 1, paramsSide, params, offsetKey),
+				paramsSide.pos[2] + params.offset[2]
 			)
 		end
 		-- we're done for this layer in this mode
@@ -908,12 +882,12 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 		local v = t_portraits[member]
 		local pn = 2 * (member - 1) + side
 		local offsetKey = 'select_info.p' .. pn .. '.face.offset'
-		local data, drawParams, skipOffset = getPortraitDrawData(v, side, member, params, dataField)
+		local data = v[dataField]
 		if member <= paramsSide.num and not v[skipField] and data ~= nil then
 			main.f_animPosDraw(
 				data,
-				f_portraitsXCalc(side, member, paramsSide, drawParams, skipOffset, offsetKey),
-				paramsSide.pos[2] + (skipOffset and 0 or drawParams.offset[2]) + (member - 1) * paramsSide.spacing[2]
+				f_portraitsXCalc(side, member, paramsSide, params, offsetKey),
+				paramsSide.pos[2] + params.offset[2] + (member - 1) * paramsSide.spacing[2]
 			)
 		end
 	end
@@ -1783,9 +1757,6 @@ function start.f_selectMode()
 	start.f_selectReset(true)
 	while true do
 		-- select screen
-		if gameOption('Config.BootLoadingMode') == 1 then
-			main.f_waitForPreloads()
-		end
 		if not start.f_selectScreen() then
 			bgReset(motif[main.background].BGDef)
 			fadeInInit(motif[main.group].fadein.FadeData)
@@ -1977,12 +1948,6 @@ function start.f_selectReset(hardReset, preserveProgress)
 	t_reservedChars = {{}, {}}
 	cursorActive = {}
 	cursorDone = {}
-	if main.preload ~= nil and main.preload.charHighlight ~= nil then
-		for _, ref in pairs(main.preload.charHighlight) do
-			queueCharPreload(ref, 1)
-		end
-		main.preload.charHighlight = {}
-	end
 	t_portraitPriority = {1, 1}
 	if start.challenger == 0 and not preserveProgress then
 		start.t_roster = {}
@@ -2468,41 +2433,6 @@ end
 --;===========================================================
 --; SELECT SCREEN
 --;===========================================================
-local function refreshActiveFacePortraits()
-	for side = 1, 2 do
-		for k, v in ipairs(start.p[side].t_selCmd) do
-			local member = main.f_tableLength(start.p[side].t_selected) + k
-			if main.coop and (side == 1 or gameMode('versuscoop')) then
-				member = k
-			end
-			local st = start.p[side].t_selTemp[member]
-			local player = v.player
-			local selRef = start.c[player].selRef
-			if v.selectState == 0 and st ~= nil and selRef ~= nil and st.ref == selRef then
-				local state = getCharPreloadStatus(selRef)
-				if state == 'ready' then
-					local pn = 2 * (member - 1) + side
-					local pCfg = f_getMotifP(motif.select_info, pn, side)
-					local updated = false
-					if st.face_data == nil then
-						st.face_anim = pCfg.face.anim
-						st.face_data = start.f_animGet(selRef, side, member, pCfg.face, nil, true, st.face_data)
-						updated = updated or st.face_data ~= nil
-					end
-					if st.face2_data == nil then
-						st.face2_anim = pCfg.face2.anim
-						st.face2_data = start.f_animGet(selRef, side, member, pCfg.face2, nil, true, st.face2_data)
-						updated = updated or st.face2_data ~= nil
-					end
-					if updated then
-						start.needUpdateDrawList = true
-					end
-				end
-			end
-		end
-	end
-end
-
 function start.f_updateDrawList()
 	local drawList = {}
 
@@ -2546,22 +2476,12 @@ function start.f_updateDrawList()
 
 				if charData and charData.char_ref ~= nil and charData.hidden == 0 and charData.char ~= 'randomselect' then
 					local portrait = motif.select_info.portrait
-					local loadingPortrait = false
-					if getCharPreloadStatus(charData.char_ref) ~= 'ready' and hasPortraitAnim(portrait.loading) then
-						portrait = portrait.loading
-						loadingPortrait = true
-					end
 					local item = getTransforms(portrait)
-					item.anim = loadingPortrait and portrait.AnimData or charData.cell_data
-					item.x = motif.select_info.pos[1] + t.x
-					item.y = motif.select_info.pos[2] + t.y
-					if not loadingPortrait then
-						item.x = item.x + portrait.offset[1]
-						item.y = item.y + portrait.offset[2]
-					end
+					item.anim = charData.cell_data
+					item.x = motif.select_info.pos[1] + t.x + portrait.offset[1]
+					item.y = motif.select_info.pos[2] + t.y + portrait.offset[2]
 					-- apply cell scale override while preserving portrait resolution factor
-					-- loading portrait comes from system.sff, so don't apply character localcoord scaling to it
-					if item.scale ~= nil and not loadingPortrait then
+					if item.scale ~= nil then
 						local charInfo = main.t_selChars[charData.char_ref + 1]
 						if charInfo then
 							local portraitScale = charInfo.portraitscale or 1
@@ -2807,7 +2727,6 @@ function start.f_demoSelect(picks, palState)
 	for side, pick in ipairs(picks) do
 		start.p[side].teamEnd = true
 		start.p[side].t_selCmd = {{player = side, selectState = 0}}
-		main.f_preloadBoostChar(pick.ref)
 	end
 	local demoTitle = motif.demo_mode.select.title
 	local title = cfg.title.TextSpriteData
@@ -2821,9 +2740,6 @@ function start.f_demoSelect(picks, palState)
 	for cell, slot in pairs(demo.slots) do
 		main.t_selGrid[cell].slot = slot
 		updateGridSlot(cell, (cell - 1) % cfg.columns, math.floor((cell - 1) / cfg.columns))
-	end
-	for side = 1, 2 do
-		main.f_preloadSetCharHighlight(side, nil)
 	end
 	return proceed
 end
@@ -2934,8 +2850,6 @@ function start.f_selectScreen(demo)
 	start.needUpdateDrawList = false
 
 	while not selScreenEnd do
-		main.f_preloadTick(4)
-		refreshActiveFacePortraits()
 		counter = counter + 1
 		-- draw clearcolor
 		clearColor(motif.selectbgdef.bgclearcolor[1], motif.selectbgdef.bgclearcolor[2], motif.selectbgdef.bgclearcolor[3])
@@ -3198,46 +3112,19 @@ function start.f_selectScreen(demo)
 				else
 					stageRef = start.f_stageMenuRef()
 					local portrait = motif.select_info.stage.portrait
-					local anim = main.t_selStages[stageRef].anim_data
-					local loadingPortrait = false
-					if getStagePreloadStatus(stageRef) ~= 'ready' and hasPortraitAnim(portrait.loading) then
-						portrait = portrait.loading
-						anim = portrait.AnimData
-						loadingPortrait = true
-					end
-					local x = motif.select_info.stage.pos[1]
-					local y = motif.select_info.stage.pos[2]
-					if not loadingPortrait then
-						x = x + portrait.offset[1]
-						y = y + portrait.offset[2]
-					end
-					main.f_animPosDraw(anim, x, y)
+					main.f_animPosDraw(
+						main.t_selStages[stageRef].anim_data,
+						motif.select_info.stage.pos[1] + portrait.offset[1],
+						motif.select_info.stage.pos[2] + portrait.offset[2]
+					)
 				end
 				if not stageEnd then
 					local confirmPressed = slotSelected or (not slotHandled and getInput(-1, motif.select_info.done.key))
 					local canConfirmStage = ((confirmPressed and not screenDelayInterrupted) or timerSelect == -1) and #main.t_selectableStages > 0
 					if canConfirmStage then
-						local preloadReady = true
-						if stageListNo > 0 then
-							local stageRef = start.f_stageMenuRef()
-							local state = getStagePreloadStatus(stageRef)
-							preloadReady = state == 'ready'
-							if not preloadReady then
-								main.f_preloadBoostStage(stageRef)
-							else
-								if main.f_materializeStagePortrait(stageRef) then
-									start.needUpdateDrawList = true
-								end
-							end
-						end
-						if not preloadReady and confirmPressed and not screenDelayInterrupted then
-							sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
-						end
-						if preloadReady then
-							sndPlay(motif.Snd, motif.select_info.stage.done.snd[1], motif.select_info.stage.done.snd[2])
-							stageTextData = motif.select_info.stage.done.TextSpriteData
-							stageEnd = true
-						end
+						sndPlay(motif.Snd, motif.select_info.stage.done.snd[1], motif.select_info.stage.done.snd[2])
+						stageTextData = motif.select_info.stage.done.TextSpriteData
+						stageEnd = true
 					elseif stageActiveCount < motif.select_info.stage.active.switchtime then -- delay change
 						stageActiveCount = stageActiveCount + 1
 					else
@@ -3864,7 +3751,6 @@ function start.f_selectMenu(side, cmd, player, member, selectState, demo)
 			start.c[player].cell = start.c[player].selX + motif.select_info.columns * start.c[player].selY
 			local demoAtTarget = demo and demo.step == #demo.path
 			start.c[player].selRef = demoAtTarget and demo.pick.ref or start.f_selGrid(start.c[player].cell + 1).char_ref
-			main.f_preloadSetCharHighlight(player, start.c[player].selRef)
 			-- temp data not existing yet
 			if start.p[side].t_selTemp[member] == nil then
 				t_portraitPriority[side] = member
@@ -3942,7 +3828,6 @@ function start.f_selectMenu(side, cmd, player, member, selectState, demo)
 				else
 					start.p[side].t_selTemp[member].inRandom = false
 				end
-				main.f_preloadSetCharHighlight(player, start.c[player].selRef)
 				-- update anim data
 				if updateAnim then
 					local face_data = velCopy and start.p[side].t_selTemp[member].face_data or nil
@@ -3953,24 +3838,6 @@ function start.f_selectMenu(side, cmd, player, member, selectState, demo)
 				-- cell selected or select screen timer reached 0
 				local demoConfirm = demoAtTarget and demo.frame >= demo.confirmFrame
 				local canConfirm = demoConfirm or (slotSelected and start.f_selGrid(start.c[player].cell + 1).char ~= nil and start.f_selGrid(start.c[player].cell + 1).hidden ~= 2) or timerExpired
-				if canConfirm then
-					local preloadReady = true
-					if start.c[player].selRef ~= nil then
-						local state = getCharPreloadStatus(start.c[player].selRef)
-						preloadReady = state == 'ready'
-						if not preloadReady then
-							main.f_preloadBoostChar(start.c[player].selRef)
-						else
-							main.f_materializeCharByRef(start.c[player].selRef)
-						end
-					end
-					if not preloadReady and (not demo or demo.frame < demo.confirmFrame + 90) then
-						if slotSelected then
-							sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
-						end
-						canConfirm = false
-					end
-				end
 				if canConfirm then
 					if motif.select_info.paletteselect ~= 0 then
 						timerSelect = motif.select_info.timer.displaytime
@@ -4110,7 +3977,6 @@ function start.f_selectMenu(side, cmd, player, member, selectState, demo)
 				pn = start.f_getPlayerNo(side, member),
 				cursor = {start.c[player].selX, start.c[player].selY},
 			}
-			main.f_preloadSetCharHighlight(player, nil)
 			hook.run("start.f_selectMenu.selected", side, member, start.p[side].t_selected[member], start.p[side], player)
 			if not gameOption('Options.Team.Duplicates') then
 				t_reservedChars[side][start.c[player].selRef] = true
@@ -4246,7 +4112,6 @@ function start.f_stageMenu()
 	local selected, handled = start.f_stageSlotSelected(main.t_selectableStageSlots[stageListNo])
 	local ref = start.f_stageMenuRef()
 	if ref ~= nil then
-		main.f_preloadBoostStage(ref)
 		if n ~= stageListNo or previousRef ~= ref then
 			resetStagePortraitAnim(ref, 'anim_data')
 		end
@@ -4356,7 +4221,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 		-- reset order-confirm flags and selection flags
 		for _, v in ipairs(start.p[side].t_selected) do
-			main.f_preloadBoostChar(v.ref)
 			v.loading = false
 			v.selected = false
 		end
@@ -4441,7 +4305,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 	end
 	while true do
-		main.f_preloadTick(4)
 		local snd = false
 		-- CPU order select: randomize first, then selectChar() using randomized slot order
 		for side = 1, 2 do
@@ -4615,20 +4478,12 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			-- draw stage portrait loaded from stage SFF
 			local portrait = motif.vs_screen.stage.portrait
 			local anim = main.t_selStages[selStageNo].vs_anim_data
-			local loadingPortrait = false
-			if getStagePreloadStatus(selStageNo) ~= 'ready' and hasPortraitAnim(portrait.loading) then
-				portrait = portrait.loading
-				anim = portrait.AnimData
-				loadingPortrait = true
-			end
 			if anim then
-				local x = motif.vs_screen.stage.pos[1]
-				local y = motif.vs_screen.stage.pos[2]
-				if not loadingPortrait then
-					x = x + portrait.offset[1]
-					y = y + portrait.offset[2]
-				end
-				main.f_animPosDraw(anim, x, y)
+				main.f_animPosDraw(
+					anim,
+					motif.vs_screen.stage.pos[1] + portrait.offset[1],
+					motif.vs_screen.stage.pos[2] + portrait.offset[2]
+				)
 			end
 		end
 		-- draw stage name
