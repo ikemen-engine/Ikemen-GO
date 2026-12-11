@@ -412,7 +412,7 @@ Enabling this parameter will also display the draw game announcement for a doubl
 
 ### <a name="existing_round_single">Single round elements</a>
 
-If it exists, the `round.single.` group will be used when the match consists of only 1 round.
+The `round.single.` group configures the announcement for a single-round match. Its animation, sprite, or text replaces the main `round.default` announcement when it can be drawn.
 
 ```ini
 round.single.offset = 640, 480

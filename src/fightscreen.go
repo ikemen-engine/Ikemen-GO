@@ -3775,8 +3775,9 @@ func (ro *FightScreenRound) handleRoundIntro() {
 		if ro.roundDisplayTimer >= ro.round_time {
 			ro.roundDisplayPhase = 1
 			animTime := ro.roundDisplayTimer - ro.round_time + 1 // Because animations start on frame 1 rather than 0
-			if sys.roundIsSingle() && ro.round_single.snd[0] != -1 {
-				if ro.round_single.End(animTime, true) && ro.round_default.End(animTime, true) {
+			useSingleCall := ro.usesSingleRoundCall()
+			if useSingleCall || sys.roundIsSingle() && ro.round_single.snd[0] != -1 {
+				if ro.round_single.End(animTime, true) && (useSingleCall || ro.round_default.End(animTime, true)) {
 					ro.roundDisplayPhase = 2
 				} else {
 					if len(ro.round_single_top.anim.frames) > 0 {
@@ -3785,7 +3786,9 @@ func (ro *FightScreenRound) handleRoundIntro() {
 						ro.round_default_top.Action()
 					}
 					ro.round_single.Action()
-					ro.round_default.Action()
+					if !useSingleCall {
+						ro.round_default.Action()
+					}
 					if len(ro.round_single_bg[0].anim.frames) > 0 {
 						for i := len(ro.round_single_bg) - 1; i >= 0; i-- {
 							ro.round_single_bg[i].Action()
@@ -4122,6 +4125,10 @@ func (ro *FightScreenRound) reset() {
 	ro.winDisplayPhase = 0
 }
 
+func (ro *FightScreenRound) usesSingleRoundCall() bool {
+	return sys.roundIsSingle() && ro.round_single.HasDrawable()
+}
+
 func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 	// Temporarily override system brightness
 	oldBright := sys.brightness
@@ -4147,9 +4154,9 @@ func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 		}
 
 		// Draw background and select round reference
+		useSingleCall := ro.usesSingleRoundCall()
 		switch {
-		case sys.roundIsSingle() &&
-			(ro.round_single.HasDrawable() || len(ro.round_single_bg) > 0 && ro.round_single_bg[0].HasAnim()):
+		case useSingleCall || sys.roundIsSingle() && ro.round_single_bg[0].HasAnim():
 			// Single round
 			for i := range ro.round_single_bg {
 				ro.round_single_bg[i].Draw(
@@ -4177,24 +4184,26 @@ func (ro *FightScreenRound) draw(layerno int16, f map[int]*Fnt) {
 			round_ref = ro.round[roundNum-1]
 		}
 
-		// Backup default text
-		tmp := ro.round_default.text.text
+		if !useSingleCall {
+			// Backup default text
+			tmp := ro.round_default.text.text
 
-		// If round_ref text is empty, format the default round text
-		if round_ref.text.text == "" {
-			ro.round_default.text.text = OldSprintf(tmp, roundNum)
-		} else {
-			ro.round_default.text.text = ""
+			// If round_ref text is empty, format the default round text
+			if round_ref.text.text == "" {
+				ro.round_default.text.text = OldSprintf(tmp, roundNum)
+			} else {
+				ro.round_default.text.text = ""
+			}
+
+			// Draw default round
+			ro.round_default.Draw(float32(ro.pos[0])+sys.fightScreen.offsetX, float32(ro.pos[1]), layerno, f, sys.fightScreen.scale)
+
+			// Restore default text
+			ro.round_default.text.text = tmp
 		}
 
-		// Draw default round
-		ro.round_default.Draw(float32(ro.pos[0])+sys.fightScreen.offsetX, float32(ro.pos[1]), layerno, f, sys.fightScreen.scale)
-
-		// Restore default text
-		ro.round_default.text.text = tmp
-
 		// Backup round_ref text
-		tmp = round_ref.text.text
+		tmp := round_ref.text.text
 
 		// Format the round_ref text with the round number
 		round_ref.text.text = OldSprintf(tmp, roundNum)
