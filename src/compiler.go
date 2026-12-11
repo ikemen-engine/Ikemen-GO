@@ -8190,7 +8190,29 @@ func (c *CharCompiler) callFunc(line *string, root bool, ctrls *[]StateControlle
 		return err
 	}
 	otk := c.token
+	if err := c.callArgs(&cf, expr); err != nil {
+		return err
+	}
 
+	// Handle statement termination
+	c.token = otk
+	if err := c.needToken(";"); err != nil {
+		return err
+	}
+	if root {
+		if err := c.statementEnd(line); err != nil {
+			return err
+		}
+	}
+
+	// Append the instruction
+	*ctrls = append(*ctrls, cf)
+	c.scan(line)
+	return nil
+}
+
+// Parses the arguments of a function call, starting after its opening parenthesis
+func (c *CharCompiler) callArgs(cf *CallFunction, expr string) error {
 	// Parse arguments blindly until we hit ')'
 	tmp := expr
 	if c.tokenizer(&tmp) == ")" {
@@ -8221,22 +8243,116 @@ func (c *CharCompiler) callFunc(line *string, root bool, ctrls *[]StateControlle
 	if c.token = c.tokenizer(&expr); c.token != "" {
 		return c.wrongClosureToken()
 	}
+	return nil
+}
 
-	// Handle statement termination
-	c.token = otk
-	if err := c.needToken(";"); err != nil {
-		return err
-	}
-	if root {
-		if err := c.statementEnd(line); err != nil {
-			return err
+// Splits "targets := call Name(args)" into its assignment targets and the text after "call"
+// Targets are separated by commas, but redirects also use commas, so a target only ends at var, fvar, sysvar, sysfvar or map
+func (c *CharCompiler) splitCallAssign(expr string) (targets []string, call string, ok bool, err error) {
+	// Find the first := outside of strings
+	pos, inStr := -1, false
+	for i := 0; i < len(expr)-1; i++ {
+		switch {
+		case expr[i] == '"':
+			inStr = !inStr
+		case !inStr && expr[i] == ':' && expr[i+1] == '=':
+			pos = i
+		}
+		if pos >= 0 {
+			break
 		}
 	}
+	if pos < 0 {
+		return nil, "", false, nil
+	}
+	call = expr[pos+2:]
+	if c.tokenizer(&call) != "call" {
+		return nil, "", false, nil
+	}
 
-	// Append the instruction
-	// Even if the function is still undefined, we append the call so it can be resolved at runtime
+	// Split the left side on commas outside of parentheses and strings
+	var pieces []string
+	depth, start := 0, 0
+	inStr = false
+	lhs := expr[:pos]
+	for i := 0; i < len(lhs); i++ {
+		switch lhs[i] {
+		case '"':
+			inStr = !inStr
+		case '(':
+			if !inStr {
+				depth++
+			}
+		case ')':
+			if !inStr {
+				depth--
+			}
+		case ',':
+			if !inStr && depth == 0 {
+				pieces = append(pieces, lhs[start:i])
+				start = i + 1
+			}
+		}
+	}
+	pieces = append(pieces, lhs[start:])
+
+	// Join redirect pieces with the target that follows them
+	group := ""
+	for _, p := range pieces {
+		if group != "" {
+			group += ","
+		}
+		group += p
+		tmp := p
+		switch c.tokenizer(&tmp) {
+		case "var", "fvar", "sysvar", "sysfvar", "map":
+			targets = append(targets, group)
+			group = ""
+		}
+	}
+	if group != "" || len(targets) == 0 {
+		return nil, "", false, Error("Invalid assignment target: " + strings.TrimSpace(lhs))
+	}
+	return targets, call, true, nil
+}
+
+// Compiles "targets := call Name(args)". Return values go through hidden local variables, then into each target
+func (c *CharCompiler) callAssign(targets []string, call string, ctrls *[]StateController, numVars *int32) error {
+	var cf CallFunction
+	if cf.name = c.tokenizer(&call); cf.name == "" || cf.name == "(" {
+		return c.wrongClosureToken()
+	}
+	if c.tokenizer(&call) != "(" {
+		return Error("Missing '(' after " + cf.name)
+	}
+	if err := c.callArgs(&cf, call); err != nil {
+		return err
+	}
+
+	// Names starting with '.' can't be declared with let, so they never clash with user variables
+	cf.ret = make([]uint8, len(targets))
+	for i := range targets {
+		name := fmt.Sprintf(".ret%d", i)
+		vi, ok := c.vars[name]
+		if !ok {
+			vi = uint8(*numVars)
+			c.vars[name] = vi
+			if err := c.inclNumVars(numVars); err != nil {
+				return err
+			}
+		}
+		cf.ret[i] = vi
+	}
 	*ctrls = append(*ctrls, cf)
-	c.scan(line)
+
+	for i, t := range targets {
+		assign := fmt.Sprintf("%s := $.ret%d", t, i)
+		be, err := c.fullExpression(&assign, VT_Undefined)
+		if err != nil {
+			return err
+		}
+		*ctrls = append(*ctrls, StateExpr(be))
+	}
 	return nil
 }
 
@@ -8430,7 +8546,13 @@ func (c *CharCompiler) stateBlock(line *string, bl *StateBlock, root bool,
 					return err
 				}
 				otk := c.token
-				if stex, err := c.fullExpression(&expr, VT_Undefined); err != nil {
+				if targets, call, ok, err := c.splitCallAssign(expr); err != nil {
+					return err
+				} else if ok {
+					if err := c.callAssign(targets, call, ctrls, numVars); err != nil {
+						return err
+					}
+				} else if stex, err := c.fullExpression(&expr, VT_Undefined); err != nil {
 					return err
 				} else {
 					*ctrls = append(*ctrls, StateExpr(stex))

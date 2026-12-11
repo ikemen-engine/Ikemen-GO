@@ -518,3 +518,26 @@ As an example, you can retrieve the value like this:
 ```js
 let helperIdValue = call IsHelperID();
 ```
+
+A function can also return multiple values. List their names separated by commas, and assign them with the same number of variables:
+```js
+[Function WinInfo() won, flag]
+let won = 0;
+let flag = 0;
+if winSpecial {
+    let won = 1;
+    let flag = gameTime;
+}
+```
+```js
+let a, b = call WinInfo();
+```
+Values are assigned in the order they are listed.
+
+**Nightly build only:**
+Return values can also be assigned directly to `var`, `fvar`, `sysvar`, `sysfvar` and `map`, including redirected ones. Separate multiple targets with commas:
+```js
+map(winflag) := call IsHelperID();
+var(10), enemyNear, map(winflag) := call WinInfo();
+```
+Function calls still can't be used inside other expressions, such as `var(10) := call IsHelperID() + 1;`.
