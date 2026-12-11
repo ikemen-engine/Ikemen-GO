@@ -4772,7 +4772,7 @@ func (s *System) SetupCharRoundStart() {
 					}
 				}
 				p[0].power = Clamp(p[0].power, 0, p[0].powerMax) // Because of previous partner in Turns mode
-				p[0].dialogue = []string{}
+				p[0].dialogue = nil
 				p[0].remapSpr = make(RemapPreset)
 			}
 		}
@@ -4938,7 +4938,7 @@ func (bk *RoundStartBackup) Save() {
 			}
 
 			// Deep copy dialogue slice
-			bkup.dialogue = append([]string{}, c.dialogue...)
+			bkup.dialogue = append([]DialogueLine{}, c.dialogue...)
 
 			// Deep copy remap preset
 			bkup.remapSpr = make(RemapPreset)
@@ -5042,7 +5042,7 @@ func (bk *RoundStartBackup) Restore() {
 				c.mapArray[k] = v
 			}
 
-			c.dialogue = append([]string{}, bkup.dialogue...)
+			c.dialogue = append([]DialogueLine{}, bkup.dialogue...)
 
 			c.remapSpr = make(RemapPreset)
 			for k, v := range bkup.remapSpr {

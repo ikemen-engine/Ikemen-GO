@@ -436,7 +436,7 @@ func (c *Char) Clone(gsp *GameStatePool) (result Char) {
 
 	// Dialogue controllers append to this queue, and motif dialogue can hold round/match progression.
 	if c.dialogue != nil {
-		result.dialogue = make([]string, len(c.dialogue), len(c.dialogue))
+		result.dialogue = make([]DialogueLine, len(c.dialogue), len(c.dialogue))
 		copy(result.dialogue, c.dialogue)
 	}
 
@@ -1022,7 +1022,7 @@ func (co *MotifContinue) Clone() (result MotifContinue) {
 	return
 }
 
-func cloneDialogueToken(t DialogueToken) DialogueToken {
+func cloneSpeechToken(t SpeechToken) SpeechToken {
 	result := t
 	if t.value != nil {
 		result.value = make([]interface{}, len(t.value))
@@ -1031,19 +1031,33 @@ func cloneDialogueToken(t DialogueToken) DialogueToken {
 	return result
 }
 
-func cloneDialogueParsedLine(src DialogueParsedLine) (result DialogueParsedLine) {
+func cloneSpeechLine(src SpeechLine) (result SpeechLine) {
 	result = src
 	if src.tokens != nil {
-		result.tokens = make(map[int][]DialogueToken, len(src.tokens))
+		result.tokens = make(map[int][]SpeechToken, len(src.tokens))
 		for k, toks := range src.tokens {
 			if toks == nil {
 				continue
 			}
-			dst := make([]DialogueToken, len(toks), len(toks))
+			dst := make([]SpeechToken, len(toks), len(toks))
 			for i := 0; i < len(toks); i++ {
-				dst[i] = cloneDialogueToken(toks[i])
+				dst[i] = cloneSpeechToken(toks[i])
 			}
 			result.tokens[k] = dst
+		}
+	}
+	return
+}
+
+func (sp *MotifSpeech) Clone() (result MotifSpeech) {
+	result = *sp
+	if sp.cues != nil {
+		result.cues = append([]string(nil), sp.cues...)
+	}
+	if sp.lines != nil {
+		result.lines = make([]SpeechLine, len(sp.lines))
+		for i := range sp.lines {
+			result.lines[i] = cloneSpeechLine(sp.lines[i])
 		}
 	}
 	return
@@ -1056,12 +1070,7 @@ func cloneDialogueParsedLine(src DialogueParsedLine) (result DialogueParsedLine)
 
 func (di *MotifDialogue) Clone() (result MotifDialogue) {
 	result = *di
-	if di.parsed != nil {
-		result.parsed = make([]DialogueParsedLine, len(di.parsed), len(di.parsed))
-		for i := 0; i < len(di.parsed); i++ {
-			result.parsed[i] = cloneDialogueParsedLine(di.parsed[i])
-		}
-	}
+	result.speech = di.speech.Clone()
 	return
 }
 

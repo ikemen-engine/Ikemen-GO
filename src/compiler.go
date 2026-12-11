@@ -409,6 +409,7 @@ var triggerMap = map[string]int{
 	"defence":            1,
 	"defencemul":         1,
 	"deg":                1,
+	"dialoguevar":        1,
 	"displayname":        1,
 	"dizzy":              1,
 	"dizzypoints":        1,
@@ -2600,6 +2601,30 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		out.append(OC_ex3_, OC_ex3_customboundztop)
 	case "customboundzbottom":
 		out.append(OC_ex3_, OC_ex3_customboundzbottom)
+	case "dialoguevar":
+		if err := c.checkOpeningParenthesis(in); err != nil {
+			return bvNone(), err
+		}
+		dvname := c.token
+		c.token = c.tokenizer(in)
+		if err := c.checkClosingParenthesis(); err != nil {
+			return bvNone(), err
+		}
+		switch dvname {
+		case "cue":
+			opc = OC_ex3_dialoguevar_cue
+		case "line":
+			opc = OC_ex3_dialoguevar_line
+		case "playerid":
+			opc = OC_ex3_dialoguevar_playerid
+		case "side":
+			opc = OC_ex3_dialoguevar_side
+		case "skipped":
+			opc = OC_ex3_dialoguevar_skipped
+		default:
+			return bvNone(), Error("Invalid DialogueVar argument: " + dvname)
+		}
+		out.append(OC_ex3_, opc)
 	case "displayname":
 		out.append(OC_const_, OC_const_displayname)
 	case "drawgame":

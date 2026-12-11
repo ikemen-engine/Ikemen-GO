@@ -4,6 +4,38 @@ Some features changed in Ikemen GO 1.1, making some content made for 1.0 incompa
 
 ## <a name="char_sctrl">State Controllers</a>
 
+### <a name="char_sctrl_dialogue">Dialogue</a>
+
+Text tokens use `:` instead of `=`, and the tokens that acted on players or took redirections were removed. Players taking part are set once with the new `speakerX` parameters, and a text starting with `<speaker:X>` is said by that player. Joining strings and [cues](State-controllers-(new).md#new_dialogue) replace the rest.
+
+| 1.0 | 1.1 |
+|---|---|
+| `<pX>` | `<side:X>` at the start of the text. Without it, the side follows the speaker's team |
+| `<pXname=name>` | `<pX.name:name>` |
+| `<pXname=redirection>` | `speakerX = redirection, ID` and `<speaker:X>`, since a side shows its speaker's name |
+| `<pXface=redirection,group,sprite>` | `<pX.face.spr:group,sprite>`, from the side's speaker |
+| `<pXface=redirection,anim>` | `<pX.face.anim:anim>` |
+| `<wait=ticks>` | `<wait:ticks>` |
+| `<displayname=redirection>`, `<name=redirection>` | Joined text: `"Hello, " + (redirection, DisplayName)` |
+| `<sound=…>`, `<anim=…>`, `<state=…>`, `<map=…>` | `<cue:name>`, with PlaySnd, ChangeAnim, ChangeState, SelfState or MapSet triggered by `DialogueVar(cue) = "name"` |
+
+For example:
+```ini
+; 1.0
+text1 = "<p1><p1face=self,9100,0><sound=self,9100,0>Die monster.<wait=60> <displayname=enemy>!"
+text2 = "<p2>It was not by my hand..."
+
+; 1.1
+speaker1 = enemy,ID
+text1 = "<p1.face.spr:9100,0><cue:voice>Die monster.<wait:60> " + (enemy,DisplayName) + "!"
+text2 = "<speaker:1>It was not by my hand..."
+
+[State 191, Voice]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "voice"
+value = 9100,0
+```
+
 ### <a name="char_sctrl_hitdef">HitDef</a>
 
 A HitDef whose `attr` has no S, C or A flag never hits. Before, it only missed targets without HitBy.

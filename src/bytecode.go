@@ -1291,6 +1291,11 @@ const (
 	OC_ex3_customboundright
 	OC_ex3_customboundztop
 	OC_ex3_customboundzbottom
+	OC_ex3_dialoguevar_cue
+	OC_ex3_dialoguevar_line
+	OC_ex3_dialoguevar_playerid
+	OC_ex3_dialoguevar_side
+	OC_ex3_dialoguevar_skipped
 )
 
 // The first static entries are the compiler's and last while the char is loaded
@@ -5177,6 +5182,16 @@ func (be BytecodeExp) run_ex3(c *Char, i *int, oc *Char) {
 	case OC_ex3_customboundzbottom:
 		_, bottom := c.customBounds.Z.values(sys.zmin, sys.zmax)
 		sys.bcStack.PushF(bottom)
+	case OC_ex3_dialoguevar_cue:
+		sys.bcStack.PushS(sys.motif.speech().varCue())
+	case OC_ex3_dialoguevar_line:
+		sys.bcStack.PushI(sys.motif.speech().varLine())
+	case OC_ex3_dialoguevar_playerid:
+		sys.bcStack.PushI(sys.motif.speech().varPlayerID())
+	case OC_ex3_dialoguevar_side:
+		sys.bcStack.PushI(sys.motif.speech().varSide())
+	case OC_ex3_dialoguevar_skipped:
+		sys.bcStack.PushB(sys.motif.speech().varSkipped())
 	default:
 		LogMessage("%v", be[*i-1])
 		c.panic("Invalid bytecode OpCode encountered")
@@ -13396,6 +13411,7 @@ const (
 	dialogue_hidebars byte = iota
 	dialogue_force
 	dialogue_text
+	dialogue_speaker
 	dialogue_redirectid
 )
 
@@ -13410,14 +13426,26 @@ func (sc dialogue) Run(c *Char, _ []int32) bool {
 
 	reset := true
 	force := false
+	speakers := make(map[int32]int32)
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case dialogue_hidebars:
 			sys.dialogueHideBars = sys.motif.DialogueInfo.Enabled && exp[0].evalB(c)
 		case dialogue_force:
 			force = exp[0].evalB(c)
+		case dialogue_speaker:
+			speakers[exp[0].evalI(c)] = exp[1].evalI(c)
 		case dialogue_text:
-			sys.chars[crun.playerNo][0].appendDialogue(exp[0].evalS(c), reset)
+			speaker, side, text, _ := dialogueTextHead(exp[0].evalS(c))
+			line := DialogueLine{text: text, speaker: -1, side: side}
+			if speaker > 0 {
+				if id, ok := speakers[speaker]; ok {
+					line.speaker = id
+				} else {
+					sys.appendToConsole(c.warn() + fmt.Sprintf("Dialogue: speaker%v not specified", speaker))
+				}
+			}
+			sys.chars[crun.playerNo][0].appendDialogue(line, reset)
 			reset = false
 		}
 		return true
