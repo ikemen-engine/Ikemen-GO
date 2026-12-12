@@ -33,12 +33,6 @@ const (
 	MaxPlayerNo     = MaxSimul*2 + MaxAttachedChar
 )
 
-// Tracks the ground-level camera view used to limit character movement on the Z axis.
-type zScreen struct {
-	ground        framingState
-	active, ready bool
-}
-
 // The variables placed in this struct will be saved/loaded automatically by game states
 // Note: Still need to deep copy pointers etc like usual
 // TODO: Testing the changes and cleaning up
@@ -54,7 +48,6 @@ type SystemStateVars struct {
 	inputRemap [MaxPlayerNo]int
 	aiLevel    [MaxPlayerNo]float32
 	cam        Camera
-	zScreen    zScreen
 
 	pausetime          int32
 	pausebg            bool
@@ -86,6 +79,7 @@ type SystemStateVars struct {
 	roundNo                 int32
 	intro                   int32
 	lastHitter              [2]int
+	p2Backups               [2]int32 // Last player type char of each side to stop being a valid P2 by KO or state 5150
 	winTeam                 int
 	winType                 [2]WinType
 	winTrigger              [2]WinType
@@ -116,7 +110,6 @@ type SystemStateVars struct {
 	reloadCharSlot          [MaxPlayerNo]bool
 	turbo                   float32
 	zoom                    ZoomEffect
-	camBlend, camBlendDraw  cameraBlend
 	drawInterpolation       float32
 	finishType              FinishType
 	winwaittime             int32
@@ -1015,17 +1008,7 @@ func (s *System) renderFrame() {
 		return
 	}
 
-	x, y, scl := s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale()
-	// Between game ticks the camera is blended like the characters' positions, then restored for the game logic
-	if b := s.camBlendDraw; b.valid && s.cfg.Config.TickInterpolation && s.cameraPerTick() && !s.zoom.active {
-		f := s.drawInterpolation
-		bx, by, bscl := b.from[0]+(b.to[0]-b.from[0])*f, b.from[1]+(b.to[1]-b.from[1])*f, b.from[2]+(b.to[2]-b.from[2])*f
-		s.cam.Update(bscl, bx, by)
-		defer s.cam.Update(scl, x, y)
-		x, y, scl = bx, by, bscl
-	}
-	dx, dy, dscl := s.zoom.drawCamera(x, y, scl)
-	s.draw(dx, dy, dscl)
+	s.draw(s.cam.renderView())
 
 	// Lua
 	s.luaFlushDrawQueue()
@@ -2230,8 +2213,8 @@ func (s *System) zEnabled() bool {
 }
 
 // Convert X and Y drawing position to Z perspective
-func (s *System) drawposXYfromZ(inpos [2]float32, localscl, zpos, zscale float32) (outpos [2]float32) {
-	outpos[0] = (inpos[0]-s.cam.Pos[0])*zscale + s.cam.Pos[0]
+func (s *System) drawposXYfromZ(inpos [2]float32, localscl, zpos, zscale, camX float32) (outpos [2]float32) {
+	outpos[0] = (inpos[0]-camX)*zscale + camX
 	outpos[1] = s.drawposYfromZ(inpos[1], localscl, zpos, zscale)
 	return
 }
@@ -2600,6 +2583,7 @@ func (s *System) resetRound() {
 	s.winTrigger = [...]WinType{WT_Normal, WT_Normal}
 	s.effectiveLoss = [2]bool{false, false}
 	s.lastHitter = [2]int{-1, -1}
+	s.p2Backups = [2]int32{-1, -1}
 	s.slowtime = s.fightScreen.round.slow_time
 	s.winposetime = s.fightScreen.round.over_wintime
 	s.winwaittime = s.fightScreen.round.over_forcewintime
@@ -2618,10 +2602,8 @@ func (s *System) resetRound() {
 
 	stageSwap := s.handleStageSwap()
 
-	s.cam.framingHistory = framingHistory{}
 	s.cam.stageCamera = s.stage.stageCamera
 	s.cam.Init()
-	s.zScreen = zScreen{}
 
 	if s.stage.resetbg || stageSwap {
 		s.stage.reset()
@@ -2733,30 +2715,6 @@ func (s *System) tickNextFrame() bool {
 		(!s.paused || s.frameStepFlag || s.oldTickCount >= s.tickCount)
 }
 
-// Frames are drawn between game ticks when drawing faster than the game logic runs
-func (s *System) drawsBetweenTicks() bool {
-	return s.gameRenderSpeed() > int(s.gameLogicSpeed())
-}
-
-func (s *System) cameraPerTick() bool {
-	return s.cam.View == Fighting_View && s.drawsBetweenTicks()
-}
-
-// Camera of the last two game ticks, to draw the frames between them
-type cameraBlend struct {
-	from, to [3]float32 // x, y, scale
-	valid    bool
-}
-
-func (b *cameraBlend) push(cam [3]float32, snap bool) {
-	b.from, b.to = b.to, cam
-	// A camera that jumps (round start, reset) isn't blended
-	if snap || !b.valid {
-		b.from = cam
-	}
-	b.valid = true
-}
-
 // Returns interpolation progress between two tickFrame()'s
 // It divides the logical frame into fractions for the purpose of drawing position interpolation
 // Ticks run as soon as time passes the previous tick, so every frame sits between the last two ticks
@@ -2768,6 +2726,12 @@ func (s *System) tickInterpolation() float32 {
 		return Clamp(progress, 0, 1)
 	}
 	return 1
+}
+
+// Position to draw between the previous and current game tick
+func (s *System) interpolatePos(old, cur [3]float32) [3]float32 {
+	f := s.tickInterpolation()
+	return [3]float32{Lerp(old[0], cur[0], f), Lerp(old[1], cur[1], f), Lerp(old[2], cur[2], f)}
 }
 
 func (s *System) uiTick() bool {
@@ -2957,91 +2921,19 @@ func (s *System) cueDraw() {
 	s.explodCueDraw()
 }
 
-func (s *System) zScreenEnabled() bool {
-	return s.stage != nil && s.zEnabled() && s.cam.View == Fighting_View
-}
-
+// zscreentop and zscreenbottom as distances on screen
 func (s *System) zScreenMargins() (top, bottom float32) {
 	base := s.stage.localscl * s.cam.BaseScale()
 	return s.stage.zscreentop * base, s.stage.zscreenbottom * base
 }
 
-func (s *System) zScreenBeginTick() {
-	s.zScreen.ready = false
-	if !s.zScreenEnabled() {
-		if s.zScreen.active {
-			s.zScreen = zScreen{}
-		}
-		return
-	}
-	g := s.groundView()
-	if !s.zScreen.active {
-		g.Pos = [2]float32{float32(g.startx) * g.localscl, float32(g.starty) * g.localscl}
-		g.ywithoutbound = g.Pos[1]
-		g.zoomindelaytime = g.zoomindelay
-		g.skipSmoothing = true
-		g.updateScale(g.startzoom)
-		s.zScreen.active = true
-	}
-	scale := g.Scale / g.BaseScale()
-	tm, bm := s.zScreenMargins()
-	for _, c := range s.charList.runOrder {
-		c.zScreenOldZ, c.zScreenOldValid = c.pos[2]*c.localscl, true
-		c.zScreenOldVisible = false
-		if c.usesZScreenBound() {
-			top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
-			// A character already cropped at round start must not recenter the
-			// camera merely because containment is now the default.
-			c.zScreenOldVisible = (top-tm)*scale+g.GroundLevel()-g.Pos[1] >= -0.001 &&
-				(bottom+bm)*scale+g.GroundLevel()-g.Pos[1] <= s.gameHeight+0.001
-		}
-	}
-}
-
-// Use the same ground-level view to limit each character's Z movement
-func (s *System) zScreenStep() {
-	if !s.zScreenEnabled() || !s.zScreen.active {
-		return
-	}
-	g := s.groundView()
-	g.ResetTracking()
-	g.previous = &bodyBounds{}
-	for _, c := range s.charList.runOrder {
-		if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
-			pos := c.pos
-			pos[1] = 0
-			c.track(g, pos)
-			if c.usesZScreenBound() && c.zScreenOldVisible {
-				top, bottom := c.zScreenBodyBounds(c.zScreenPreviousZ())
-				g.bodyBounds.track(top, bottom, 0)
-				g.previous.track(top, bottom, 0)
-			}
-		}
-	}
-	x, y, scale := g.advance(g.Pos[0], g.Pos[1], g.Scale/g.BaseScale())
-	g.updateScale(scale)
-	// Limit camera travel in Z so positions visible before movement stay in view at the new zoom
-	groundY := y/scale - g.zwithoutbound*g.BaseScale()
-	if lo, hi, ok := g.zScreenCameraRange(g.previous, scale, groundY); ok {
-		z := Clamp(g.zwithoutbound*g.BaseScale(), lo, hi) / g.BaseScale()
-		y += (z - g.zwithoutbound) * g.BaseScale() * scale
-		g.zwithoutbound = z
-	}
-	g.Pos = [2]float32{x, y}
-	s.zScreen.ready = true
-	s.zScreenApply()
-}
-
-func (s *System) zScreenApply() bool {
-	if !s.zScreen.ready || !s.zScreenEnabled() {
-		return false
-	}
-	minY, maxY := s.groundView().zScreenLimits()
-	changed := false
-	for _, c := range s.charList.runOrder {
-		changed = c.zScreenBound(minY, maxY) || changed
-	}
-	return changed
+// Part of the screen the standing boxes must stay in when walking in Z
+// Measured from the camera Y without jumps, so a jump never changes how far chars can walk
+func (s *System) zScreenLimits() (minY, maxY float32) {
+	scale := s.cam.Scale / s.cam.BaseScale()
+	top, bottom := s.zScreenMargins()
+	viewTop := s.cam.groundViewTop(scale) + s.cam.zwithoutbound*s.cam.BaseScale()
+	return viewTop + top, viewTop + s.gameHeight/scale - bottom
 }
 
 func (s *System) screenleft() float32 {
@@ -3062,9 +2954,7 @@ func (s *System) action() {
 	var x, y, scl float32 = s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale / s.cam.BaseScale()
 	s.cam.ResetTracking()
 	// Tick progress for drawing, which happens after the frame time advances
-	s.camBlendDraw = s.camBlend
 	s.drawInterpolation = s.tickInterpolation()
-	camPerTick := s.cameraPerTick()
 
 	// Update round state
 	// This is also reflected on characters (intros, win poses)
@@ -3094,7 +2984,6 @@ func (s *System) action() {
 		// Z axis player limits
 		s.zmin = s.stage.topbound * s.stage.localscl
 		s.zmax = s.stage.botbound * s.stage.localscl
-		s.zScreenBeginTick()
 		//s.bgPalFX.step()
 
 		if s.envcol_time > 0 {
@@ -3133,13 +3022,11 @@ func (s *System) action() {
 
 		// Run the main character logic
 		s.charList.action()
-		s.zScreenStep()
 
 		// The following must be placed after char action or they will lag behind 1 frame
 		s.allPalFX.step()
 		s.bgPalFX.step() // In Mugen, it steps even while the stage is paused
 		s.envShake.update()
-		s.zoom.update()
 		s.nomusic = s.gsf(GSF_nomusic) && !sys.postMatchFlg
 	}
 
@@ -3162,36 +3049,16 @@ func (s *System) action() {
 
 	// Must run after push so drawing and the camera use resolved positions
 	s.charList.interpolatePosition()
-	s.charList.track(camPerTick)
-
-	if s.tickNextFrame() {
-		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
-		s.globalTick()
-		if s.zScreenApply() {
-			s.cam.ResetTracking()
-			for _, c := range s.charList.runOrder {
-				if !c.scf(SCF_disabled) && !c.csf(CSF_destroy) {
-					c.track(s.cam.fightView(), c.cameraPos(camPerTick))
-				}
-			}
-		}
+	// Only the camera reads the tracking, and it runs once per tick
+	if s.tickFrame() {
+		s.charList.track()
 	}
 
-	for i := range s.projs {
-		for _, p := range s.projs[i] {
-			p.stepAnim()
-		}
-	}
-
-	// Run camera once per game tick, so it moves the same at any frame rate
+	// The camera runs once per game tick, so it moves the same at any frame rate
+	// It runs when the chars get their new positions, before hit detection, so both are drawn blending between the same two ticks
 	snapCam := s.cam.skipSmoothing
-	if !camPerTick || s.tickNextFrame() {
-		x, y, scl = s.cam.action(x, y, scl, s.supertime > 0 || s.pausetime > 0)
-	}
-
-	// Character intro skipping
-	if s.tickNextFrame() {
-		s.runIntroSkip()
+	if s.tickFrame() {
+		x, y, scl = s.cam.action(x, y, scl)
 	}
 
 	if !s.cam.zoomEnabled() {
@@ -3199,13 +3066,14 @@ func (s *System) action() {
 		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
 	}
 	s.cam.Update(scl, x, y)
-	if !camPerTick {
-		s.camBlend.valid = false
-	} else if s.tickNextFrame() {
-		s.camBlend.push([3]float32{x, y, scl}, snapCam)
+	s.cam.interpolatePosition(snapCam)
+
+	// Zoom effects
+	// Stepped after the camera moves, since their bounds follow the camera
+	if s.tickFrame() {
+		s.zoom.update(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	}
-	// ScreenPos reads this, so it must be computed in logic, not when drawing.
-	s.zoom.computeCamera(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
+
 	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
 	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
 	if s.xmin > s.xmax {
@@ -3218,7 +3086,32 @@ func (s *System) action() {
 	if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
 		s.xmin = s.cam.minLeft
 	}
-	s.charList.xScreenBound()
+
+	// Screen bound pass 1/2: bind chars to the camera that just moved, before hit detection
+	if s.tickFrame() {
+		s.charList.screenBound()
+	}
+
+	if s.tickNextFrame() {
+		s.globalHitDetection() // This could perhaps happen during "tick frame" instead? Would need more testing
+		s.globalTick()
+	}
+
+	for i := range s.projs {
+		for _, p := range s.projs[i] {
+			p.stepAnim()
+		}
+	}
+
+	// Character intro skipping
+	if s.tickNextFrame() {
+		s.runIntroSkip()
+	}
+
+	// Screen bound pass 2/2: bind again after hit detection, since hits can move chars
+	if s.tickNextFrame() {
+		s.charList.screenBound()
+	}
 
 	// Note: Explod update must happen after hit detection. Because hit sparks are also explods
 	s.explodUpdate()
@@ -4003,12 +3896,12 @@ func (s *System) draw(x, y, scl float32) {
 		// Draw reflections on layer -1
 		if !s.gsf(GSF_globalnoshadow) {
 			if s.stage.reflection.layerno < 0 {
-				s.reflectionList.draw(x, y, scl*s.cam.BaseScale())
+				s.reflectionList.draw(x, y, scl)
 			}
 		}
 
 		// Draw character sprites with layerNo == -1
-		s.spriteList.draw(-1, false, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(-1, false, x, y, scl)
 
 		// Draw stage elements with layerNo == 0
 		if !s.gsf(GSF_nobg) {
@@ -4016,7 +3909,7 @@ func (s *System) draw(x, y, scl float32) {
 		}
 
 		// Draw character sprites with special under flag
-		s.spriteList.draw(0, true, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(0, true, x, y, scl)
 
 		// Draw fight screen layer -1
 		s.fightScreen.draw(-1)
@@ -4032,9 +3925,9 @@ func (s *System) draw(x, y, scl float32) {
 		// TODO: Make shadows render in same layers as their sources?
 		if !s.gsf(GSF_globalnoshadow) {
 			if s.stage.reflection.layerno >= 0 {
-				s.reflectionList.draw(x, y, scl*s.cam.BaseScale())
+				s.reflectionList.draw(x, y, scl)
 			}
-			s.shadowList.draw(x, y, scl*s.cam.BaseScale())
+			s.shadowList.draw(x, y, scl)
 		}
 
 		//off := s.envShake.getOffset()
@@ -4089,7 +3982,7 @@ func (s *System) draw(x, y, scl float32) {
 
 	// Draw character sprites in layer 0
 	if s.envcol_time == 0 || s.envcol_under {
-		s.spriteList.draw(0, false, x, y, scl*s.cam.BaseScale())
+		s.spriteList.draw(0, false, x, y, scl)
 		if s.envcol_time == 0 && !s.gsf(GSF_nofg) {
 			s.stage.draw(1, bgx, bgy, scl)
 		}
@@ -4105,7 +3998,7 @@ func (s *System) draw(x, y, scl float32) {
 	s.motif.draw(1)
 
 	// Draw character sprites in layer 1 (old "ontop")
-	s.spriteList.draw(1, false, x, y, scl*s.cam.BaseScale())
+	s.spriteList.draw(1, false, x, y, scl)
 
 	// Draw fight screen layer 2
 	s.fightScreen.draw(2)
@@ -7360,6 +7253,7 @@ func (es *EnvShake) getOffset() [2]float32 {
 	return es.curOffset
 }
 
+// Zoom sctrl state, which only modifies the true camera
 type ZoomEffect struct {
 	active      bool
 	time        int32
@@ -7371,8 +7265,6 @@ type ZoomEffect struct {
 	curPos      [2]float32 // Current values with lag
 	cameraBound bool
 	stageBound  bool
-	resultPos   [2]float32 // Results from the last camera computation, so screenPos doesn't need to redo it
-	resultScale float32
 }
 
 func (z *ZoomEffect) reset() {
@@ -7386,12 +7278,11 @@ func (z *ZoomEffect) reset() {
 	z.endLag = 0
 	z.cameraBound = true
 	z.stageBound = true
-	z.resultPos = [2]float32{0, 0}
-	z.resultScale = 1
 }
 
 // Step the zoom variables
-func (z *ZoomEffect) update() {
+// Runs once per game tick after the camera moves, since the bounds follow the camera
+func (z *ZoomEffect) update(x, y, scl float32) {
 	if !z.active {
 		return
 	}
@@ -7448,30 +7339,21 @@ func (z *ZoomEffect) update() {
 			z.reset()
 		}
 	}
+
+	// Keep smoothing continuous with what was actually visible, not the unclamped target
+	if z.active {
+		dx, worldY, dscl := z.boundedCamera(x, y, scl)
+		camScale := scl * sys.cam.BaseScale()
+		z.curPos[0] = (dx - x) * camScale
+		z.curPos[1] = (worldY - y/scl) * camScale
+		z.curScale = dscl / scl
+	}
 }
 
-// Camera for sys.draw(). An active zoom uses the result from the last logic frame.
-func (z *ZoomEffect) drawCamera(x, y, scl float32) (dx, dy, dscl float32) {
-	if !z.active {
-		z.resultPos, z.resultScale = [2]float32{x, y}, scl
-		return x, y, scl
-	}
-	return z.resultPos[0], z.resultPos[1], z.resultScale
-}
-
-// Compute the camera position and scale used for sys.draw()
-func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
-	dx, dy, dscl = x, y, scl
-
-	if !z.active {
-		z.resultPos, z.resultScale = [2]float32{dx, dy}, dscl
-		return
-	}
-
-	finalScale := z.curScale * scl
-
+// Zoomed camera within the bounds, with Y in world units
+func (z *ZoomEffect) boundedCamera(x, y, scl float32) (dx, worldY, dscl float32) {
 	// Scale limits
-	dscl = finalScale / sys.cam.BaseScale()
+	dscl = z.curScale * scl
 	if z.cameraBound {
 		// The zoomed view has to fit inside the unzoomed one, so it can never be wider
 		dscl = Max(dscl, scl)
@@ -7482,7 +7364,8 @@ func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
 
 	// Position limits
 	// Pos is in screen units relative to the camera center, like screen space in explods
-	dx = x + z.curPos[0]/sys.cam.Scale
+	camScale := scl * sys.cam.BaseScale()
+	dx = x + z.curPos[0]/camScale
 
 	if z.cameraBound {
 		windowHalfWidth := Max(0, sys.cam.halfWidth/scl-sys.cam.halfWidth/dscl)
@@ -7493,36 +7376,34 @@ func (z *ZoomEffect) computeCamera(x, y, scl float32) (dx, dy, dscl float32) {
 		dx = sys.cam.XBound(dscl, dx)
 	}
 
-	// Keep smoothing continuous with what was actually visible, not the unclamped target
-	z.curPos[0] = (dx - x) * sys.cam.Scale
-
 	// cam.Pos[1] is stored pre-multiplied by scale (see camera.go's boundY), unlike Pos[0].
 	// Work in world units, then re-apply the zoom's scale.
 	baseY := y / scl
-	camWorldY := baseY + z.curPos[1]/sys.cam.Scale
-
-	// The camera's Y sits on the ground line, not the screen centre, so the
-	// room above and below it isn't the same
-	above := sys.cam.GroundLevel()
-	below := float32(sys.gameHeight) - above
+	worldY = baseY + z.curPos[1]/camScale
 
 	if z.cameraBound {
 		// Keep the zoomed view inside what the unzoomed camera showed
-		slack := Max(0, 1/scl-1/dscl)
-		camWorldY = Clamp(camWorldY, baseY-above*slack, baseY+below*slack)
+		// The camera's Y sits on the ground line, not the screen centre, and zoomanchor moves that line with the scale
+		h := float32(sys.gameHeight)
+		above, zoomAbove := sys.cam.groundLevelAt(scl), sys.cam.groundLevelAt(dscl)
+		worldY = Clamp(worldY, baseY-above/scl+zoomAbove/dscl, baseY+(h-above)/scl-(h-zoomAbove)/dscl)
 	}
 
 	if z.stageBound {
-		camWorldY = sys.cam.YBound(dscl, camWorldY)
+		worldY = sys.cam.YBound(dscl, worldY)
 	}
 
-	// Same as X: smooth from what was actually visible
-	z.curPos[1] = (camWorldY - baseY) * sys.cam.Scale
-
-	dy = camWorldY * dscl
-
-	z.resultPos, z.resultScale = [2]float32{dx, dy}, dscl
 	return
+}
+
+// Camera after the zoom
+// It stores nothing, so drawing can pass the interpolated camera
+func (z *ZoomEffect) modifyCamera(x, y, scl float32) (float32, float32, float32) {
+	if !z.active {
+		return x, y, scl
+	}
+	dx, worldY, dscl := z.boundedCamera(x, y, scl)
+	return dx, worldY * dscl, dscl
 }
 
 type CharVarBackup struct {

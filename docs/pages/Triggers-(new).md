@@ -25,7 +25,11 @@ Redirects the trigger to the same player as the "P2" family of triggers (P2State
 The "P2" enemy has some notable properties:
 - If it is in state 5150 (KO), it will be ignored
 - Is the one the character will always be facing automatically (`facep2`, etc)
-- Only changes when another enemy is at least 30 pixels closer to the player, making it less erratic during team modes
+- Only switches to an enemy behind the player when it is at least 30 pixels closer, making it less erratic during team modes
+
+**Nightly build only:**
+- KO'd enemies are also ignored, even before they reach state 5150.
+- If no enemy is left, P2 becomes the last enemy to be KO'd or enter state 5150, for instance during win poses.
 
 All of these properties make `P2` the optimal enemy redirection in most cases.
 

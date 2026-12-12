@@ -2548,7 +2548,8 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 		case OC_camerapos_x:
 			sys.bcStack.PushF(sys.cam.Pos[0] / oc.localscl)
 		case OC_camerapos_y:
-			sys.bcStack.PushF((sys.cam.Pos[1] + sys.cam.aspectcorrection + sys.cam.zoomanchorcorrection) / oc.localscl)
+			zoomAnchor := sys.cam.zoomAnchorCorrection(sys.cam.Scale / sys.cam.BaseScale())
+			sys.bcStack.PushF((sys.cam.Pos[1] + sys.cam.aspectcorrection + zoomAnchor) / oc.localscl)
 		case OC_camerazoom:
 			sys.bcStack.PushF(sys.cam.Scale)
 		case OC_canrecover:
@@ -16106,13 +16107,8 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	}
 	s.reload = true // Stage will have to be reloaded if it's re-selected
 	if shouldResetCamera {
-		sys.cam.framingHistory = framingHistory{}
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
-		if sys.zScreen.active {
-			g := &sys.zScreen.ground
-			g.framingHistory = framingHistory{ywithoutbound: g.ywithoutbound, zwithoutbound: g.zwithoutbound}
-		}
 	}
 	return false
 }
@@ -16135,9 +16131,12 @@ func (sc cameraCtrl) Run(c *Char, _ []int32) bool {
 				sys.cam.FollowChar = c
 			}
 		case cameraCtrl_pos:
-			sys.cam.Pos[0] = exp[0].evalF(c) * c.localscl
+			x := exp[0].evalF(c) * c.localscl
+			// Jump without interpolating, like PosSet. Only matters for Free view
+			sys.cam.Pos[0], sys.cam.oldPos[0], sys.cam.interPos[0] = x, x, x
 			if len(exp) > 1 {
-				sys.cam.Pos[1] = exp[1].evalF(c) * c.localscl
+				y := exp[1].evalF(c) * c.localscl
+				sys.cam.Pos[1], sys.cam.oldPos[1], sys.cam.interPos[1] = y, y, y
 			}
 		case cameraCtrl_followid:
 			if cid := sys.playerID(exp[0].evalI(c)); cid != nil {

@@ -489,6 +489,10 @@ void main(void) {
 	FragColor = vec4(1.0);
 	if(useTexture){
 		FragColor = COMPAT_TEXTURE(tex, vec2(texTransform*vec3(texcoord,1)));
+		// the loader uploads textures premultiplied, so undo it so the final alpha multiply isn't applied twice
+		if(FragColor.a > 0.0){
+			FragColor.rgb /= FragColor.a;
+		}
 		// convert texture to linear space
 		FragColor.rgb = pow(FragColor.rgb,vec3(2.2));
 	}

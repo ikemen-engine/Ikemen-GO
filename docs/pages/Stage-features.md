@@ -4,7 +4,7 @@ Some stage parameters are carried over from MUGEN, but with their functionality 
 
 ## <a name="changed_camera">[Camera]</a>
 
-**Nightly build only:** On Z-axis stages that use `tensionhigh` and `tensionlow`, the camera frames the characters using their combined height and depth on screen. A character jumping at the back of the stage can increase the vertical distance to a character at the front, while a jump at the front can reduce it.
+**Nightly build only:** On Z-axis stages that use `tensionhigh` and `tensionlow`, these tensions use the characters' positions on screen, since height and depth add up there. A jump only counts once it rises above every character's standing box. If both tensions can't be met even at the widest zoom, `tensionlow` wins, so the characters on the ground stay in view.
 
 ## <a name="changed_reflection">[Reflection]</a>
 
@@ -98,7 +98,7 @@ Below are new parameters exclusive to Ikemen GO.
 
 >ZScreenTop = *margin* (float)
 
-Distance from the top edge of the screen reserved when limiting a character's Z movement. The limit uses the character's standing box, including while crouching or jumping. A positive value leaves more room above the character. Measured in stage local coordinates. Defaults to 0.
+Distance from the top edge of the screen reserved when limiting a character's Z movement. The limit uses the character's standing box, including while crouching or jumping. Jumps never change the limit, since it is measured from where the camera would be with nobody in the air. A positive value leaves more room above the character. Measured in stage local coordinates. Defaults to 0.
 
 ### <a name="new_bound_zscreenbottom">ZScreenBottom</a> (nightly build only)
 
@@ -232,7 +232,7 @@ As opposed to [`TensionVel`](Stage-features.md#new_camera_tensionvel), this will
 ### <a name="new_ztension">Ztension</a> (nightly build only)
 
 >Ztension = *ztension* (int)
->Specifies the Z distance player is from the screen edge before camera starts to move up or down.
+>Specifies how close a character's standing box can get to the Z screen limit (see [ZScreenTop](Stage-features.md#new_bound_zscreentop)) before the camera starts to move up or down. Works like `tension` does in X: if the characters are too far apart in Z to fit, the camera zooms out. Jumps don't move the camera in Z or change this zoom.
 
 ### <a name="new_ztensionvel">ZtensionVel</a> (nightly build only)
 
@@ -244,12 +244,12 @@ This parameter also affects how fast the stage camera will zoom when moving in t
 ### <a name="new_zboundtop">ZBoundTop</a> (nightly build only)
 
 >Zboundtop = *zboundtop* (int)
->Top bound of Z camera, Top is a negative number. Make it more negative if you want the camera to be able to move further in the negative Z direction.
+>Top bound of Z camera, Top is a negative number. Make it more negative if you want the camera to be able to move further in the negative Z direction. Like `boundleft` and `boundright`, the Z bounds set where the view edges are at the widest zoom, so the view never shows past them at any zoom.
 
 ### <a name="new_zboundbot">ZBoundBot</a> (nightly build only)
 
 >Zboundbot = *zboundbot* (int)
->Bot is usually a positive number. Increase it to let the camera move further in the positive Z direction.
+>Bot is usually a positive number. Increase it to let the camera move further in the positive Z direction. Works like [ZBoundTop](Stage-features.md#new_zboundtop).
 
 ### <a name="new_zautocenter">ZAutocenter</a> (nightly build only)
 
