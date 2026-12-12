@@ -706,7 +706,7 @@ trigger1 = DefenceMul > 1.0
 
 ## <a name="new_dialoguevar">DialogueVar</a> (nightly build only)
 
-Returns information about the dialogue started by the [Dialogue](State-controllers-(new).md#new_dialogue) state controller.
+Returns information about the text being typed out by the [Dialogue](State-controllers-(new).md#new_dialogue) state controller, or by [VictoryQuote](State-controllers-(changed).md#changed_victoryquote_text) on the victory screen.
 
 **Format:**
 DialogueVar(param_name)
@@ -715,9 +715,9 @@ DialogueVar(param_name)
 param_name
 The name of the parameter to check. Valid values are:
 - `cue` (string): the name of the `<cue:name>` token reached by the text typing. It's returned for one frame, then "" until the next cue. Cues reached on the same frame are returned on consecutive frames. Cues in text skipped by the player are not returned.
-- `line` (int): number of the text being shown, starting at 1. 0 when no dialogue is running.
-- `side` (int): side that is speaking, 1 or 2. 0 when no dialogue is running.
-- `playerid` (int): PlayerID of the player shown on the speaking side. -1 when no dialogue is running.
+- `line` (int): number of the text being shown, starting at 1. On the victory screen, the texts of all speaking teammates are counted one after another. 0 when no text is shown.
+- `side` (int): dialogue side that is speaking, 1 or 2. 0 on the victory screen, or when no text is shown.
+- `playerid` (int): PlayerID of the player who is speaking. -1 when no text is shown.
 - `skipped` (boolean int): 1 for one frame after the player skipped the rest of a text. Its cues aren't returned, so code that waits for them can catch up here.
 
 **Example:**

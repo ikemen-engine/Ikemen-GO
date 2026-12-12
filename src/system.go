@@ -4763,6 +4763,10 @@ func (s *System) SetupCharRoundStart() {
 					p[0].redLife = p[0].lifeMax
 				}
 				if s.roundNo == 1 {
+					p[0].winquote = -1
+					p[0].winquoteText = ""
+					p[0].winquoteTeam = -1
+					p[0].winquoteSet = false
 					if s.maxPowerMode {
 						p[0].power = p[0].powerMax
 					} else if p[0].ocd().power != -1 {

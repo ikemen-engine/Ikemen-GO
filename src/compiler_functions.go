@@ -4439,6 +4439,14 @@ func (c *CharCompiler) victoryQuote(is IniSection, sc *StateControllerBase) (Sta
 			victoryQuote_value, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "text",
+			victoryQuote_text, VT_String, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "team",
+			victoryQuote_team, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		return nil
 	})
 	return *ret, err

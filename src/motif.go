@@ -621,9 +621,11 @@ type PlayerLoseProperties struct {
 type PlayerVictoryProperties struct {
 	FaceProperties
 	Lose  PlayerLoseProperties `ini:"lose"`
+	Active FaceProperties `ini:"active"`
 	Face2 struct {
 		FaceProperties
 		Lose PlayerLoseProperties `ini:"lose"`
+		Active FaceProperties `ini:"active"`
 	}
 	Name  TextProperties `ini:"name"`
 	State []int32        `ini:"state"`
@@ -1000,6 +1002,10 @@ type VictoryScreenProperties struct {
 		TextDelay   int32      `ini:"textdelay"`
 		TextWrap    string     `ini:"textwrap" default:"w"`
 		DisplayTime int32      `ini:"displaytime"`
+		SwitchTime  int32      `ini:"switchtime" default:"30"`
+		Team        struct {
+			Enabled bool `ini:"enabled"`
+		} `ini:"team"`
 	} `ini:"winquote"`
 	Overlay OverlayProperties `ini:"overlay"`
 	Skip    struct {
@@ -3187,6 +3193,7 @@ func (m *Motif) step() {
 	if m.vi.active {
 		m.vi.step(m)
 	}
+	m.vi.speech.report()
 	if m.wi.active {
 		m.wi.step(m)
 	}
@@ -4175,7 +4182,7 @@ type MotifSpeech struct {
 }
 
 type SpeechLine struct {
-	side     int // Dialogue side
+	side     int // Dialogue side, 0 on the victory screen
 	pn       int
 	text     string
 	tokens   map[int][]SpeechToken
@@ -4431,7 +4438,7 @@ func (sp *MotifSpeech) report() {
 	sp.skipPending = false
 }
 
-// Values for the DialogueVar trigger. A nil speech means no dialogue is shown
+// Values for the DialogueVar trigger. A nil speech means no dialogue or victory quote is shown
 func (sp *MotifSpeech) varCue() string {
 	if sp == nil {
 		return ""
@@ -4471,10 +4478,13 @@ func (sp *MotifSpeech) lineOrNil() *SpeechLine {
 	return sp.line()
 }
 
-// The speech DialogueVar reads
+// The speech DialogueVar reads: the dialogue, or the victory quotes
 func (m *Motif) speech() *MotifSpeech {
 	if m.di.active {
 		return &m.di.speech
+	}
+	if m.vi.active {
+		return &m.vi.speech
 	}
 	return nil
 }
@@ -5888,10 +5898,9 @@ type MotifVictory struct {
 	counter           int32
 	endTimer          int32
 	stateDone         bool
-	text              string
-	lineFullyRendered bool
-	charDelayCounter  int32
-	typedCnt          int
+	speech            MotifSpeech
+	speakerPn         int
+	slots             map[int]*PlayerVictoryProperties
 }
 
 // victoryEntry represents one slot to render on the victory screen
@@ -5908,9 +5917,9 @@ func (vi *MotifVictory) reset(m *Motif) {
 	vi.active = false
 	vi.initialized = false
 	vi.stateDone = false
-	vi.lineFullyRendered = false
-	vi.charDelayCounter = 0
-	vi.typedCnt = 0
+	vi.speech.reset()
+	vi.speakerPn = -1
+	vi.slots = nil
 	// Victory screen uses its own typewriter logic, so disable the internal TextSprite typing.
 	m.VictoryScreen.WinQuote.TextSpriteData.textDelay = 0
 	vi.endTimer = -1
@@ -5920,6 +5929,8 @@ func (vi *MotifVictory) reset(m *Motif) {
 func (vi *MotifVictory) clearProps(props *PlayerVictoryProperties) {
 	props.AnimData = NewAnim(nil, "")
 	props.Face2.AnimData = NewAnim(nil, "")
+	props.Active.AnimData = nil
+	props.Face2.Active.AnimData = nil
 	props.Name.TextSpriteData.text = ""
 }
 
@@ -5937,6 +5948,9 @@ func (vi *MotifVictory) clear(m *Motif) {
 func (vi *MotifVictory) getVictoryQuote(m *Motif, p *Char) string {
 	if p == nil || p.playerNo < 0 || p.playerNo >= len(sys.cgi) {
 		return m.VictoryScreen.WinQuote.Text
+	}
+	if p.winquoteText != "" {
+		return p.winquoteText
 	}
 	quoteIndex := int(p.winquote)
 	playerQuotes := sys.cgi[p.playerNo].quotes
@@ -5965,6 +5979,42 @@ func (vi *MotifVictory) getVictoryQuote(m *Motif, p *Char) string {
 		return playerQuotes[quoteIndex]
 	}
 	return m.VictoryScreen.WinQuote.Text
+}
+
+// Reports whether a winning teammate also shows their quotes. Their own VictoryQuote team setting wins,
+// then the leader's, then the screenpack's
+func (vi *MotifVictory) teamQuote(m *Motif, member, leader *Char) bool {
+	if member.winquoteTeam >= 0 {
+		return member.winquoteTeam != 0
+	}
+	if leader != nil && leader.winquoteTeam >= 0 {
+		return leader.winquoteTeam != 0
+	}
+	return m.VictoryScreen.WinQuote.Team.Enabled
+}
+
+// Victory screen tokens, besides the shared ones
+func (vi *MotifVictory) parseTag(key string, side int, val string, hasVal bool) ([]interface{}, bool) {
+	if side == -1 && key == "winname" && hasVal {
+		return []interface{}{val}, true
+	}
+	return nil, false
+}
+
+func (vi *MotifVictory) applyToken(m *Motif, token SpeechToken) bool {
+	if token.param == "winname" {
+		name, _ := token.value[0].(string)
+		m.VictoryScreen.WinName.TextSpriteData.text = name
+	}
+	return true
+}
+
+// Shows whose quote is typed: winname switches to their displayname
+func (vi *MotifVictory) setSpeaker(m *Motif, pn int) {
+	vi.speakerPn = pn
+	if validPlayerNo(pn) {
+		m.VictoryScreen.WinName.TextSpriteData.text = sys.chars[pn-1][0].gi().displayname
+	}
 }
 
 // Reconstructs the list of members to render for a side
@@ -6138,34 +6188,52 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	mainSpacingY := float32(dst.Spacing[1]) * memberIdx
 	mainX := dst.Pos[0] + mainOffset[0] + mainSpacingX
 	mainY := dst.Pos[1] + mainOffset[1] + mainSpacingY
-	dst.AnimData = victoryPortraitAnim(
-		sc, e.cn, face,
-		targetAnim, targetSpr,
-		dst.Localcoord, dst.Layerno, dst.Facing,
-		mainScale, dst.Xshear, dst.Angle, dst.XAngle,
-		dst.YAngle, dst.Projection, dst.Focallength,
-		dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
-		dst.Window, mainX, mainY,
-		dst.ApplyPal || e.c == nil,
-		e.pal, faceBrightness, e.c,
-	)
+	mainAnim := func(portrait SelectPortrait, anims, sprs []int32) *Anim {
+		return victoryPortraitAnim(
+			sc, e.cn, portrait,
+			anims, sprs,
+			dst.Localcoord, dst.Layerno, dst.Facing,
+			mainScale, dst.Xshear, dst.Angle, dst.XAngle,
+			dst.YAngle, dst.Projection, dst.Focallength,
+			dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
+			dst.Window, mainX, mainY,
+			dst.ApplyPal || e.c == nil,
+			e.pal, faceBrightness, e.c,
+		)
+	}
+	dst.AnimData = mainAnim(face, targetAnim, targetSpr)
 	// Face2
 	face2Offset, face2Scale := face2.transform(dst.Face2.Offset, dst.Face2.Scale)
 	face2SpacingX := float32(dst.Face2.Spacing[0]) * memberIdx
 	face2SpacingY := float32(dst.Face2.Spacing[1]) * memberIdx
 	face2X := dst.Pos[0] + face2Offset[0] + face2SpacingX
 	face2Y := dst.Pos[1] + face2Offset[1] + face2SpacingY
-	dst.Face2.AnimData = victoryPortraitAnim(
-		sc, e.cn, face2,
-		targetFace2Anim, targetFace2Spr,
-		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
-		face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
-		dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
-		dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
-		dst.Face2.Window, face2X, face2Y,
-		dst.Face2.ApplyPal || e.c == nil,
-		e.pal, face2Brightness, e.c,
-	)
+	face2Anim := func(portrait SelectPortrait, anims, sprs []int32) *Anim {
+		return victoryPortraitAnim(
+			sc, e.cn, portrait,
+			anims, sprs,
+			dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
+			face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
+			dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
+			dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
+			dst.Face2.Window, face2X, face2Y,
+			dst.Face2.ApplyPal || e.c == nil,
+			e.pal, face2Brightness, e.c,
+		)
+	}
+	dst.Face2.AnimData = face2Anim(face2, targetFace2Anim, targetFace2Spr)
+
+	// Active portraits, placed like the normal ones. Only winners speak
+	dst.Active.AnimData, dst.Face2.Active.AnimData = nil, nil
+	if isLoser || e.c == nil {
+		return
+	}
+	if animListSet(dst.Active.Anim) || len(sprList(dst.Active.Spr)) > 0 {
+		dst.Active.AnimData = mainAnim(SelectPortrait{}, dst.Active.Anim, dst.Active.Spr)
+	}
+	if animListSet(dst.Face2.Active.Anim) || len(sprList(dst.Face2.Active.Spr)) > 0 {
+		dst.Face2.Active.AnimData = face2Anim(SelectPortrait{}, dst.Face2.Active.Anim, dst.Face2.Active.Spr)
+	}
 }
 
 func (vi *MotifVictory) isEnabled() bool {
@@ -6211,8 +6279,12 @@ func (vi *MotifVictory) init(m *Motif) {
 	if m.VictoryScreen.KeepSide.Enabled && sys.winnerTeam() == 2 {
 		wSlots, lSlots = lSlots, wSlots
 	}
+	vi.slots = make(map[int]*PlayerVictoryProperties)
 	for i := 0; i < len(wEntries) && i < len(wSlots); i++ {
 		vi.applyEntry(wSlots[i], wEntries[i], false)
+		if wEntries[i].c != nil {
+			vi.slots[wEntries[i].c.playerNo+1] = wSlots[i]
+		}
 	}
 	for i := 0; i < len(lEntries) && i < len(lSlots); i++ {
 		vi.applyEntry(lSlots[i], lEntries[i], true)
@@ -6222,13 +6294,21 @@ func (vi *MotifVictory) init(m *Motif) {
 	if len(wEntries) > 0 {
 		leader = wEntries[0].c
 	}
-	vi.text = vi.getVictoryQuote(m, leader)
-
-	m.VictoryScreen.WinName.TextSpriteData.text = ""
+	// The leader's quotes first, then those of teammates who ran VictoryQuote, in team order
+	leaderPn := -1
 	if leader != nil {
-		// Displays only the winner’s name regardless of team side or player number
-		m.VictoryScreen.WinName.TextSpriteData.text = leader.gi().displayname
+		leaderPn = leader.playerNo + 1
 	}
+	vi.speech.add(vi.getVictoryQuote(m, leader), leaderPn, 0, vi.parseTag)
+	for _, e := range wEntries[Min(1, len(wEntries)):] {
+		if e.c != nil && e.c.winquoteSet && vi.teamQuote(m, e.c, leader) {
+			vi.speech.add(vi.getVictoryQuote(m, e.c), e.c.playerNo+1, 0, vi.parseTag)
+		}
+	}
+
+	// Displays only the speaking winner's name regardless of team side or player number
+	m.VictoryScreen.WinName.TextSpriteData.text = ""
+	vi.setSpeaker(m, leaderPn)
 	m.VictoryBgDef.BGDef.Reset()
 
 	if sys.winnerTeam() == 1 {
@@ -6297,7 +6377,6 @@ func (vi *MotifVictory) step(m *Motif) {
 	}
 	cancelPressed := sys.esc || sys.uiRawInput(m.VictoryScreen.Cancel.Key, -1)
 	skipPressed := sys.uiRawInput(m.VictoryScreen.Skip.Key, -1)
-	prevLineFullyRendered := vi.lineFullyRendered
 
 	m.VictoryScreen.P1.AnimData.Update(false)
 	m.VictoryScreen.P2.AnimData.Update(false)
@@ -6317,50 +6396,38 @@ func (vi *MotifVictory) step(m *Motif) {
 	m.VictoryScreen.P7.Face2.AnimData.Update(false)
 	m.VictoryScreen.P8.Face2.AnimData.Update(false)
 
-	// don't start processing the winquote until the global timer exceeds winquote.displaytime if it is set
-	// otherwise continue as normal
-	if (m.VictoryScreen.WinQuote.DisplayTime > 0 && vi.counter > m.VictoryScreen.WinQuote.DisplayTime) ||
-		(m.VictoryScreen.WinQuote.DisplayTime <= 0) {
-		// First press of Skip: fast-forward the text, but do NOT start fadeout yet.
-		if skipPressed && !prevLineFullyRendered {
-			totalRunes := utf8.RuneCountInString(vi.text)
-			vi.typedCnt = totalRunes
-			vi.lineFullyRendered = true
-			vi.charDelayCounter = 0
+	if slot := vi.slots[vi.speakerPn]; slot != nil {
+		for _, a := range []*Anim{slot.Active.AnimData, slot.Face2.Active.AnimData} {
+			if a != nil {
+				a.Update(false)
+			}
 		}
-
-		// While we haven't finished typing the quote, keep revealing characters
-		// regardless of the global time limit. Fadeout will only start once the
-		// line is fully rendered (see logic below).
-		if !vi.lineFullyRendered {
-			StepTypewriter(
-				vi.text,
-				&vi.typedCnt,
-				&vi.charDelayCounter,
-				&vi.lineFullyRendered,
-				float32(m.VictoryScreen.WinQuote.TextDelay),
-			)
-		}
-	} else if m.VictoryScreen.WinQuote.DisplayTime > 0 && vi.counter > m.VictoryScreen.WinQuote.DisplayTime {
-		vi.typedCnt = 0
-		vi.charDelayCounter = 0
-		vi.lineFullyRendered = false
 	}
 
-	// Clamp typedLen so it doesn't exceed the line length
-	totalRunes := utf8.RuneCountInString(vi.text)
-	typedLen := vi.typedCnt
-	if typedLen > totalRunes {
-		typedLen = totalRunes
+	// Don't start typing the quotes until the global timer exceeds winquote.displaytime, if it is set.
+	// Every quote but the last moves on by itself after winquote.switchtime
+	if m.VictoryScreen.WinQuote.DisplayTime <= 0 || vi.counter > m.VictoryScreen.WinQuote.DisplayTime {
+		switchTime := m.VictoryScreen.WinQuote.SwitchTime
+		if vi.speech.onLastLine() {
+			switchTime = -1
+		}
+		vi.speech.step(float32(m.VictoryScreen.WinQuote.TextDelay), switchTime, skipPressed,
+			func(t SpeechToken) bool { return vi.applyToken(m, t) })
 	}
 
-	m.VictoryScreen.WinQuote.TextSpriteData.wrapText(vi.text, typedLen)
+	// Keep showing the last quote after it's done
+	if line := vi.speech.line(); line != nil {
+		if line.pn != vi.speakerPn {
+			vi.setSpeaker(m, line.pn)
+		}
+		m.VictoryScreen.WinQuote.TextSpriteData.wrapText(line.text, vi.speech.typedLen())
+	}
 	m.VictoryScreen.WinQuote.TextSpriteData.Update()
 
-	// Decide when to start fadeout: Cancel key / Skip key / Time limit
+	// Decide when to start fadeout: Cancel key, skipping past the last quote, or the time limit once it's fully shown
 	if vi.endTimer == -1 {
-		userInterrupt := cancelPressed || (skipPressed && prevLineFullyRendered)
-		timeUp := vi.lineFullyRendered && vi.counter >= m.VictoryScreen.Time
+		userInterrupt := cancelPressed || vi.speech.done()
+		timeUp := vi.speech.onLastLine() && vi.speech.fullyRendered && vi.counter >= m.VictoryScreen.Time
 
 		if userInterrupt || timeUp {
 			startFadeOut(m.VictoryScreen.FadeOut.FadeData, m.fadeOut, false, m.fadePolicy)
@@ -6416,13 +6483,24 @@ func (vi *MotifVictory) draw(m *Motif, layerno int16) {
 	if layerno <= 1 {
 		m.VictoryBgDef.BGDef.Draw(int32(layerno), 0, 0, 1)
 	}
+	// The speaker's active portraits replace the normal ones while their quote is typed
+	activeSlot := vi.slots[vi.speakerPn]
+	if !vi.speech.talking() {
+		activeSlot = nil
+	}
+	face := func(normal, active *Anim, p *PlayerVictoryProperties) *Anim {
+		if p == activeSlot && active != nil && active.anim != nil {
+			return active
+		}
+		return normal
+	}
 	// Face2 portraits
 	for _, s := range slots {
-		s.p.Face2.AnimData.Draw(layerno)
+		face(s.p.Face2.AnimData, s.p.Face2.Active.AnimData, s.p).Draw(layerno)
 	}
 	// Face portraits
 	for _, s := range slots {
-		s.p.AnimData.Draw(layerno)
+		face(s.p.AnimData, s.p.Active.AnimData, s.p).Draw(layerno)
 	}
 	// Name
 	m.VictoryScreen.P1.Name.TextSpriteData.Draw(layerno)

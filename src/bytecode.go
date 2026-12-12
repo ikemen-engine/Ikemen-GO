@@ -12954,6 +12954,8 @@ type victoryQuote StateControllerBase
 
 const (
 	victoryQuote_value byte = iota
+	victoryQuote_text
+	victoryQuote_team
 	victoryQuote_redirectid
 )
 
@@ -12964,14 +12966,24 @@ func (sc victoryQuote) Run(c *Char, _ []int32) bool {
 	}
 
 	var v int32 = -1
+	var t string
+	team := int32(-1)
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case victoryQuote_value:
 			v = exp[0].evalI(c)
+		case victoryQuote_text:
+			t = exp[0].evalS(c)
+		case victoryQuote_team:
+			team = Btoi(exp[0].evalB(c))
 		}
 		return true
 	})
+	// Each call replaces the previous one
 	crun.winquote = v
+	crun.winquoteText = t
+	crun.winquoteTeam = team
+	crun.winquoteSet = true
 	return false
 }
 

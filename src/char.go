@@ -4059,6 +4059,9 @@ type Char struct {
 	ownpal               bool
 	ownProjectile        bool
 	winquote             int32
+	winquoteText         string
+	winquoteTeam         int32 // -1 when VictoryQuote didn't set team
+	winquoteSet          bool  // VictoryQuote ran during this match
 	movelist             int32
 	memberNo             int
 	selectNo             int
@@ -4164,6 +4167,7 @@ func (c *Char) init(n int, idx int) {
 		facing:      1,
 		minus:       3,
 		winquote:    -1,
+		winquoteTeam: -1,
 		movelist:    0,
 		zScale:      1,
 		//aimg:          *newAfterImage(),

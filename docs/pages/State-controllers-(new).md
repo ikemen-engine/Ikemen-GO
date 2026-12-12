@@ -517,7 +517,7 @@ The look and timing of the dialogue come from the screenpack's `[Dialogue Info]`
 **Nightly build only:**
 Tokens use `:` instead of `=`, and the tokens that acted on players were removed. See [Updating to 1.1](Updating-to-1.1.md#char_sctrl_dialogue).
 
-Tokens go inside the text in `<>` brackets. `<speaker>` and `<side>` apply to the whole text, so they go at the start of it, before any other token or letter, and once each. The other tokens take effect when the typing reaches them. In tokens starting with `pX`, X is the side (1 or 2). They are named after the `[Dialogue Info]` parameters they change.
+Tokens go inside the text in `<>` brackets. `<speaker>` and `<side>` apply to the whole text, so they go at the start of it, before any other token or letter, and once each. The other tokens take effect when the typing reaches them. In tokens starting with `pX`, X is the side (1 or 2). They are named after the `[Dialogue Info]` parameters they change. `<wait>`, `<clear>` and `<cue>` also work in [VictoryQuote](State-controllers-(changed).md#changed_victoryquote_text) texts.
 
 | Token | Changes | Example |
 | --- | --- | --- |
