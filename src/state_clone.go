@@ -1,8 +1,8 @@
 package main
 
 import (
-	"slices"
 	"golang.org/x/exp/maps"
+	"slices"
 )
 
 type Copyable[T any] interface {
