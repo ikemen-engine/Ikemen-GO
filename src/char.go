@@ -182,20 +182,24 @@ func (dc *DebugClsn) Add(boxes []ClsnFinal, x, y, facing, localscl, zpos, zScale
 		return
 	}
 
+	camX, camY, camScl := sys.cam.renderView()
+
 	// Follow the char's Z perspective when enabled. Disabled keeps boxes flat and data accurate
 	if sys.cfg.Debug.ClsnPerspective && sys.zEnabled() {
-		pos := sys.drawposXYfromZ([2]float32{x, y}, localscl, zpos, zScale)
+		pos := sys.drawposXYfromZ([2]float32{x, y}, localscl, zpos, zScale, camX)
 		x, y = pos[0], pos[1]
 	} else {
 		zScale = 1
 	}
 
 	// Apply camera transform
-	x = (x - sys.cam.Pos[0]) * sys.cam.Scale
-	y = (y*sys.cam.Scale - sys.cam.Pos[1]) + sys.cam.GroundLevel()
+	scl := camScl * sys.cam.BaseScale()
+	camOffset := sys.cam.offsetAt(camScl)
+	x = camOffset[0] + (x-camX)*scl
+	y = sys.cam.groundLevelAt(camScl) + camOffset[1] + y*scl - camY
 
-	xs := sys.cam.Scale * zScale
-	ys := sys.cam.Scale * zScale
+	xs := scl * zScale
+	ys := scl * zScale
 
 	for _, box := range boxes {
 		left := box.rect[0]
@@ -2198,14 +2202,22 @@ func (e *Explod) flagForRemoval() {
 }
 
 // Offset added to the explod's position for drawing
-func (e *Explod) drawOffset() [3]float32 {
+func (e *Explod) drawOffset(interpolate bool) [3]float32 {
 	off := e.relativePos
 	// Left and right pos types change relative position depending on stage camera zoom and game width
-	if e.space == Space_stage {
+	if e.space == Space_stage && (e.postype == PT_Left || e.postype == PT_Right) {
+		// TODO: A shared helper would cut the repetition in these functions, but the explicit choice is easier to read
+		var scl float32
+		if interpolate {
+			_, _, scl = sys.cam.renderView()
+		} else {
+			_, _, scl = sys.cam.logicView()
+		}
+		camScale := scl * sys.cam.BaseScale()
 		if e.postype == PT_Left {
-			off[0] = off[0] / sys.cam.Scale
-		} else if e.postype == PT_Right {
-			off[0] = (off[0] + float32(sys.gameWidth)) / sys.cam.Scale
+			off[0] = off[0] / camScale
+		} else {
+			off[0] = (off[0] + float32(sys.gameWidth)) / camScale
 		}
 	}
 	for i := range off {
@@ -2286,10 +2298,7 @@ func (e *Explod) update() {
 			// Logic stays on the tick position so movement doesn't depend on game speed
 			// Only the drawn position is interpolated
 			e.pos = e.newPos
-			spd := sys.tickInterpolation()
-			for i := range drawPos {
-				drawPos[i] = e.newPos[i] - (e.newPos[i]-e.oldPos[i])*(1-spd)
-			}
+			drawPos = sys.interpolatePos(e.oldPos, e.newPos)
 			interpolated = true
 		}
 	}
@@ -2353,7 +2362,7 @@ func (e *Explod) update() {
 	if !interpolated {
 		drawPos = e.pos
 	}
-	off := e.drawOffset()
+	off := e.drawOffset(true)
 	e.interPos = [3]float32{drawPos[0] + off[0], drawPos[1] + off[1], drawPos[2] + off[2]}
 
 	//if e.space == Space_screen && e.bindtime == 0 {
@@ -2436,12 +2445,6 @@ func (e *Explod) update() {
 		e.setAllPosY(e.pos[1])
 		e.setAllPosZ(e.pos[2])
 	}
-
-	// PalFX and Explod interpolation state advance on the tickFrame() phase,
-	// which is the phase used by PalFX.tickTimers().
-	if !e.pauseBool && sys.tickFrame() {
-
-	}
 }
 
 // Build the explod's sprite data at the given position
@@ -2503,7 +2506,13 @@ func (e *Explod) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 	// Apply Z axis perspective
 	if e.space == Space_stage && sys.zEnabled() {
 		zscale = sys.updateZScale(pos3[2], e.localscl)
-		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		drawpos = sys.drawposXYfromZ(drawpos, e.localscl, pos3[2], zscale, camX)
 	}
 
 	// Calculate base scale
@@ -2566,7 +2575,7 @@ func (e *Explod) recordAfterImage() {
 		return
 	}
 	e.aimg.shaderInherit = e.customShader.afterimage
-	off := e.drawOffset()
+	off := e.drawOffset(false)
 	tickPos := [3]float32{e.pos[0] + off[0], e.pos[1] + off[1], e.pos[2] + off[2]}
 	e.aimg.record(e.spriteData(tickPos, false), !e.pauseBool,
 		e.ignorehitpause && (e.supermovetime != 0 || e.pausemovetime != 0))
@@ -3085,10 +3094,7 @@ func (p *Projectile) update() {
 			p.pos = [...]float32{p.pos[0] + p.velocity[0]*p.facing, p.pos[1] + p.velocity[1], p.pos[2] + p.velocity[2]}
 			p.interPos = [...]float32{p.pos[0], p.pos[1], p.pos[2]}
 		}
-		spd := sys.tickInterpolation()
-		for i := 0; i < 3; i++ {
-			p.interPos[i] = p.pos[i] - (p.pos[i]-p.oldPos[i])*(1-spd)
-		}
+		p.interPos = sys.interpolatePos(p.oldPos, p.pos)
 		if sys.tickNextFrame() {
 			p.oldPos = p.pos
 			for i := range p.velocity {
@@ -3445,7 +3451,13 @@ func (p *Projectile) spriteData(pos3 [3]float32, interpolate bool) *SpriteData {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		pos = sys.drawposXYfromZ(pos, p.localscl, pos3[2], p.zScale, camX)
 	}
 
 	rot := p.rot
@@ -4010,13 +4022,9 @@ type Char struct {
 	hitdefTargetsBuffer []int32
 	enemyNearList       []int32    // Enemies retrieved by EnemyNear
 	p2EnemyList         []int32    // Enemies retrieved by P2, P4, P6 and P8
-	p2EnemyBackup       int32      // Backup of last valid P2 enemy
 	pos                 [3]float32 // The true position
 	interPos            [3]float32 // Interpolated position. For the visuals when game and logic speed are different
 	oldPos              [3]float32 // The previous position from where interpolation started
-	zScreenOldZ         float32
-	zScreenOldValid     bool
-	zScreenOldVisible   bool
 	vel                 [3]float32
 	facing              float32
 	fbFlip              bool
@@ -5449,6 +5457,14 @@ func (c *Char) setSCF(scf SystemCharFlag, on bool) {
 		c.releaseLinks()
 	}
 
+	// Track the last char of each side to drop out of the P2 list by KO or state 5150, so its enemies can still use it as P2
+	// Mugen seems to do something similar, but only for the sake of auto turning before win poses
+	// Other ways of leaving play (standby, disabled, side change) don't need tracking, since the P2 fallback rejects those players anyway
+	if on && scf&(SCF_ko|SCF_over_ko) != 0 && c.systemFlag&(SCF_ko|SCF_over_ko) == 0 &&
+		c.isPlayerType() && (c.teamside == 0 || c.teamside == 1) {
+		sys.p2Backups[c.teamside] = c.id
+	}
+
 	if on {
 		c.systemFlag |= scf
 	} else {
@@ -5456,7 +5472,7 @@ func (c *Char) setSCF(scf SystemCharFlag, on bool) {
 	}
 
 	// Clear enemy lists if changing flags that affect them
-	if c.isPlayerType() && scf&(SCF_disabled|SCF_over_ko|SCF_standby) != 0 {
+	if c.isPlayerType() && scf&(SCF_disabled|SCF_ko|SCF_over_ko|SCF_standby) != 0 {
 		sys.charList.enemyNearChanged = true
 	}
 }
@@ -5769,15 +5785,24 @@ func (c *Char) enemyNearTrigger(n int32) *Char {
 
 // Get the "P2" enemy reference
 func (c *Char) p2() *Char {
-	p := sys.charList.enemyNear(c, 0, true)
-
-	// Cache the last valid P2 enemy ID
-	// Mugen seems to do this for the sake of auto turning before win poses
-	if p != nil {
-		c.p2EnemyBackup = p.id
+	if p := sys.charList.enemyNear(c, 0, true); p != nil {
+		return p
 	}
 
-	return p
+	// If no enemy is a valid P2, fall back to the last enemy to be KO'd or enter state 5150
+	// This allows P2 to stay defined during typical win poses, unlike Mugen
+	// We used to make a backup of P2 here. Bad idea because Lua also calls this and that could desync replays with debug enabled
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/4236
+	if c.teamside == 0 || c.teamside == 1 {
+		if b := sys.playerID(sys.p2Backups[c.teamside^1]); b != nil {
+			// It may have since tagged out or changed sides, so check if it's still an enemy
+			if c.isEnemyOf(b) {
+				return b
+			}
+		}
+	}
+
+	return nil
 }
 
 func (c *Char) playerIDTrigger(id int32, log bool) *Char {
@@ -6677,14 +6702,16 @@ func (c *Char) roundsWon() int32 {
 // But we need them to do more or less the same for backward compatibility
 // Perhaps Ikemen could have some new trigger that did return the rendering position of the chars
 func (c *Char) screenPosX() float32 {
-	scaledOffset := sys.cam.Offset[0] / sys.zoom.resultScale
-	camLeft := sys.zoom.resultPos[0] - scaledOffset - sys.cam.halfWidth/sys.zoom.resultScale
+	x, _, scl := sys.cam.logicView()
+	scaledOffset := sys.cam.Offset[0] / scl
+	camLeft := x - scaledOffset - sys.cam.halfWidth/scl
 	return c.pos[0] - camLeft/c.localscl
 }
 
 func (c *Char) screenPosY() float32 {
+	_, y, scl := sys.cam.logicView()
 	groundRef := sys.cam.GroundLevel() + sys.cam.Offset[1]
-	camTop := (sys.zoom.resultPos[1] - groundRef) / sys.zoom.resultScale
+	camTop := (y - groundRef) / scl
 	return c.pos[1] - camTop/c.localscl
 }
 
@@ -7112,15 +7139,7 @@ func (c *Char) updateFBFlip() {
 
 // Check if P2 enemy is behind the player and the player is allowed to face them
 func (c *Char) shouldFaceP2() bool {
-	// Face P2 normally
 	e := c.p2()
-
-	// If P2 was not found, fall back to the last valid one
-	// Maybe this should only happen during win poses?
-	if e == nil {
-		e = sys.playerID(c.p2EnemyBackup)
-	}
-
 	if e != nil && !e.asf(ASF_noturntarget) {
 		distX := c.rdDistX(e, c).ToF()
 		if sys.zEnabled() {
@@ -10669,9 +10688,7 @@ func (c *Char) zDepthBound() {
 			c.setPosZ(posz, true)
 		}
 	}
-	if sys.zScreen.ready && sys.zScreenEnabled() {
-		c.zScreenBound(sys.groundView().zScreenLimits())
-	}
+	c.zScreenBound()
 }
 
 func (c *Char) clampDepth(localZ float32) float32 {
@@ -10685,14 +10702,14 @@ func (c *Char) clampDepth(localZ float32) float32 {
 }
 
 func (c *Char) usesZScreenBound() bool {
-	return c.csf(CSF_zscreenbound) && (!c.customBounds.Z.Enabled || c.customBounds.Z.CameraBound) && !c.csf(CSF_destroy) &&
-		!c.scf(SCF_disabled) && !c.scf(SCF_standby) && c.localscl > 0 &&
-		IsFinite(c.pos[2]*c.localscl)
+	return c.csf(CSF_zscreenbound) && sys.zEnabled() && sys.cam.View == Fighting_View &&
+		(!c.customBounds.Z.Enabled || c.customBounds.Z.CameraBound) &&
+		!c.csf(CSF_destroy) && !c.scf(SCF_disabled) && !c.scf(SCF_standby)
 }
 
+// Top and bottom of the standing box on screen at the given Z
 // Use the standing box for consistent Z screen limits across stances
-func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
-	localZ := worldZ / c.localscl
+func (c *Char) zScreenBodyBounds(localZ float32) (top, bottom float32) {
 	depthScale := sys.updateZScale(localZ, c.localscl)
 	base := sys.cam.BaseScale()
 	top = Min(0, Min(c.size.standbox[1], c.size.standbox[3])) * c.baselocalscl
@@ -10701,74 +10718,48 @@ func (c *Char) zScreenBodyBounds(worldZ float32) (top, bottom float32) {
 		sys.drawposYfromZ(bottom, c.localscl, localZ, depthScale) * base
 }
 
-func (c *Char) zScreenPreviousZ() float32 {
-	z := c.zScreenOldZ
-	if c.csf(CSF_depthbound) {
-		top, bottom := c.customBounds.depthLimits()
-		min, max := top+c.depthEdge[0]*c.localscl, bottom-c.depthEdge[1]*c.localscl
-		if min > max && c.customBounds.Z.Enabled && sys.zEnabled() {
-			return min/2 + max/2
-		}
-		z = Clamp(z, min, max)
+// Z counterpart of xScreenBound
+// Keeps the standing box between the screen limits, which ignore jumps
+func (c *Char) zScreenBound() {
+	if !c.usesZScreenBound() {
+		return
 	}
-	return z
-}
 
-func (c *Char) zScreenBound(minY, maxY float32) bool {
-	if !c.zScreenOldValid || !c.usesZScreenBound() {
-		return false
-	}
-	oldZ := c.zScreenPreviousZ()
-	z := c.zScreenLimit(oldZ, c.pos[2]*c.localscl, minY, maxY) / c.localscl
-	if c.csf(CSF_depthbound) {
-		z = c.clampDepth(z)
-	}
-	if z != c.pos[2] {
-		c.setPosZ(z, true)
-		c.zScale = sys.updateZScale(z, c.localscl)
-		return true
-	}
-	return false
-}
+	z := c.pos[2]
+	minY, maxY := sys.zScreenLimits()
 
-// Limit a Z step to the part that fits between the screen margins
-func (c *Char) zScreenLimit(oldZ, nextZ, minY, maxY float32) float32 {
-	if oldZ == nextZ || !IsFinite(oldZ) || !IsFinite(nextZ) {
-		return nextZ
+	// Like xScreenBound, clamp to the Z range where the standing box fits
+	// Its edges move linearly with Z, so one step of Z gives the exact slope
+	top, bottom := c.zScreenBodyBounds(z)
+	top2, bottom2 := c.zScreenBodyBounds(z + 1)
+
+	// Each edge can move either way with Z, so the limit sits on the side its slope points to
+	lo, hi := float32(math.Inf(-1)), float32(math.Inf(1))
+	if d := top2 - top; d > 0 {
+		lo = Max(lo, z+(minY-top)/d)
+	} else if d < 0 {
+		hi = Min(hi, z+(minY-top)/d)
 	}
-	top, bottom := c.zScreenBodyBounds(nextZ)
-	if top >= minY && bottom <= maxY {
-		return nextZ
+	if d := bottom2 - bottom; d > 0 {
+		hi = Min(hi, z+(maxY-bottom)/d)
+	} else if d < 0 {
+		lo = Max(lo, z+(maxY-bottom)/d)
 	}
-	oldTop, oldBottom := c.zScreenBodyBounds(oldZ)
-	lo, hi := Min(oldZ, nextZ), Max(oldZ, nextZ)
-	start, end := lo, hi
-	// Intersect the movement interval with each screen edge
-	clip := func(before, after float32) bool {
-		if oldZ > nextZ {
-			before, after = after, before
-		}
-		if before < 0 && after < 0 {
-			return false
-		}
-		if before < 0 || after < 0 {
-			cross := lo + (hi-lo)*before/(before-after)
-			if before < 0 {
-				start = Max(start, cross)
-			} else {
-				end = Min(end, cross)
-			}
-		}
-		return true
+
+	// If the box can't fit, Min(Max()) settles on the bottom limit instead of alternating like Clamp would
+	newz := Min(Max(z, lo), hi)
+
+	// The stage depth limits win if the screen correction overshoots them
+	if newz != z && c.csf(CSF_depthbound) {
+		newz = c.clampDepth(newz)
 	}
-	if clip(oldTop-minY, top-minY) && clip(maxY-oldBottom, maxY-bottom) && start <= end {
-		return Clamp(nextZ, start, end)
+
+	// Leave unclamped chars alone, since setPosZ resets interpolation
+	if newz != z {
+		c.setPosZ(newz, true)
+		// Z scale is otherwise only refreshed right after movement, which already happened this tick
+		c.zScale = sys.updateZScale(newz, c.localscl)
 	}
-	// If no part of the step fits, allow movement that does not increase overflow.
-	if Max(0, minY-top)+Max(0, bottom-maxY) <= Max(0, minY-oldTop)+Max(0, oldBottom-maxY) {
-		return nextZ
-	}
-	return oldZ
 }
 
 func (c *Char) xPlatformBound(pxmin, pxmax float32) {
@@ -13363,7 +13354,7 @@ func (c *Char) actionFinish() {
 	c.minus = 2
 }
 
-func (c *Char) track(cam fightFraming, pos [3]float32) {
+func (c *Char) track() {
 	if !c.trackableByCamera() {
 		return
 	}
@@ -13373,19 +13364,6 @@ func (c *Char) track(cam fightFraming, pos [3]float32) {
 	//	c.interPos[0] = Clamp(c.interPos[0], min+sys.xmin/c.localscl, max+sys.xmax/c.localscl)
 	//}
 
-	if c.zScreenOldVisible && sys.zScreenEnabled() && c.usesZScreenBound() {
-		z := pos[2] * c.localscl
-		if !c.csf(CSF_movecamera_z) {
-			z = c.zScreenPreviousZ()
-		}
-		top, bottom := c.zScreenBodyBounds(z)
-		air := float32(0)
-		if c.csf(CSF_movecamera_y) {
-			air = pos[1] * c.localscl * c.zScale * cam.BaseScale()
-		}
-		cam.bodyBounds.track(top, bottom, air)
-	}
-
 	// X axis
 	if c.csf(CSF_movecamera_x) {
 		edgeleft, edgeright := -c.widthEdge[1], c.widthEdge[0]
@@ -13393,8 +13371,8 @@ func (c *Char) track(cam fightFraming, pos [3]float32) {
 			edgeleft, edgeright = -edgeright, -edgeleft
 		}
 
-		charleft := pos[0]*c.localscl + edgeleft*c.localscl
-		charright := pos[0]*c.localscl + edgeright*c.localscl
+		charleft := c.pos[0]*c.localscl + edgeleft*c.localscl
+		charright := c.pos[0]*c.localscl + edgeright*c.localscl
 		canmove := c.acttmp > 0 && !c.csf(CSF_posfreeze) && c.bindOnAxis(0) == nil
 		// Camera velocity follows the char, or its binder if it can't move on its own
 		bc := sys.playerID(c.bindTo.id)
@@ -13404,45 +13382,35 @@ func (c *Char) track(cam fightFraming, pos [3]float32) {
 		} else if bc != nil {
 			vel = bc.vel[0] * bc.localscl * bc.facing
 		}
-		if charleft < cam.leftest {
-			cam.leftest = charleft
-			cam.leftestvel = vel
+		if charleft < sys.cam.leftest {
+			sys.cam.leftest = charleft
+			sys.cam.leftestvel = vel
 		}
-		if charright > cam.rightest {
-			cam.rightest = charright
-			cam.rightestvel = vel
+		if charright > sys.cam.rightest {
+			sys.cam.rightest = charright
+			sys.cam.rightestvel = vel
 		}
 	}
 
 	// Y axis
-	moveY := c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0)
-	if moveY {
-		cam.highest = Min(pos[1]*c.localscl, cam.highest)
-		cam.lowest = Max(pos[1]*c.localscl, cam.lowest)
+	if c.csf(CSF_movecamera_y) && !math.IsInf(float64(c.pos[1]), 0) {
+		sys.cam.highest = Min(c.pos[1]*c.localscl, sys.cam.highest)
+		sys.cam.lowest = Max(c.pos[1]*c.localscl, sys.cam.lowest)
 		//sys.cam.Pos[1] = 0 // This doesn't seem necessary in the current state of the code
 		// Mugen ignores characters that have infinite position
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/1917
 	}
 	// Z axis
-	moveZ := c.csf(CSF_movecamera_z) && !math.IsInf(float64(c.pos[2]), 0)
-	if moveZ {
-		cam.zfrontest = Min(pos[2]*c.localscl, cam.zfrontest)
-		cam.zbackest = Max(pos[2]*c.localscl, cam.zbackest)
-	}
-	if cam.ytensionenable && sys.zEnabled() && (moveY || moveZ) {
-		y, z := float32(0), float32(0)
-		if moveY {
-			y = pos[1] * c.localscl
+	if c.csf(CSF_movecamera_z) && sys.zEnabled() {
+		top, bottom := c.zScreenBodyBounds(c.pos[2])
+		sys.cam.standtop = Min(top, sys.cam.standtop)
+		sys.cam.standbottom = Max(bottom, sys.cam.standbottom)
+		var jump float32
+		if c.csf(CSF_movecamera_y) {
+			// Jumps appear scaled by depth, like the standing box
+			jump = Max(-c.pos[1]*c.localscl*c.zScale*sys.cam.BaseScale(), 0)
 		}
-		if moveZ {
-			z = pos[2]
-		}
-		framingY := sys.drawposYfromZ(y, c.localscl, z, c.zScale)
-		if !moveZ {
-			// A Y-only tracker follows height relative to the existing Z camera.
-			framingY += cam.zwithoutbound
-		}
-		cam.trackYZFraming(framingY*cam.BaseScale(), moveY, moveZ)
+		sys.cam.jumptop = Min(top-jump, sys.cam.jumptop)
 	}
 }
 
@@ -13998,8 +13966,11 @@ func (c *Char) cueDebugDraw() {
 	// Prepare information for debug text
 	if sys.debugDisplay {
 		// Add debug Clsn text
-		x = (x-sys.cam.Pos[0])*sys.cam.Scale + ((320-float32(sys.gameWidth))/2 + 1) + float32(sys.gameWidth)/2
-		y = (y*sys.cam.Scale - sys.cam.Pos[1]) + sys.cam.GroundLevel() + 1 // "1" is just for spacing
+		camX, camY, camScl := sys.cam.renderView()
+		scl := camScl * sys.cam.BaseScale()
+		camOffset := sys.cam.offsetAt(camScl)
+		x = camOffset[0] + (x-camX)*scl + ((320-float32(sys.gameWidth))/2 + 1) + float32(sys.gameWidth)/2
+		y = sys.cam.groundLevelAt(camScl) + camOffset[1] + y*scl - camY + 1 // "1" is just for spacing
 		y += sys.debugLineHeight() * sys.debugFont.yscl / sys.heightScale
 		// Name, PlayerNo and ID
 		sys.debugClsnText = append(sys.debugClsnText,
@@ -14044,7 +14015,13 @@ func (c *Char) spriteData(p [3]float32, interpolate bool) *SpriteData {
 
 	// Apply Z axis perspective
 	if sys.zEnabled() {
-		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale)
+		var camX float32
+		if interpolate {
+			camX, _, _ = sys.cam.renderView()
+		} else {
+			camX, _, _ = sys.cam.logicView()
+		}
+		pos = sys.drawposXYfromZ(pos, c.localscl, p[2], c.zScale, camX)
 	}
 
 	//if sys.zEnabled() {
@@ -14630,9 +14607,11 @@ func (cl *CharList) action() {
 	}
 }
 
-func (cl *CharList) xScreenBound() {
+// Apply the screen limits again after the camera moves
+func (cl *CharList) screenBound() {
 	for _, c := range cl.runOrder {
 		c.xScreenBound()
+		c.zScreenBound()
 	}
 }
 
@@ -14659,12 +14638,9 @@ func (cl *CharList) update() {
 }
 
 func (cl *CharList) interpolatePosition() {
-	spd := sys.tickInterpolation()
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			for i := 0; i < 3; i++ {
-				c.interPos[i] = c.pos[i] - (c.pos[i]-c.oldPos[i])*(1-spd)
-			}
+			c.interPos = sys.interpolatePos(c.oldPos, c.pos)
 			// Reset interpolation reference position
 			// Must happen after interpolating, or the last frame of each tick jumps to the final position
 			if sys.tickNextFrame() {
@@ -14675,20 +14651,12 @@ func (cl *CharList) interpolatePosition() {
 	}
 }
 
-func (cl *CharList) track(logic bool) {
+func (cl *CharList) track() {
 	for _, c := range cl.runOrder {
 		if !c.scf(SCF_disabled) {
-			c.track(sys.cam.fightView(), c.cameraPos(logic))
+			c.track()
 		}
 	}
-}
-
-// Position the camera follows: the drawn one, or the game position when the camera runs once per tick
-func (c *Char) cameraPos(logic bool) [3]float32 {
-	if logic {
-		return c.pos
-	}
-	return c.interPos
 }
 
 // Check player vs player hits
@@ -15638,9 +15606,10 @@ func (cl *CharList) enemyNear(c *Char, n int32, p2list bool) *Char {
 		}
 
 		if p2list {
-			// P2 checks for alive enemies even if they are player type helpers
-			// Checking for e.alive() here would be a bit more practical, but less consistent with Mugen and the rest of our code
-			if e.scf(SCF_standby) || e.scf(SCF_over_ko) {
+			// P2 skips defeated enemies right away, since it's meant to be the smart enemy redirect
+			// State 5150 is also skipped even if alive, for Mugen compatibility. Player type helpers are included
+			// https://github.com/ikemen-engine/Ikemen-GO/issues/2221
+			if e.scf(SCF_standby) || !e.alive() || e.scf(SCF_over_ko) {
 				continue
 			}
 		} else {
@@ -15654,6 +15623,8 @@ func (cl *CharList) enemyNear(c *Char, n int32, p2list bool) *Char {
 	}
 
 	// Sort by distance from c
+	// Mugen's P2 prefers the attacker's own targets while its movetype is A
+	// We use distance only, so a far away target doesn't override a nearby enemy
 	c.sortOthersByDistance(enemies, p2list)
 
 	// Update the cache

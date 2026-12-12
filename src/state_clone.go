@@ -417,14 +417,6 @@ func (c *Char) Clone(gsp *GameStatePool) (result Char) {
 	result.p2EnemyList = make([]int32, len(c.p2EnemyList), len(c.p2EnemyList))
 	copy(result.p2EnemyList, c.p2EnemyList)
 
-	//if c.p2EnemyBackup != nil {
-	//	tmp := *c.p2EnemyBackup
-	//	result.p2EnemyBackup = &tmp
-	//}
-	// This ought to be enough
-	//result.p2EnemyBackup = c.p2EnemyBackup
-	// Converted to an ID so the shallow copy now gets it
-
 	result.inputShift = make([][2]int, len(c.inputShift), len(c.inputShift))
 	copy(result.inputShift, c.inputShift)
 

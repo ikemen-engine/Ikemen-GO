@@ -1540,6 +1540,7 @@ func (dl DrawList) draw(layerno int32, under bool, cameraX, cameraY, cameraScl f
 	// Common variables
 	shake := sys.envShake.getOffset()
 	fightClip, clipFight := sys.fightDrawClip()
+	camOffset, groundLevel := sys.cam.offsetAt(cameraScl), sys.cam.groundLevelAt(cameraScl)
 
 	// Draw only the filtered items
 	for _, idx := range sortList {
@@ -1574,13 +1575,13 @@ func (dl DrawList) draw(layerno int32, under bool, cameraX, cameraY, cameraScl f
 		}
 
 		var pos [2]float32
-		cs := cameraScl
+		cs := cameraScl * sys.cam.BaseScale()
 		if s.screen {
 			pos = [2]float32{s.pos[0], s.pos[1] + float32(sys.gameHeight-240)}
 			cs = 1
 		} else {
-			pos = [2]float32{(sys.cam.Offset[0]-shake[0])/cs - (cameraX - s.pos[0]),
-				(sys.cam.GroundLevel()+(sys.cam.Offset[1]-shake[1]))/cs -
+			pos = [2]float32{(camOffset[0]-shake[0])/cs - (cameraX - s.pos[0]),
+				(groundLevel+(camOffset[1]-shake[1]))/cs -
 					(cameraY/cs - s.pos[1])}
 		}
 
@@ -1688,10 +1689,12 @@ func (sl *ShadowList) add(ss *ShadowSprite) {
 	*sl = append(*sl, ss)
 }
 
-func (sl ShadowList) draw(x, y, scl float32) {
+func (sl ShadowList) draw(x, y, camScl float32) {
 	if len(sl) == 0 {
 		return
 	}
+	scl := camScl * sys.cam.BaseScale()
+	camOffset, groundLevel := sys.cam.offsetAt(camScl), sys.cam.groundLevelAt(camScl)
 
 	// Sort by descending sprpriority
 	sort.SliceStable(sl, func(i, j int) bool {
@@ -1887,8 +1890,8 @@ func (sl ShadowList) draw(x, y, scl float32) {
 				w[i] *= sys.stage.localscl
 			}
 
-			window[0] = int32(((sys.cam.Offset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)
-			window[1] = int32((sys.cam.GroundLevel() + (sys.cam.Offset[1] - shake[1]) - y + w[1]*Sign(yscale)*scl) * sys.heightScale)
+			window[0] = int32(((camOffset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)
+			window[1] = int32((groundLevel + (camOffset[1] - shake[1]) - y + w[1]*Sign(yscale)*scl) * sys.heightScale)
 			window[2] = int32(scl * (w[2] - w[0]) * sys.widthScale)
 			window[3] = int32(scl * (w[3] - w[1]) * sys.heightScale * Sign(yscale))
 
@@ -1896,8 +1899,8 @@ func (sl ShadowList) draw(x, y, scl float32) {
 		}
 
 		s.anim.ShadowDraw(drawwindow,
-			(sys.cam.Offset[0]-shake[0])-((x-s.pos[0]-offsetX)*scl),
-			sys.cam.GroundLevel()+(sys.cam.Offset[1]-shake[1])-y-(sdwPosY*yscale-offsetY)*scl,
+			(camOffset[0]-shake[0])-((x-s.pos[0]-offsetX)*scl),
+			groundLevel+(camOffset[1]-shake[1])-y-(sdwPosY*yscale-offsetY)*scl,
 			scl*s.scl[0]*xscale, scl*-s.scl[1],
 			yscale, xshear, rot, scl, sdwRotPivot,
 			s.pfx, uint32(color), intensity, s.facing, s.airOffsetFix, projection, fLength, shader)
@@ -1948,10 +1951,12 @@ func (rl *ReflectionList) add(rs *ReflectionSprite) {
 	*rl = append(*rl, rs)
 }
 
-func (rl ReflectionList) draw(x, y, scl float32) {
+func (rl ReflectionList) draw(x, y, camScl float32) {
 	if len(rl) == 0 {
 		return
 	}
+	scl := camScl * sys.cam.BaseScale()
+	camOffset, groundLevel := sys.cam.offsetAt(camScl), sys.cam.groundLevelAt(camScl)
 
 	// Sort by descending sprpriority
 	sort.SliceStable(rl, func(i, j int) bool {
@@ -2174,8 +2179,8 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 				w[i] *= sys.stage.localscl
 			}
 
-			window[0] = int32(((sys.cam.Offset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)
-			window[1] = int32((sys.cam.GroundLevel() + (sys.cam.Offset[1] - shake[1]) - y + w[1]*Sign(yscale)*scl) * sys.heightScale)
+			window[0] = int32(((camOffset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)
+			window[1] = int32((groundLevel + (camOffset[1] - shake[1]) - y + w[1]*Sign(yscale)*scl) * sys.heightScale)
 			window[2] = int32(scl * (w[2] - w[0]) * sys.widthScale)
 			window[3] = int32(scl * (w[3] - w[1]) * sys.heightScale * Sign(yscale))
 
@@ -2189,8 +2194,8 @@ func (rl ReflectionList) draw(x, y, scl float32) {
 		pfxCopy := s.pfx.withStackedColor(r, g, b)
 
 		s.anim.Draw(drawwindow,
-			(sys.cam.Offset[0]-shake[0])/scl-(x-s.pos[0]-offsetX),
-			(sys.cam.GroundLevel()+sys.cam.Offset[1]-shake[1])/scl-y/scl-(refPosY*yscale-offsetY),
+			(camOffset[0]-shake[0])/scl-(x-s.pos[0]-offsetX),
+			(groundLevel+camOffset[1]-shake[1])/scl-y/scl-(refPosY*yscale-offsetY),
 			scl, scl,
 			s.scl[0]*xscale, s.scl[0]*xscale,
 			-s.scl[1]*yscale, xshear, rot, float32(sys.gameWidth)/2, refRotPivot,
