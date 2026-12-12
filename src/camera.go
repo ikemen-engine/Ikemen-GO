@@ -105,17 +105,17 @@ const (
 
 type Camera struct {
 	stageCamera
-	View                            CameraView
-	Pos, ScreenPos, Offset          [2]float32
-	XMin, XMax                      float32
-	Scale, MinScale                 float32
+	View                   CameraView
+	Pos, ScreenPos, Offset [2]float32
+	XMin, XMax             float32
+	Scale, MinScale        float32
 	boundL, boundR, boundH float32
-	halfWidth                       float32
-	FollowChar                      *Char
-	LegacyZoomMin                   float32
-	LegacyZoomMax                   float32
-	ExtraBoundH                     float32
-	oldPos, interPos                [3]float32 // x, y and scale, interpolated between game ticks like the characters
+	halfWidth              float32
+	FollowChar             *Char
+	LegacyZoomMin          float32
+	LegacyZoomMax          float32
+	ExtraBoundH            float32
+	oldPos, interPos       [3]float32 // x, y and scale, interpolated between game ticks like the characters
 }
 
 func newCamera() *Camera {
