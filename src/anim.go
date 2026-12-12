@@ -2268,6 +2268,7 @@ func (a *Anim) Copy() *Anim {
 	// Copy header and palette info
 	copySff.header = srcSff.header
 	copySff.palList = srcSff.palList.copyMap()
+	copySff.actPaletteRefs = srcSff.actPaletteRefs
 	// Serialize frames for NewAnim
 	var frameAnims strings.Builder
 	for _, f := range a.anim.frames {
@@ -2349,6 +2350,23 @@ func (a *Anim) Copy() *Anim {
 		newAnim.anim.sff.sprites[key] = dst
 	}
 	return newAnim
+}
+
+func (a *Anim) setPaletteIndex(idx int) {
+	pl := a.anim.palettedata
+	if len(pl.paletteMap) == 0 {
+		return
+	}
+	pl.paletteMap[0] = idx
+	// SFFv1 can preload an extra copy of the base palette for shared sprites
+	if a.anim.sff.header.Version[0] == 1 && len(pl.paletteMap) > 1 {
+		for _, spr := range a.anim.sff.sprites {
+			if spr != nil && spr.sffv1BasePal {
+				pl.paletteMap[1] = idx
+				break
+			}
+		}
+	}
 }
 
 // Makes this animation's palette data private without copying images

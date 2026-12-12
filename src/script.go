@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1232,7 +1233,14 @@ func systemScriptInit(l *lua.LState) {
 			return 0
 		}
 		if sys.usePalette == true {
-			a.anim.sff.loadActPalettes(int(numArg(l, 2)))
+			slot := 0
+			if !nilArg(l, 3) {
+				slot = int(numArg(l, 3))
+				if slot < 1 || slot > sys.cfg.Config.PaletteMax {
+					return 0
+				}
+			}
+			a.anim.sff.loadActPalettes(int(numArg(l, 2)), slot)
 		}
 		return 0
 	})
@@ -1345,6 +1353,8 @@ func systemScriptInit(l *lua.LState) {
 			return 0
 		}
 		if sys.usePalette {
+			// A preloaded sprite may still be waiting for its texture upload
+			sys.runMainThreadTask()
 			copyAnim := a.Copy()
 			l.Push(newUserData(l, copyAnim))
 		} else {
@@ -1483,18 +1493,7 @@ func systemScriptInit(l *lua.LState) {
 		a, _ := toUserData(l, 1).(*Anim)
 		palNum := int(numArg(l, 2))
 		palIdx := a.anim.palettedata.SelectablePalIndex(palNum)
-		if len(a.anim.palettedata.paletteMap) > 0 {
-			a.anim.palettedata.paletteMap[0] = palIdx
-			// SFFv1 may have duplicate base palettes mapped to palette 1.
-			if a.anim.sff.header.Version[0] == 1 && len(a.anim.palettedata.paletteMap) > 1 {
-				for _, spr := range a.anim.sff.sprites {
-					if spr != nil && spr.sffv1BasePal {
-						a.anim.palettedata.paletteMap[1] = palIdx
-						break
-					}
-				}
-			}
-		}
+		a.setPaletteIndex(palIdx)
 		l.Push(newUserData(l, a))
 		return 1
 	})
@@ -3019,6 +3018,18 @@ func systemScriptInit(l *lua.LState) {
 			subt.RawSetInt(k+1, lua.LNumber(v))
 		}
 		tbl.RawSetString("cns_scale", subt)
+		if len(c.portraits) > 0 {
+			portraits := l.NewTable()
+			for role, portrait := range c.portraits {
+				data := l.NewTable()
+				data.RawSetString("anim", toLValue(l, portrait.anim))
+				data.RawSetString("spr", toLValue(l, portrait.spr))
+				data.RawSetString("offset", toLValue(l, portrait.offset))
+				data.RawSetString("scale", toLValue(l, portrait.scale))
+				portraits.RawSetString(role, data)
+			}
+			tbl.RawSetString("select_portraits", portraits)
+		}
 		// palettes
 		subt = l.NewTable()
 		if len(c.pal) > 0 {
@@ -3029,12 +3040,27 @@ func systemScriptInit(l *lua.LState) {
 			subt.RawSetInt(1, lua.LNumber(1))
 		}
 		tbl.RawSetString("pal", subt)
+		portraitPal := int32(1)
+		if len(c.pal) > 0 {
+			portraitPal = c.pal[0]
+			for _, slot := range c.pal_defaults {
+				if slices.Contains(c.pal, slot) {
+					portraitPal = slot
+					break
+				}
+			}
+		}
+		tbl.RawSetString("portrait_pal", lua.LNumber(portraitPal))
 		// default palettes
 		subt = l.NewTable()
 		var n int
 		if len(c.pal_defaults) > 0 {
 			for _, v := range c.pal_defaults {
-				if v > 0 && int(v) <= len(c.pal) {
+				valid := v > 0 && int(v) <= len(c.pal)
+				if c.sff != nil && len(c.sff.palList.selectableKeys) > 0 {
+					valid = slices.Contains(c.pal, v)
+				}
+				if valid {
 					n++
 					subt.RawSetInt(n, lua.LNumber(v))
 				}

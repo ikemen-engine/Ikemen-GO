@@ -22,12 +22,40 @@ type rankingEntry struct {
 	Consecutive int      `json:"consecutive"`
 	Name        string   `json:"name"`
 	Chars       []string `json:"chars"`
+	Pals        []int    `json:"pals,omitempty"`
 	Tmode       int32    `json:"tmode"`
 	AILevel     int32    `json:"ailevel"`
 }
 
+func readRankingEntry(v gjson.Result) rankingEntry {
+	e := rankingEntry{
+		Score:       int(v.Get("score").Int()),
+		Time:        v.Get("time").Float(),
+		Win:         int(v.Get("win").Int()),
+		Lose:        int(v.Get("lose").Int()),
+		Consecutive: int(v.Get("consecutive").Int()),
+		Name:        v.Get("name").Str,
+		Tmode:       int32(v.Get("tmode").Int()),
+		AILevel:     int32(v.Get("ailevel").Int()),
+	}
+	if chars := v.Get("chars"); chars.IsArray() {
+		chars.ForEach(func(_, c gjson.Result) bool {
+			e.Chars = append(e.Chars, c.Str)
+			return true
+		})
+	}
+	if pals := v.Get("pals"); pals.IsArray() {
+		pals.ForEach(func(_, p gjson.Result) bool {
+			e.Pals = append(e.Pals, int(p.Int()))
+			return true
+		})
+	}
+	return e
+}
+
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
+// Turns "chars/kfm/kfm.def", "kfm.def" or "kfm" into the ranking key "kfm"
 func defKey(p string) string {
 	p = strings.ReplaceAll(p, "\\", "/")
 	base := filepath.Base(p)
@@ -37,16 +65,15 @@ func defKey(p string) string {
 	return strings.ToLower(base)
 }
 
-func selectedCharKeys() []string {
-	// side 0 (P1) selection; fall back to empty
-	var out []string
+func selectedRankingTeam() (chars []string, pals []int) {
 	for _, slot := range sys.sel.selected[0] {
 		cn := slot[0]
 		if cn >= 0 && cn < len(sys.sel.charlist) {
-			out = append(out, defKey(sys.sel.charlist[cn].def))
+			chars = append(chars, defKey(sys.sel.charlist[cn].def))
+			pals = append(pals, slot[1])
 		}
 	}
-	return out
+	return chars, pals
 }
 
 type runTally struct {
@@ -226,23 +253,8 @@ func rankingWouldPlace(mode string) bool {
 	rankPath := "modes." + mode + ".ranking"
 	if arr := gjson.GetBytes(data, rankPath); arr.Exists() && arr.IsArray() {
 		arr.ForEach(func(_, v gjson.Result) bool {
-			e := &rankingEntry{
-				Score:       int(v.Get("score").Int()),
-				Time:        v.Get("time").Float(),
-				Win:         int(v.Get("win").Int()),
-				Lose:        int(v.Get("lose").Int()),
-				Consecutive: int(v.Get("consecutive").Int()),
-				Name:        v.Get("name").Str,
-				Tmode:       int32(v.Get("tmode").Int()),
-				AILevel:     int32(v.Get("ailevel").Int()),
-			}
-			if ca := v.Get("chars"); ca.Exists() && ca.IsArray() {
-				ca.ForEach(func(_, c gjson.Result) bool {
-					e.Chars = append(e.Chars, c.Str)
-					return true
-				})
-			}
-			entries = append(entries, e)
+			e := readRankingEntry(v)
+			entries = append(entries, &e)
 			return true
 		})
 	}
@@ -260,7 +272,6 @@ func rankingWouldPlace(mode string) bool {
 		Lose:        tal.loseP1,
 		Consecutive: tal.consecP1,
 		Name:        "",
-		Chars:       selectedCharKeys(),
 		Tmode:       int32(sys.tmode[0]),
 		AILevel:     int32(sys.cfg.Options.Difficulty),
 	}
@@ -339,15 +350,15 @@ func computeAndSaveRanking(mode string) (bool, int32, bool) {
 	modePlay := gjson.GetBytes(data, modeBase+".playtime").Float()
 	modePlay = round2(modePlay + float64(tal.timeTicks)/60.0)
 	data, _ = sjson.SetBytes(data, modeBase+".playtime", modePlay)
+	chars, pals := selectedRankingTeam()
 
 	// Clear counters
 	if cleared {
 		clearCount := gjson.GetBytes(data, modeBase+".clear").Int()
 		data, _ = sjson.SetBytes(data, modeBase+".clear", clearCount+1)
 		// Leader clearcount: selected leader is first picked char
-		keys := selectedCharKeys()
-		if len(keys) > 0 {
-			path := modeBase + ".clearcount." + keys[0]
+		if len(chars) > 0 {
+			path := modeBase + ".clearcount." + chars[0]
 			cur := gjson.GetBytes(data, path).Int()
 			data, _ = sjson.SetBytes(data, path, cur+1)
 		}
@@ -376,23 +387,8 @@ func computeAndSaveRanking(mode string) (bool, int32, bool) {
 	rankPath := modeBase + ".ranking"
 	if arr := gjson.GetBytes(data, rankPath); arr.Exists() && arr.IsArray() {
 		arr.ForEach(func(_, v gjson.Result) bool {
-			e := &rankingEntry{
-				Score:       int(v.Get("score").Int()),
-				Time:        v.Get("time").Float(),
-				Win:         int(v.Get("win").Int()),
-				Lose:        int(v.Get("lose").Int()),
-				Consecutive: int(v.Get("consecutive").Int()),
-				Name:        v.Get("name").Str,
-				Tmode:       int32(v.Get("tmode").Int()),
-				AILevel:     int32(v.Get("ailevel").Int()),
-			}
-			if ca := v.Get("chars"); ca.Exists() && ca.IsArray() {
-				ca.ForEach(func(_, c gjson.Result) bool {
-					e.Chars = append(e.Chars, c.Str)
-					return true
-				})
-			}
-			entries = append(entries, e)
+			e := readRankingEntry(v)
+			entries = append(entries, &e)
 			return true
 		})
 	}
@@ -405,7 +401,8 @@ func computeAndSaveRanking(mode string) (bool, int32, bool) {
 		Lose:        tal.loseP1,
 		Consecutive: tal.consecP1,
 		Name:        "",
-		Chars:       selectedCharKeys(),
+		Chars:       chars,
+		Pals:        pals,
 		Tmode:       int32(sys.tmode[0]),
 		AILevel:     int32(sys.cfg.Options.Difficulty),
 	}

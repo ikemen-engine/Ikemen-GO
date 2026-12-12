@@ -180,7 +180,7 @@ type AnimationCharPreloadProperties struct {
 	Window      [4]int32   `ini:"window"`
 	Localcoord  [2]int32   `ini:"localcoord"`
 	AnimData    *Anim
-	ApplyPal    bool  `ini:"applypal" preload:"pal"` // not used by [Select Info] portrait
+	ApplyPal    bool  `ini:"applypal" preload:"pal"` // The grid uses the character's preferred available palette
 	DrawOrder   int32 `ini:"draworder"`              // not used by [Select Info] portrait
 }
 
@@ -1920,6 +1920,8 @@ func loadMotif(def string) (*Motif, error) {
 
 	m.overrideParams()
 	m.fixLocalcoordOverrides()
+	// Resolve palette-only inheritance after the portrait layout
+	m.inheritFace2ApplyPal()
 	m.inheritCursorCellOverrides()
 	m.applyGlyphDefaultsFromMovelist()
 	m.populateDataPointers()
@@ -2074,6 +2076,7 @@ func (m *Motif) fixLocalcoordOverrides() {
 
 // InheritSpec describes how to inherit keys from one prefix to another inside the given INI sections.
 // Example: srcSec="Option Info", srcPrefix="menu.", dstSec="Option Info", dstPrefix="keymenu.menu."
+// A non-empty source prefix without a trailing dot matches a single key
 type InheritSpec struct {
 	SrcSec    string
 	SrcPrefix string
@@ -2092,6 +2095,7 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 	user := m.UserIniFile
 	defs := m.DefaultOnlyIni
 	merged := m.IniFile
+	lang := SelectedLanguage()
 
 	get := func(f *ini.File, sec, key string) (string, bool) {
 		if f == nil {
@@ -2165,6 +2169,7 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 	for _, sp := range specs {
 		// Build a set of suffixes present under either src/dst in user or default.
 		suffixes := map[string]struct{}{}
+		lookup := get
 		collect := func(f *ini.File, sec, prefix string) {
 			if f == nil {
 				return
@@ -2187,10 +2192,20 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 				}
 			}
 		}
-		collect(user, sp.SrcSec, sp.SrcPrefix)
-		collect(user, sp.DstSec, sp.DstPrefix)
-		collect(defs, sp.SrcSec, sp.SrcPrefix)
-		collect(defs, sp.DstSec, sp.DstPrefix)
+		if sp.SrcPrefix != "" && !strings.HasSuffix(sp.SrcPrefix, ".") {
+			suffixes[""] = struct{}{}
+			lookup = func(f *ini.File, sec, key string) (string, bool) {
+				if value, ok := get(f, lang+"."+sec, key); ok {
+					return value, true
+				}
+				return get(f, sec, key)
+			}
+		} else {
+			collect(user, sp.SrcSec, sp.SrcPrefix)
+			collect(user, sp.DstSec, sp.DstPrefix)
+			collect(defs, sp.SrcSec, sp.SrcPrefix)
+			collect(defs, sp.DstSec, sp.DstPrefix)
+		}
 
 		// Resolve and set final values following the precedence.
 		for suf := range suffixes {
@@ -2206,9 +2221,9 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 
 			// If the user didn't set dst/src, and the merged INI already has dst,
 			// skip touching it to avoid clobbering a resolved (e.g. font-index) value.
-			if _, uDst := get(user, sp.DstSec, dstKey); !uDst {
-				if _, uSrc := get(user, sp.SrcSec, srcKey); !uSrc {
-					if _, haveMerged := get(merged, sp.DstSec, dstKey); haveMerged {
+			if _, uDst := lookup(user, sp.DstSec, dstKey); !uDst {
+				if _, uSrc := lookup(user, sp.SrcSec, srcKey); !uSrc {
+					if _, haveMerged := lookup(merged, sp.DstSec, dstKey); haveMerged {
 						// Nothing to inherit here; keep the existing (possibly resolved) value.
 						continue
 					}
@@ -2222,20 +2237,20 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 
 			// Priority: user dst > user src > default dst > default src
 			fromSec, fromKey := sp.DstSec, dstKey
-			if _, ok := get(user, sp.DstSec, dstKey); ok {
+			if _, ok := lookup(user, sp.DstSec, dstKey); ok {
 				src = srcUserDst
-			} else if _, ok := get(user, sp.SrcSec, srcKey); ok {
+			} else if _, ok := lookup(user, sp.SrcSec, srcKey); ok {
 				fromSec, fromKey, src = sp.SrcSec, srcKey, srcUserSrc
-			} else if _, ok := get(defs, sp.DstSec, dstKey); ok {
+			} else if _, ok := lookup(defs, sp.DstSec, dstKey); ok {
 				src = srcDefDst
-			} else if _, ok := get(defs, sp.SrcSec, srcKey); ok {
+			} else if _, ok := lookup(defs, sp.SrcSec, srcKey); ok {
 				fromSec, fromKey, src = sp.SrcSec, srcKey, srcDefSrc
 			} else {
 				continue
 			}
 			// Read the value from the merged INI: font file names are already resolved
 			// to font indices there, while the user and default INIs hold the raw names.
-			val, _ = get(merged, fromSec, fromKey)
+			val, _ = lookup(merged, fromSec, fromKey)
 
 			// Write into the merged ini & struct.
 			secPath := strings.ReplaceAll(sp.DstSec, " ", "_")
@@ -2411,6 +2426,35 @@ func (m *Motif) overrideParams() {
 		)
 	}
 
+	m.mergeWithInheritance(specs)
+}
+
+func (m *Motif) inheritFace2ApplyPal() {
+	var specs []InheritSpec
+	for _, screen := range []struct {
+		section string
+		primary string
+		phases  []string
+	}{
+		{"Select Info", "face.", []string{"face2.done.", "palmenu.preview2."}},
+		{"VS Screen", "", []string{"face2.done."}},
+		{"Victory Screen", "", nil},
+	} {
+		for pn := 1; pn <= MaxSimul*2; pn++ {
+			player := fmt.Sprintf("p%d.", pn)
+			face2 := player + "face2.applypal"
+			specs = append(specs, InheritSpec{
+				SrcSec: screen.section, SrcPrefix: player + screen.primary + "applypal",
+				DstSec: screen.section, DstPrefix: face2,
+			})
+			for _, phase := range screen.phases {
+				specs = append(specs, InheritSpec{
+					SrcSec: screen.section, SrcPrefix: face2,
+					DstSec: screen.section, DstPrefix: player + phase + "applypal",
+				})
+			}
+		}
+	}
 	m.mergeWithInheritance(specs)
 }
 
@@ -5215,14 +5259,9 @@ type MotifHiscore struct {
 	haveSaved   bool  // true once we've persisted the entered name
 }
 
-// rankingRow is a minimal container built from dynamic JSON (no static decode).
+// Keeps each saved entry together with its own portrait and text state
 type rankingRow struct {
-	score int
-	time  float64
-	win   int
-	name  string
-	pals  []int32
-	chars []string
+	rankingEntry
 	bgs   []*Anim
 	faces []*Anim
 
@@ -5322,8 +5361,10 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 	m.HiscoreInfo.Item.Face.Unknown.AnimData.Reset()
 	baseX, baseY := m.HiscoreInfo.Pos[0], m.HiscoreInfo.Pos[1]
 	itemOffX, itemOffY := m.HiscoreInfo.Item.Offset[0], m.HiscoreInfo.Item.Offset[1]
+	faceCfg := &m.HiscoreInfo.Item.Face
 	for i := 0; i < visible; i++ {
-		rowDefs := hi.rows[i].chars
+		row := &hi.rows[i]
+		rowDefs := row.Chars
 		rowBgs := make([]*Anim, 0, len(rowDefs))
 		rowFaces := make([]*Anim, 0, len(rowDefs))
 		limit := int(m.HiscoreInfo.Item.Face.Num)
@@ -5334,18 +5375,18 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 			if j >= limit {
 				break
 			}
-			// Compute the on-screen position for this face/background once.
-			x := baseX + itemOffX + m.HiscoreInfo.Item.Face.Offset[0] +
+			// Start from the shared slot position so the portrait can apply its own offset
+			x := baseX + itemOffX +
 				float32(i)*m.HiscoreInfo.Item.Spacing[0] +
-				float32(j)*m.HiscoreInfo.Item.Face.Spacing[0]
-			y := baseY + itemOffY + m.HiscoreInfo.Item.Face.Offset[1] +
-				float32(i)*(m.HiscoreInfo.Item.Spacing[1]+m.HiscoreInfo.Item.Face.Spacing[1])
+				float32(j)*faceCfg.Spacing[0]
+			y := baseY + itemOffY + float32(i)*(m.HiscoreInfo.Item.Spacing[1]+faceCfg.Spacing[1])
+			faceX, faceY := x+faceCfg.Offset[0], y+faceCfg.Offset[1]
 
 			// Background anim per face (clone so each slot has its own pos/state)
 			if m.HiscoreInfo.Item.Face.Bg.AnimData != nil {
 				bg := m.HiscoreInfo.Item.Face.Bg.AnimData.Copy()
 				if bg != nil {
-					bg.SetPos(x+m.HiscoreInfo.Item.Face.Bg.Offset[0], y+m.HiscoreInfo.Item.Face.Bg.Offset[1])
+					bg.SetPos(faceX+faceCfg.Bg.Offset[0], faceY+faceCfg.Bg.Offset[1])
 				}
 				rowBgs = append(rowBgs, bg)
 			} else {
@@ -5353,13 +5394,17 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 			}
 
 			// Face anim (character or unknown)
-			if a := hiscorePortraitAnim(def, m, x, y); a != nil {
+			pal := 1
+			if j < len(row.Pals) {
+				pal = row.Pals[j]
+			}
+			if a := hiscorePortraitAnim(def, pal, m, x, y); a != nil {
 				rowFaces = append(rowFaces, a)
 			} else if m.HiscoreInfo.Item.Face.Unknown.AnimData != nil {
 				// Use a cloned "unknown" placeholder per slot so we can position/update independently.
 				ua := m.HiscoreInfo.Item.Face.Unknown.AnimData.Copy()
 				if ua != nil {
-					ua.SetPos(x+m.HiscoreInfo.Item.Face.Unknown.Offset[0], y+m.HiscoreInfo.Item.Face.Unknown.Offset[1])
+					ua.SetPos(faceX+faceCfg.Unknown.Offset[0], faceY+faceCfg.Unknown.Offset[1])
 				}
 				rowFaces = append(rowFaces, ua)
 			} else {
@@ -5432,13 +5477,13 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 				switch dataType {
 				case "score":
 					// e.g. "%08d" -> zero-padded to width 8
-					fmtStr = fmt.Sprintf(fmtStr, row.score)
+					fmtStr = fmt.Sprintf(fmtStr, row.Score)
 				case "win":
 					// e.g. "Round %d"
-					fmtStr = fmt.Sprintf(fmtStr, row.win)
+					fmtStr = fmt.Sprintf(fmtStr, row.Win)
 				case "time":
 					// e.g. "%m'%s''%x"
-					fmtStr = formatTimeText(fmtStr, row.time)
+					fmtStr = formatTimeText(fmtStr, row.Time)
 				}
 				if m.HiscoreInfo.Item.Result.Uppercase {
 					fmtStr = strings.ToUpper(fmtStr)
@@ -5473,15 +5518,15 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 				)))
 				rowYBase := baseY + itemOffY + stepY*float32(i)
 				ts.SetPos(rowXBase+m.HiscoreInfo.Item.Name.Offset[0], rowYBase+m.HiscoreInfo.Item.Name.Offset[1])
-				// If highlighted & input, start with glyph-based editable text; else use row.name from stats
+				// If highlighted & input, start with glyph-based editable text; else use the saved name
 				if hi.input && int(hi.place-1) == i {
-					row.name = "" // TODO: this shouldn't be needed if we're appending new row
+					row.Name = "" // TODO: this shouldn't be needed if we're appending new row
 					name := buildNameFromLetters(m, hi.letters)
 					fs := m.replaceFormatSpecifiers(m.HiscoreInfo.Item.Name.Text["default"])
 					ts.text = fmt.Sprintf(fs, name)
 				} else {
 					fs := m.replaceFormatSpecifiers(m.HiscoreInfo.Item.Name.Text["default"])
-					ts.text = fmt.Sprintf(fs, row.name)
+					ts.text = fmt.Sprintf(fs, row.Name)
 				}
 				if m.HiscoreInfo.Item.Name.Uppercase {
 					ts.text = strings.ToUpper(ts.text)
@@ -5785,7 +5830,7 @@ func (hi *MotifHiscore) finalizeAndSave() {
 	if idx < 0 || idx >= len(hi.rows) {
 		return
 	}
-	name := strings.TrimSpace(hi.rows[idx].name)
+	name := strings.TrimSpace(hi.rows[idx].Name)
 	if name == "" {
 		// Keep blank if user never entered anything (matches legacy behavior).
 		hi.haveSaved = true
@@ -5835,72 +5880,78 @@ func (hi *MotifHiscore) handleBlinkers(m *Motif) {
 	}
 }
 
-// Returns a prepared *Anim for a character "def key" using preloaded
-// animations/sprites from sys.sel.charlist. If nothing is found, it returns nil.
-func hiscorePortraitAnim(defKey string, m *Motif, x, y float32) *Anim {
-	if defKey == "" {
+// Prepares a ranking portrait from the character's preloaded assets
+// A nil result lets the caller use the screenpack's unknown portrait
+func hiscorePortraitAnim(def string, pal int, m *Motif, x, y float32) *Anim {
+	if def == "" {
 		return nil
 	}
-	defKey = normalizeDefKey(defKey)
+	key := defKey(def)
+	charRef, folderMatch := -1, -1
 	for i := range sys.sel.charlist {
-		sc := &sys.sel.charlist[i]
-		if !matchDef(sc.def, defKey) {
-			continue
+		entry := &sys.sel.charlist[i]
+		if defKey(entry.def) == key {
+			charRef = i
+			break
 		}
-		// Use the first anim or spr found.
-		var animCopy *Animation
-		for _, p := range portraitLookups(m.HiscoreInfo.Item.Face.Anim, m.HiscoreInfo.Item.Face.Spr) {
-			if animCopy = sc.anims.get(p[0], p[1]); animCopy != nil {
-				break
-			}
+		// Older rankings saved the select.def entry, which could be a folder name
+		// For example, "kfm_zss" can match "chars/kfm_zss/char.def" as a fallback
+		if folderMatch < 0 && strings.EqualFold(filepath.Base(filepath.Dir(strings.ReplaceAll(entry.def, "\\", "/"))), key) {
+			folderMatch = i
 		}
-		if animCopy == nil {
-			// Not preloaded; fall back to unknown handled by caller.
-			return nil
-		}
-		// Wrap *Animation into *Anim
-		a := NewAnim(nil, "")
-		a.anim = animCopy
-		// Optional tuning (localcoord/scale/window/facing) from motif face settings.
-		lc := m.HiscoreInfo.Item.Face.Localcoord
-		a.SetLocalcoord(float32(lc[0]), float32(lc[1]))
-		a.SetPos(x, y)
-		sx := m.HiscoreInfo.Item.Face.Scale[0] * sc.portraitscale * float32(sys.motif.Info.Localcoord[0]) / float32(sc.localcoord[0])
-		sy := m.HiscoreInfo.Item.Face.Scale[1] * sc.portraitscale * float32(sys.motif.Info.Localcoord[0]) / float32(sc.localcoord[0])
-		a.SetScale(sx, sy)
-		a.facing = float32(m.HiscoreInfo.Item.Face.Facing)
-		w := m.HiscoreInfo.Item.Face.Window
-		a.SetWindow([4]float32{float32(w[0]), float32(w[1]), float32(w[2]), float32(w[3])})
-		a.layerno = m.HiscoreInfo.Item.Face.Layerno
-		return a
 	}
-	return nil
-}
+	if charRef < 0 {
+		charRef = folderMatch
+	}
+	if charRef < 0 {
+		return nil
+	}
 
-// Turns "chars/kfm/kfm.def" or "kfm.def" or "kfm" into "kfm".
-func normalizeDefKey(s string) string {
-	s = strings.ReplaceAll(s, "\\", "/")
-	base := filepath.Base(s)
-	ext := filepath.Ext(base)
-	if ext != "" {
-		base = strings.TrimSuffix(base, ext)
+	sc := &sys.sel.charlist[charRef]
+	faceCfg := &m.HiscoreInfo.Item.Face
+	portrait := sc.portraits["hiscore.face"]
+	// Try the character's animation or sprite before the screenpack's portrait
+	lookups := append(portraitLookups(portrait.anim, portrait.spr), portraitLookups(faceCfg.Anim, faceCfg.Spr)...)
+	sys.sel.preloadMu.Lock()
+	anim, _ := tryGetPortrait(sc, nil, lookups)
+	sys.sel.preloadMu.Unlock()
+	if anim == nil {
+		return nil
 	}
-	return strings.ToLower(base)
-}
 
-// Checks whether a select entry path matches a stats "def key".
-func matchDef(selectDefPath, key string) bool {
-	if key == "" {
-		return false
+	a := NewAnim(nil, "")
+	a.anim = anim
+	if faceCfg.ApplyPal && anim.sff != nil {
+		if pal < 1 || pal > int(sys.cfg.Config.PaletteMax) {
+			pal = 1
+		}
+		anim.sff.loadActPalettes(charRef, pal)
+		idx, ok := anim.sff.palList.findSelectablePalIndex(pal)
+		if !ok && pal != 1 {
+			anim.sff.loadActPalettes(charRef, 1)
+			idx, ok = anim.sff.palList.findSelectablePalIndex(1)
+		}
+		if ok {
+			sys.runMainThreadTask()
+			a = a.Copy()
+			a.setPaletteIndex(idx)
+		}
 	}
-	selectDefPath = strings.ReplaceAll(selectDefPath, "\\", "/")
-	base := normalizeDefKey(selectDefPath)
-	if base == key {
-		return true
+	offset, scale := portrait.transform(faceCfg.Offset, faceCfg.Scale)
+	a.SetLocalcoord(float32(faceCfg.Localcoord[0]), float32(faceCfg.Localcoord[1]))
+	a.SetPos(x+offset[0], y+offset[1])
+	// Convert the character's portrait scale into the motif's coordinates
+	if sc.localcoord[0] > 0 {
+		factor := sc.portraitscale * float32(m.Info.Localcoord[0]) / float32(sc.localcoord[0])
+		scale[0] *= factor
+		scale[1] *= factor
 	}
-	// Also allow directory name match (e.g., chars/kfm_zss/char.def -> kfm_zss)
-	dir := strings.ToLower(filepath.Base(filepath.Dir(selectDefPath)))
-	return dir == key
+	a.SetScale(scale[0], scale[1])
+	a.facing = float32(faceCfg.Facing)
+	w := faceCfg.Window
+	a.SetWindow([4]float32{float32(w[0]), float32(w[1]), float32(w[2]), float32(w[3])})
+	a.layerno = faceCfg.Layerno
+	return a
 }
 
 // Reads <path> and converts modes.<mode>.ranking into []rankingRow.
@@ -5919,19 +5970,7 @@ func parseRankingRows(path, mode string) []rankingRow {
 	}
 	out := make([]rankingRow, 0, int(res.Get("#").Int()))
 	res.ForEach(func(_, v gjson.Result) bool {
-		row := rankingRow{
-			score: int(v.Get("score").Int()),
-			time:  v.Get("time").Float(),
-			win:   int(v.Get("win").Int()),
-			name:  v.Get("name").Str,
-		}
-		if ca := v.Get("chars"); ca.Exists() && ca.IsArray() {
-			ca.ForEach(func(_, c gjson.Result) bool {
-				row.chars = append(row.chars, c.Str)
-				return true
-			})
-		}
-		out = append(out, row)
+		out = append(out, rankingRow{rankingEntry: readRankingEntry(v)})
 		return true
 	})
 	return out
@@ -5983,7 +6022,7 @@ func updateRowNameFromLetters(mo *Motif, row *rankingRow, letters []int) {
 	if mo.HiscoreInfo.Item.Name.Uppercase {
 		name = strings.ToUpper(name)
 	}
-	row.name = name
+	row.Name = name
 	fmtStr := mo.replaceFormatSpecifiers(mo.HiscoreInfo.Item.Name.Text["default"])
 	if row.nameData != nil {
 		row.nameData.text = fmt.Sprintf(fmtStr, name)
@@ -6192,7 +6231,7 @@ func (vi *MotifVictory) buildSideOrder(side int, allowKO bool, maxNum int) []vic
 }
 
 // Fills one PlayerVictoryProperties slot from a victoryEntry.
-func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e victoryEntry, slotName string, isLoser bool) {
+func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry, isLoser bool) {
 	// Name
 	if e.c != nil {
 		dst.Name.TextSpriteData.text = e.c.gi().displayname
@@ -6208,6 +6247,11 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 	}
 	// Resolve SelectChar (for portraits)
 	sc := sys.sel.GetChar(e.cn)
+	var face, face2 SelectPortrait
+	if sc != nil {
+		face = sc.portraits["victory.face"]
+		face2 = sc.portraits["victory.face2"]
+	}
 
 	// Default win portraits
 	targetSpr := dst.Spr
@@ -6243,15 +6287,16 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 	}
 	memberIdx := float32(e.memberNo)
 	// Main face
+	mainOffset, mainScale := face.transform(dst.Offset, dst.Scale)
 	mainSpacingX := float32(dst.Spacing[0]) * memberIdx
 	mainSpacingY := float32(dst.Spacing[1]) * memberIdx
-	mainX := dst.Pos[0] + dst.Offset[0] + mainSpacingX
-	mainY := dst.Pos[1] + dst.Offset[1] + mainSpacingY
+	mainX := dst.Pos[0] + mainOffset[0] + mainSpacingX
+	mainY := dst.Pos[1] + mainOffset[1] + mainSpacingY
 	dst.AnimData = victoryPortraitAnim(
-		m, sc, slotName+".main",
+		sc, e.cn, face,
 		targetAnim, targetSpr,
 		dst.Localcoord, dst.Layerno, dst.Facing,
-		dst.Scale, dst.Xshear, dst.Angle, dst.XAngle,
+		mainScale, dst.Xshear, dst.Angle, dst.XAngle,
 		dst.YAngle, dst.Projection, dst.Focallength,
 		dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
 		dst.Window, mainX, mainY,
@@ -6259,15 +6304,16 @@ func (vi *MotifVictory) applyEntry(m *Motif, dst *PlayerVictoryProperties, e vic
 		e.pal, faceBrightness, e.c,
 	)
 	// Face2
+	face2Offset, face2Scale := face2.transform(dst.Face2.Offset, dst.Face2.Scale)
 	face2SpacingX := float32(dst.Face2.Spacing[0]) * memberIdx
 	face2SpacingY := float32(dst.Face2.Spacing[1]) * memberIdx
-	face2X := dst.Pos[0] + dst.Face2.Offset[0] + face2SpacingX
-	face2Y := dst.Pos[1] + dst.Face2.Offset[1] + face2SpacingY
+	face2X := dst.Pos[0] + face2Offset[0] + face2SpacingX
+	face2Y := dst.Pos[1] + face2Offset[1] + face2SpacingY
 	dst.Face2.AnimData = victoryPortraitAnim(
-		m, sc, slotName+".face2",
+		sc, e.cn, face2,
 		targetFace2Anim, targetFace2Spr,
 		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
-		dst.Face2.Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
+		face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
 		dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
 		dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
 		dst.Face2.Window, face2X, face2Y,
@@ -6316,16 +6362,14 @@ func (vi *MotifVictory) init(m *Motif) {
 	// Apply to motif slots: winners -> P1,P3,P5,P7 ; losers -> P2,P4,P6,P8
 	wSlots := []*PlayerVictoryProperties{&m.VictoryScreen.P1, &m.VictoryScreen.P3, &m.VictoryScreen.P5, &m.VictoryScreen.P7}
 	lSlots := []*PlayerVictoryProperties{&m.VictoryScreen.P2, &m.VictoryScreen.P4, &m.VictoryScreen.P6, &m.VictoryScreen.P8}
-	wNames := []string{"P1", "P3", "P5", "P7"}
-	lNames := []string{"P2", "P4", "P6", "P8"}
 	if m.VictoryScreen.KeepSide.Enabled && sys.winnerTeam() == 2 {
 		wSlots, lSlots = lSlots, wSlots
 	}
 	for i := 0; i < len(wEntries) && i < len(wSlots); i++ {
-		vi.applyEntry(m, wSlots[i], wEntries[i], wNames[i], false)
+		vi.applyEntry(wSlots[i], wEntries[i], false)
 	}
 	for i := 0; i < len(lEntries) && i < len(lSlots); i++ {
-		vi.applyEntry(m, lSlots[i], lEntries[i], lNames[i], true)
+		vi.applyEntry(lSlots[i], lEntries[i], true)
 	}
 
 	var leader *Char
@@ -6624,7 +6668,7 @@ func tryGetPortrait(sc *SelectChar, ownerC *Char, pairs [][2]int32) (anim *Anima
 // Builds a *Anim for a character select entry and positions it.
 // It uses per-character preloaded animations (sys.sel.charlist[cn].anims).
 // If no anim or spr is found, nothing is drawn.
-func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,
+func victoryPortraitAnim(sc *SelectChar, charRef int, portrait SelectPortrait,
 	anims []int32, sprs []int32,
 	localcoord [2]int32, layerno int16, facing int32,
 	scale [2]float32, xshear float32, angle float32, xangle float32,
@@ -6637,7 +6681,8 @@ func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,
 	var animCopy *Animation
 	if sc != nil {
 		// Try preloaded data first, then the char SFF.
-		animCopy, _ = tryGetPortrait(sc, ownerC, portraitLookups(anims, sprs))
+		lookups := append(portraitLookups(portrait.anim, portrait.spr), portraitLookups(anims, sprs)...)
+		animCopy, _ = tryGetPortrait(sc, ownerC, lookups)
 	}
 	if animCopy != nil {
 		a.anim = animCopy
@@ -6692,20 +6737,14 @@ func victoryPortraitAnim(m *Motif, sc *SelectChar, slot string,
 	// Palette for non-loaded (or force-apply if requested)
 	isCopied := false
 	if applyPal && pal > 0 && a.anim != nil && a.anim.sff != nil {
+		if sc != nil && a.anim.sff == sc.sff {
+			sc.sff.loadActPalettes(charRef, pal)
+		}
 		if len(a.anim.sff.palList.paletteMap) > 0 {
 			a = a.Copy()
 			isCopied = true
-			if idx, ok := a.anim.sff.palList.PalTable[[2]uint16{1, uint16(pal)}]; ok {
-				a.anim.sff.palList.paletteMap[0] = idx
-				// SFFv1 can preload a duplicate of the base palette at index 1
-				if a.anim.sff.header.Version[0] == 1 && len(a.anim.sff.palList.paletteMap) > 1 {
-					for _, spr := range a.anim.sff.sprites {
-						if spr != nil && spr.sffv1BasePal {
-							a.anim.sff.palList.paletteMap[1] = idx
-							break
-						}
-					}
-				}
+			if idx, ok := a.anim.sff.palList.findSelectablePalIndex(pal); ok {
+				a.setPaletteIndex(idx)
 			}
 		}
 	}
