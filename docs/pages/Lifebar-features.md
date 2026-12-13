@@ -665,7 +665,7 @@ Additional parameters for displaying turns mode teammates names. Defeated teamma
 
 ### <a name="existing_winicon_counter">Counter text</a>
 
-In mugen `counter` element is used for printing how many matches have been won (once internal counter exceeds `useiconupto` parameter value). Ikemen GO unhardcodes string used by this element.
+When a player's win count exceeds `useiconupto`, the `counter` replaces that player's win icons, including their `bg0` and `top` layers. Ikemen GO lets you customize the counter text.
 
 `pX.counter.text`: element that adjusts the displayed string, accepts `%i` variable (replaced with win count)
 
