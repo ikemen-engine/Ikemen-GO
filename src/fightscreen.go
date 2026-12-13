@@ -2409,13 +2409,6 @@ func (wi *FightScreenWinIcon) draw(layerno int16, f map[int]*Fnt, side int) {
 	//	bg0num = sys.numTurns[^side&1]
 	//}
 
-	iconLimit := Min(wi.useiconupto, bg0num)
-
-	for i := 0; i < int(iconLimit); i++ {
-		wi.bg0.Draw(float32(wi.pos[0]+wi.iconoffset[0]*int32(i))+sys.fightScreen.offsetX,
-			float32(wi.pos[1]+wi.iconoffset[1]*int32(i)), layerno, sys.fightScreen.scale)
-	}
-
 	if len(wi.wins) > int(wi.useiconupto) {
 		// Use the generic win count icon if icon limit exceeded
 		if wi.counter.fnt != nil {
@@ -2424,6 +2417,12 @@ func (wi *FightScreenWinIcon) draw(layerno int16, f map[int]*Fnt, side int) {
 				wi.counter.fnt, wi.counter.font[1], wi.counter.font[2], wi.counter.palfx, wi.counter.frgba)
 		}
 	} else {
+		iconLimit := Min(wi.useiconupto, bg0num)
+		for i := 0; i < int(iconLimit); i++ {
+			wi.bg0.Draw(float32(wi.pos[0]+wi.iconoffset[0]*int32(i))+sys.fightScreen.offsetX,
+				float32(wi.pos[1]+wi.iconoffset[1]*int32(i)), layerno, sys.fightScreen.scale)
+		}
+
 		// Use the specific win type icons
 		i := 0
 		for ; i < wi.numWins; i++ {
@@ -2469,11 +2468,11 @@ func (wi *FightScreenWinIcon) draw(layerno int16, f map[int]*Fnt, side int) {
 					float32(wi.pos[1]+wi.iconoffset[1]*int32(i)), sys.fightScreen.scale, 1, 1, layerno, wi.addedC, nil)
 			}
 		}
-	}
 
-	for i := 0; i < int(iconLimit); i++ {
-		wi.top.Draw(float32(wi.pos[0]+wi.iconoffset[0]*int32(i))+sys.fightScreen.offsetX,
-			float32(wi.pos[1]+wi.iconoffset[1]*int32(i)), layerno, sys.fightScreen.scale)
+		for i := 0; i < int(iconLimit); i++ {
+			wi.top.Draw(float32(wi.pos[0]+wi.iconoffset[0]*int32(i))+sys.fightScreen.offsetX,
+				float32(wi.pos[1]+wi.iconoffset[1]*int32(i)), layerno, sys.fightScreen.scale)
+		}
 	}
 }
 

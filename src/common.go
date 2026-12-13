@@ -1432,24 +1432,16 @@ func (l *Layout) Read(pre string, is IniSection) {
 	}
 }
 
-// Calculates the fight screen window local coordinates into real screen pixels,
-// taking the FightAspect ratio into account
+// Use the fight screen's draw transform so the window follows its layout
 func (l *Layout) calcLBRect(window [4]int32) [4]int32 {
 	if window[2] == sys.scrrect[2] && window[3] == sys.scrrect[3] {
 		return sys.scrrect
 	}
 
-	baseScale := float32(sys.scrrect[2]) / float32(sys.fightScreen.localcoord[0])
-	screenAspect := float32(sys.scrrect[2]) / float32(sys.scrrect[3])
-	fightAspect := sys.getFightAspect()
-	correction := fightAspect / screenAspect
-
-	x := float32(window[0]) * baseScale
-	y := (float32(window[1]) * baseScale) * correction
-	w := float32(window[2]) * baseScale
-	h := (float32(window[3]) * baseScale) * correction
-
-	return [4]int32{int32(x), int32(y), int32(w), int32(h)}
+	fs := &sys.fightScreen
+	x := (float32(window[0])+fs.offsetX)*fs.scale + (sys.gameWidth-320)/2
+	y := float32(window[1])*fs.scale + (sys.gameHeight - 240)
+	return screenRect(x, y, float32(window[2])*fs.scale, float32(window[3])*fs.scale)
 }
 
 func (l *Layout) facePosition(x, y, scale float32, spr *Sprite) (float32, float32) {

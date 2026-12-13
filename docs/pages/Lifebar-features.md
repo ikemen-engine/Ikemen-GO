@@ -73,7 +73,7 @@ All sections that have access to background elements rendering (`bg`, `bg0` etc.
 
 ### <a name="existing_all_window">window setting</a>
 
-Additional layout settings can be used with display element types such as spr, anim, and text. The `window` setting specifies a rectangular box with (x1, y1) and (x2, y2) at opposite corners, with the upper left corner of the screen as (0, 0). Only the part of the display element type that comes within this box (the "window") will be drawn. If you do not need the windowing effect, you can omit this line.
+Additional layout settings can be used with display element types such as spr, anim, and text. The `window` setting specifies a rectangular box in lifebar `localcoord` units with (x1, y1) and (x2, y2) at opposite corners. The box follows the lifebar's scale and position when the fight aspect ratio changes. Only the part of the display element inside the box is drawn. If you do not need the windowing effect, you can omit this line.
 
 ### <a name="xshear">xshear</a>
 
@@ -665,7 +665,7 @@ Additional parameters for displaying turns mode teammates names. Defeated teamma
 
 ### <a name="existing_winicon_counter">Counter text</a>
 
-In mugen `counter` element is used for printing how many matches have been won (once internal counter exceeds `useiconupto` parameter value). Ikemen GO unhardcodes string used by this element.
+When a player's win count exceeds `useiconupto`, the `counter` replaces that player's win icons, including their `bg0` and `top` layers. Ikemen GO lets you customize the counter text.
 
 `pX.counter.text`: element that adjusts the displayed string, accepts `%i` variable (replaced with win count)
 

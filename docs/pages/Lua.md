@@ -1356,7 +1356,7 @@ Get a palette from an animation.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `anim` | `Anim` | Animation userdata. |
-| 2 | `paletteId` | `int` | 1-based palette index. |
+| 2 | `paletteId` | `int\|table` | 1-based selectable slot, or `{group, index}` (nightly build only) to address a palette directly. A missing group/index pair raises a Lua error. |
 
 **Returns**
 
@@ -1377,7 +1377,7 @@ Set colors in an animation palette.
 | # | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `anim` | `Anim` | Animation userdata. |
-| 2 | `paletteId` | `int` | 1-based palette index. |
+| 2 | `paletteId` | `int\|table` | 1-based selectable slot, or `{group, index}` (nightly build only) to address a palette directly. A missing group/index pair raises a Lua error. |
 | 3 | `palette` | `table` | Array-like table where each entry is `{r, g, b, a}`. |
 
 ### `animPrepare`
