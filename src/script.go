@@ -73,6 +73,26 @@ func numArg(l *lua.LState, argi int) float64 {
 	}
 	return float64(num)
 }
+func paletteIndexArg(l *lua.LState, argi int, pl *PaletteList) int {
+	pair, ok := l.Get(argi).(*lua.LTable)
+	if !ok {
+		return pl.SelectablePalIndex(int(numArg(l, argi)))
+	}
+	// A group and index address the palette directly, bypassing slot mappings
+	var key [2]uint16
+	for i := range key {
+		n, ok := pair.RawGetInt(i + 1).(lua.LNumber)
+		if !ok || n != lua.LNumber(uint16(n)) {
+			l.ArgError(argi, "expected {group, index} with values from 0 to 65535")
+		}
+		key[i] = uint16(n)
+	}
+	idx, ok := pl.PalTable[key]
+	if !ok || idx < 0 || idx >= len(pl.palettes) {
+		l.ArgError(argi, fmt.Sprintf("palette %d,%d not found", key[0], key[1]))
+	}
+	return idx
+}
 func boolArg(l *lua.LState, argi int) bool {
 	return l.ToBool(argi)
 }
@@ -1306,8 +1326,7 @@ func systemScriptInit(l *lua.LState) {
 		if !ok {
 			userDataError(l, 1, a)
 		}
-		palNum := int(numArg(l, 2))
-		palIdx := a.anim.palettedata.SelectablePalIndex(palNum)
+		palIdx := paletteIndexArg(l, 2, a.anim.palettedata)
 		pal := a.anim.palettedata.palettes[palIdx]
 		tbl := l.NewTable()
 		for k, v := range pal {
@@ -1327,8 +1346,7 @@ func systemScriptInit(l *lua.LState) {
 		if !ok {
 			userDataError(l, 1, a)
 		}
-		palNum := int(numArg(l, 2))
-		palIdx := a.anim.palettedata.SelectablePalIndex(palNum)
+		palIdx := paletteIndexArg(l, 2, a.anim.palettedata)
 		palData := a.anim.palettedata.palettes[palIdx]
 		tableArg(l, 3).ForEach(func(key, value lua.LValue) {
 			var color uint32
