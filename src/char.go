@@ -2351,8 +2351,8 @@ func (e *Explod) update() {
 		}
 	}
 
-	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
-	// This is also oddly one of the few updates that happen in tickFrame(), which may be wrong. But chars and projectiles do the same
+	// Load the sprite for the element the animation moved to, so drawing doesn't lag a frame
+	// Skipped while paused, like for chars and projectiles
 	if !e.pauseBool && sys.tickFrame() {
 		e.anim.UpdateSprite()
 	}
@@ -3065,9 +3065,6 @@ func (p *Projectile) update() {
 			// Active to removing transition
 			if remove {
 				p.removeDone = true
-				if p.anim != nil {
-					p.anim.UpdateSprite()
-				}
 				p.velocity = p.remvelocity
 				p.accel = [3]float32{0, 0, 0}
 				p.velmul = [3]float32{1, 1, 1}
@@ -3091,6 +3088,12 @@ func (p *Projectile) update() {
 			if p.anim == nil { // && p.id >= 0 {
 				p.id = IErr // ^p.id
 			}
+		}
+
+		// Load the sprite for the element the animation moved to, so drawing doesn't lag a frame
+		// Placed after the anim changes above, which can replace or clear the anim
+		if p.anim != nil {
+			p.anim.UpdateSprite()
 		}
 	}
 
@@ -3421,19 +3424,10 @@ func (p *Projectile) tick() {
 			p.freezeflag = true // This flag makes projectiles halt in place between multiple hits
 		}
 	}
-}
 
-// Step the animation in game logic so rollback, which doesn't draw, keeps it in sync.
-func (p *Projectile) stepAnim() {
-	if p.anim == nil || p.root().scf(SCF_disabled) || p.hitpause > 0 || p.pauseBool {
-		return
-	}
-	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
-	// In the case of projectiles this can be seen with Clsn display
-	if sys.tickFrame() {
-		p.anim.UpdateSprite()
-	}
-	if sys.tickNextFrame() {
+	// Step the animation in game logic so rollback, which doesn't draw, keeps it in sync
+	// Checked after the hitpause countdown, or the animation would resume 1 tick late
+	if p.anim != nil && !p.pauseBool && p.hitpause <= 0 {
 		p.anim.Action()
 	}
 }
@@ -13611,6 +13605,9 @@ func (c *Char) tick() {
 	}
 
 	// Step animation
+	// This is at the end of the tick, so the new element's sprite will only load on the next unpaused tick
+	// During pauses the anim data is one element ahead of the sprite, like in Mugen
+	// Stepping once at the start of the tick would be cleaner. It was tried, but at this point it's too big of a change
 	if c.acttmp > 0 || !c.pauseBool && (!c.hitPause() || c.asf(ASF_animatehitpause)) {
 		// Update reference frame first
 		c.updateCurFrame()
