@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1260,7 +1261,7 @@ func (s *Sprite) readV1Data(f io.ReadSeeker, sh *SffHeader, offset int64, datasi
 		px = make([]byte, rleSize)
 		f.Seek(pcxDataStart, io.SeekStart)
 
-		if err := read(px); err != nil {
+		if _, err := io.ReadFull(f, px); err != nil {
 			return nil, err
 		}
 
@@ -1306,7 +1307,7 @@ func (s *Sprite) readV1Data(f io.ReadSeeker, sh *SffHeader, offset int64, datasi
 		px = make([]byte, rleSize)
 		f.Seek(pcxDataStart, io.SeekStart)
 
-		if err := read(px); err != nil {
+		if _, err := io.ReadFull(f, px); err != nil {
 			return nil, err
 		}
 	}
@@ -1325,16 +1326,8 @@ func (s *Sprite) readV1Data(f io.ReadSeeker, sh *SffHeader, offset int64, datasi
 		if !isCharFirstSprite {
 			f.Seek(1, io.SeekCurrent)
 		}
-		var rgb [3]byte
-		for i := range pal {
-			if err := read(rgb[:]); err != nil {
-				return nil, err
-			}
-			var alpha byte = 255
-			if i == 0 {
-				alpha = 0
-			}
-			pal[i] = uint32(alpha)<<24 | uint32(rgb[2])<<16 | uint32(rgb[1])<<8 | uint32(rgb[0])
+		if err := readPcxPalette(f, pal); err != nil {
+			return nil, err
 		}
 	}
 	return px, nil
@@ -1539,7 +1532,10 @@ func (s *Sprite) readV2Data(f io.ReadSeeker, offset int64, datasize uint32) ([]b
 	if s.rle == 0 {
 		f.Seek(offset, 0)
 		px := make([]uint8, datasize)
-		binary.Read(f, binary.LittleEndian, px)
+		if _, err := io.ReadFull(f, px); err != nil {
+			// Keep truncated raw sprites blank instead of uploading partial pixels.
+			clear(px)
+		}
 		return px, nil
 	}
 	f.Seek(offset+4, 0)
@@ -1547,7 +1543,7 @@ func (s *Sprite) readV2Data(f io.ReadSeeker, offset int64, datasize uint32) ([]b
 		datasize = 4
 	}
 	data := make([]byte, datasize-4)
-	if err := binary.Read(f, binary.LittleEndian, data); err != nil {
+	if _, err := io.ReadFull(f, data); err != nil {
 		format := -s.rle
 		if 2 <= format && format <= 4 {
 			panic(err)
@@ -1601,11 +1597,23 @@ func (s *Sprite) decodePngV2(r io.Reader) error {
 		s.SetPxl(px)
 		return nil
 	}
-	// Decode PNG image to straight RGBA, which SetRaw() premultiplies for the renderer
+	// SetRaw premultiplies in place. Reuse the decoder's pixels when they're straight RGBA or opaque
 	rect := img.Bounds()
-	nrgba := image.NewNRGBA(rect)
-	draw.Draw(nrgba, rect, img, rect.Min, draw.Src)
-	s.SetRaw(nrgba.Pix, int32(rect.Max.X-rect.Min.X), int32(rect.Max.Y-rect.Min.Y), 32)
+	var pixels []byte
+	switch dst := img.(type) {
+	case *image.NRGBA:
+		pixels = dst.Pix
+	case *image.RGBA:
+		if dst.Opaque() {
+			pixels = dst.Pix
+		}
+	}
+	if pixels == nil {
+		nrgba := image.NewNRGBA(rect)
+		draw.Draw(nrgba, rect, img, rect.Min, draw.Src)
+		pixels = nrgba.Pix
+	}
+	s.SetRaw(pixels, int32(rect.Dx()), int32(rect.Dy()), 32)
 	return nil
 }
 
@@ -1865,6 +1873,28 @@ func newBufReadSeeker(r io.ReadSeeker) *bufReadSeeker {
 	return &bufReadSeeker{r: r, buf: make([]byte, 4096), size: -1}
 }
 
+// A positional read avoids a separate seek for each refill. Not on Windows, where ReadAt seeks to save and restore the file position
+func (b *bufReadSeeker) readAt(p []byte, offset int64) (int, error) {
+	if r, ok := b.r.(io.ReaderAt); ok && runtime.GOOS != "windows" {
+		return r.ReadAt(p, offset)
+	}
+	if _, err := b.r.Seek(offset, io.SeekStart); err != nil {
+		return 0, err
+	}
+	n, err := io.ReadFull(b.r, p)
+	if err == io.ErrUnexpectedEOF {
+		err = io.EOF
+	}
+	return n, err
+}
+
+func (b *bufReadSeeker) fill(start int64, size int) error {
+	var err error
+	b.bufStart = start
+	b.bufLen, err = b.readAt(b.buf[:size], start)
+	return err
+}
+
 func (b *bufReadSeeker) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -1875,10 +1905,7 @@ func (b *bufReadSeeker) Read(p []byte) (int, error) {
 		return n, nil
 	}
 	if len(p) >= len(b.buf) {
-		if _, err := b.r.Seek(b.pos, io.SeekStart); err != nil {
-			return 0, err
-		}
-		n, err := b.r.Read(p)
+		n, err := b.readAt(p, b.pos)
 		b.pos += int64(n)
 		return n, err
 	}
@@ -1888,18 +1915,14 @@ func (b *bufReadSeeker) Read(p []byte) (int, error) {
 		// requested bytes, otherwise every step back would refill the whole buffer
 		start = max(0, b.pos+int64(len(p))-int64(len(b.buf)))
 	}
-	if _, err := b.r.Seek(start, io.SeekStart); err != nil {
-		return 0, err
-	}
-	n, err := io.ReadFull(b.r, b.buf)
-	b.bufStart, b.bufLen = start, n
-	if b.pos >= start+int64(n) {
+	err := b.fill(start, len(b.buf))
+	if b.pos >= start+int64(b.bufLen) {
 		if err == io.ErrUnexpectedEOF || err == nil {
 			err = io.EOF
 		}
 		return 0, err
 	}
-	m := copy(p, b.buf[b.pos-start:n])
+	m := copy(p, b.buf[b.pos-start:b.bufLen])
 	b.pos += int64(m)
 	return m, nil
 }
@@ -1964,6 +1987,11 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 		return nil, err
 	}
 
+	// SFFv2 keeps the headers together, far from the pixels. Give them a separate buffer.
+	headers := f
+	if s.header.Version[0] == 2 {
+		headers = newBufReadSeeker(fh)
+	}
 	// Load sprites
 	spriteList := make([]*Sprite, int(s.header.NumberOfSprites))
 	var prev *Sprite
@@ -1977,7 +2005,7 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 		if loadingCanceled() {
 			return nil, ErrLoadingCanceled
 		}
-		f.Seek(shofs, io.SeekStart)
+		headers.Seek(shofs, io.SeekStart)
 		spr := newSprite()
 		spriteList[i] = spr
 		spr.textureAtlas = &s.SpriteTextureAtlas
@@ -1985,9 +2013,9 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 		var indexOfPrevious uint16
 		switch s.header.Version[0] {
 		case 1:
-			err = spr.readHeader(f, &xofs, &size, &indexOfPrevious)
+			err = spr.readHeader(headers, &xofs, &size, &indexOfPrevious)
 		case 2:
-			err = spr.readHeaderV2(f, &xofs, &size, lofs, tofs, &indexOfPrevious)
+			err = spr.readHeaderV2(headers, &xofs, &size, lofs, tofs, &indexOfPrevious)
 		}
 		if err != nil {
 			return nil, err
@@ -2173,32 +2201,31 @@ func (p *sffv1PalState) update(sprite *Sprite, ps byte, xofs uint32) {
 	}
 }
 
+func readPcxPalette(r io.Reader, pal []uint32) error {
+	var data [256 * 3]byte
+	if _, err := io.ReadFull(r, data[:]); err != nil {
+		return err
+	}
+	for i := range pal {
+		rgb := data[i*3:]
+		pal[i] = 0xff000000 | uint32(rgb[2])<<16 | uint32(rgb[1])<<8 | uint32(rgb[0])
+	}
+	pal[0] &= 0xffffff
+	return nil
+}
+
 // Reads an SFFv1 palette from the specified file offset
-func readSffv1Palette(f io.ReadSeeker, read func(interface{}) error, offset int64) ([]uint32, error) {
+func readSffv1Palette(f io.ReadSeeker, offset int64) ([]uint32, error) {
 	if offset <= 0 {
 		return nil, nil
 	}
-
 	if _, err := f.Seek(offset, 0); err != nil {
 		return nil, err
 	}
-
 	pal := make([]uint32, 256)
-	var rgb [3]byte
-
-	for i := range pal {
-		if err := read(rgb[:]); err != nil {
-			return nil, err
-		}
-
-		var alpha = byte(255)
-		if i == 0 {
-			alpha = 0
-		}
-
-		pal[i] = uint32(alpha)<<24 | uint32(rgb[2])<<16 | uint32(rgb[1])<<8 | uint32(rgb[0])
+	if err := readPcxPalette(f, pal); err != nil {
+		return nil, err
 	}
-
 	return pal, nil
 }
 
@@ -2350,6 +2377,12 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 		f.Seek(int64(shofs), io.SeekStart)
 		switch sff.header.Version[0] {
 		case 1:
+			// After a large sprite, fetch only the 18-byte header and the palette flag
+			if size >= uint32(len(f.buf)) && int64(shofs) >= f.bufStart+int64(f.bufLen) {
+				if err := f.fill(int64(shofs), 19); err != nil {
+					return nil, nil, err
+				}
+			}
 			if err := spr.readHeader(f, &xofs, &size, &indexOfPrevious); err != nil {
 				return nil, nil, err
 			}
@@ -2447,7 +2480,7 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 						}
 						// Base or shared sprites, force palette read from file (keeps shared ones in sync)
 						if spr.Group == 0 && spr.Number == 0 || palState.state%2 == 0 {
-							if pal, err := readSffv1Palette(f, read, palState.location); err != nil {
+							if pal, err := readSffv1Palette(f, palState.location); err != nil {
 								return nil, nil, err
 							} else if pal != nil {
 								spr.Pal = pal
