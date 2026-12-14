@@ -1549,6 +1549,9 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 
 	// Model group
 	if sec, _ := getSection("model"); sec != nil {
+		if s.model == nil {
+			return nil, Error("Stage has a [Model] section but no model is defined in [BGdef]")
+		}
 		if str, ok := sec["offset"]; ok {
 			for k, v := range SplitAndTrim(str, ",") {
 				if k >= len(s.model.offset) {

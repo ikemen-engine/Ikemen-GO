@@ -676,7 +676,13 @@ func scaleTextureToLimit(img *image.RGBA, maxDim int32) *image.RGBA {
 	return dst
 }
 
-func loadglTFModel(filepath string) (*Model, error) {
+func loadglTFModel(filepath string) (_ *Model, err error) {
+	// Broken files can point to data that doesn't exist
+	defer func() {
+		if r := recover(); r != nil {
+			err = Error(fmt.Sprintf("Invalid glTF model '%s': %v", filepath, r))
+		}
+	}()
 	mdl := &Model{offset: [3]float32{0, 0, 0}, rotation: [3]float32{0, 0, 0}, scale: [3]float32{1, 1, 1}}
 
 	f, err := OpenFile(filepath)
@@ -852,6 +858,10 @@ func loadglTFModel(filepath string) (*Model, error) {
 			emissionMapOffset:            GLTFAnimatableProperty{isAnimated: false, restValue: [2]float32{0.0, 0.0}},
 			emissionMapRotation:          GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
 			emissionMapScale:             GLTFAnimatableProperty{isAnimated: false, restValue: [2]float32{1.0, 1.0}},
+		}
+		// pbrMetallicRoughness is optional, and the material already starts at its default values
+		if m.PBRMetallicRoughness == nil {
+			m.PBRMetallicRoughness = &gltf.PBRMetallicRoughness{}
 		}
 		if m.PBRMetallicRoughness.BaseColorTexture != nil {
 			material.textureIndex = new(uint32)
