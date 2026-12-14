@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -2075,6 +2076,11 @@ func RecoverOrAppend[T any](slicePtr *[]*T, clearFunc func(*T), newFunc func() *
 	return item
 }
 
+type goroutinePanic struct {
+	value any
+	stack string
+}
+
 // Ensures panics in a separate goroutine are caught and logged
 // Should be used in place of "go func()"
 func SafeGo(f func()) {
@@ -2082,8 +2088,9 @@ func SafeGo(f func()) {
 		defer func() {
 			if r := recover(); r != nil {
 				// Forward the panic to the main thread, where dialogs and shutdown are safe
+				p := goroutinePanic{value: r, stack: string(debug.Stack())}
 				queueRequiredTask(func() {
-					panic(r)
+					panic(p)
 				})
 			}
 		}()
