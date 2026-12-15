@@ -2101,6 +2101,18 @@ func decodeThreadCount() int {
 	return max(1, runtime.GOMAXPROCS(0)-1)
 }
 
+// Loads that run at the same time share the decoding threads
+var decodeSlots = sync.OnceValue(func() chan struct{} {
+	return make(chan struct{}, decodeThreadCount())
+})
+
+func withDecodeSlot(f func()) {
+	slots := decodeSlots()
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	f()
+}
+
 // Runs a loop on several threads and returns the first error. On the main thread, it keeps running queued tasks
 func parallelFor(n, workers int, onMainThread bool, f func(i int) error) error {
 	var next atomic.Int64

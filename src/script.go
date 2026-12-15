@@ -4934,6 +4934,10 @@ func systemScriptInit(l *lua.LState) {
 		fmt.Println(strArg(l, 1))
 		return 0
 	})
+	luaRegister(l, "readTeamAhead", func(*lua.LState) int {
+		sys.loader.readTeamAhead(int(numArg(l, 1))-1, int(numArg(l, 2)))
+		return 0
+	})
 	luaRegister(l, "rectDebug", func(*lua.LState) int {
 		r, ok := toUserData(l, 1).(*Rect)
 		if !ok {

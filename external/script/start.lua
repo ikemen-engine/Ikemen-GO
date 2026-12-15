@@ -4345,6 +4345,14 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		loadStart(params)
 		loadStarted = true
 		start.bgLoadStarted = true
+		-- Sides with order select: their characters' SFFs can be read while the order is chosen.
+		for side = 1, 2 do
+			if t_orderSelect[side] then
+				for _, v in ipairs(start.p[side].t_selected) do
+					readTeamAhead(side, v.ref)
+				end
+			end
+		end
 		-- Sides without order select: select everyone immediately so loading can begin.
 		for side = 1, 2 do
 			if not t_orderSelect[side] then
