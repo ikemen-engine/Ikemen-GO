@@ -6189,6 +6189,18 @@ type Loader struct {
 	uploaded   atomic.Bool // Set once the last load's texture uploads have run
 	hasLoaded  bool        // Set when a load starts, cleared by unloadMatch
 	background bool        // Turns members or the next opponent loading during a match
+	aheadMu    sync.Mutex
+	aheadRefs  [2][]int // Team members still waiting for the VS screen order, to read their SFFs early
+}
+
+// Simul and Tag load every team member, so their SFFs can be read while players choose the order
+func (l *Loader) readTeamAhead(team, ref int) {
+	if team < 0 || team > 1 {
+		return
+	}
+	l.aheadMu.Lock()
+	l.aheadRefs[team] = append(l.aheadRefs[team], ref)
+	l.aheadMu.Unlock()
 }
 
 // Reports if a load is running, or has finished but its textures are still being uploaded
@@ -7068,6 +7080,10 @@ func (l *Loader) load() {
 
 	playerSlotsEnd := len(sys.chars) - MaxAttachedChar
 	charDone, stageDone := make([]bool, len(sys.chars)), stagedTurns
+	if !stagedTurns {
+		defer finishSffReadAhead()
+	}
+	started := time.Now()
 
 	if stagedTurns {
 		// In-match Turns preload must not touch active gameplay slots or the other side's normal slots. It only fills one standby slot per Turns side: P3 for side 1, P4 for side 2.
@@ -7107,6 +7123,11 @@ func (l *Loader) load() {
 		sys.selMutex.RLock()
 		stageNo := sys.sel.selectedStageNo
 		sys.selMutex.RUnlock()
+		if !stagedTurns && !l.readCharsAhead(charDone) && !stageDone && time.Since(started) < 250*time.Millisecond {
+			// The VS screen picks characters just after the load starts. Waiting briefly lets their SFFs be read while the stage loads
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
 		if !stageDone && stageNo >= 0 {
 			if !l.loadStage() {
 				if l.state == LS_Cancel || l.cancelRequested() {
@@ -7209,6 +7230,82 @@ func (l *Loader) load() {
 	l.state = LS_Complete
 }
 
+// Starts reading the SFFs of the characters this load will need. Reports if all of them are selected
+func (l *Loader) readCharsAhead(charDone []bool) bool {
+	selected := true
+	for team := 0; team < 2; team++ {
+		sys.selMutex.RLock()
+		tm, nSim := sys.tmode[team], int(sys.numSimul[team])
+		teamSel := slices.Clone(sys.sel.selected[team])
+		cdefOverwrite := maps.Clone(sys.sel.cdefOverwrite)
+		sys.selMutex.RUnlock()
+		// Chars kept from the last round, and Turns members that depend on the wins so far, aren't read ahead
+		if sys.roundsExisted[team] > 0 || tm == TM_Turns && !sys.cfg.Config.TurnsLoading {
+			continue
+		}
+		members, first := 1, 0
+		if tm == TM_Simul || tm == TM_Tag {
+			members = nSim
+		} else if tm == TM_Turns {
+			first = sys.turnsOffset(team, len(teamSel))
+		}
+		teamSelected := true
+		for m := 0; m < members; m++ {
+			pn, memberNo := team+2*m, first+m
+			if pn >= len(charDone) || charDone[pn] {
+				continue
+			}
+			if memberNo >= len(teamSel) {
+				teamSelected = false
+				continue
+			}
+			overwrite := pn
+			if tm == TM_Turns {
+				overwrite = memberNo*2 + team
+			}
+			if ref := teamSel[memberNo][0]; cdefOverwrite[overwrite] == "" && ref >= 0 && ref < len(sys.sel.charlist) {
+				l.readCharAhead(pn, &sys.sel.charlist[ref])
+			}
+		}
+		// Members whose order isn't chosen yet. Their slots don't matter for reading the SFF
+		if !teamSelected && (tm == TM_Simul || tm == TM_Tag) {
+			l.aheadMu.Lock()
+			refs := slices.Clone(l.aheadRefs[team])
+			l.aheadMu.Unlock()
+			for _, ref := range refs {
+				if ref >= 0 && ref < len(sys.sel.charlist) {
+					l.readCharAhead(-1, &sys.sel.charlist[ref])
+				}
+			}
+			teamSelected = len(refs) >= members
+		}
+		selected = selected && teamSelected
+	}
+	return selected
+}
+
+// Starts reading a character's SFF, unless the char is already loaded
+func (l *Loader) readCharAhead(pn int, sc *SelectChar) {
+	if sc.preloadSprite == "" {
+		return
+	}
+	// The opponent preloaded during the last match
+	if pn == 1 {
+		if sb, gi := sys.getPreloadedCharAndCgi(1); sb != nil && gi.def == sc.def {
+			return
+		}
+	}
+	// Found the same way as Char.load does
+	sprite, filename := sc.preloadSprite, ""
+	LoadFile(&sprite, []string{sc.def, "", "data/"}, "", func(file string) error {
+		filename = file
+		return nil
+	})
+	if findActiveSff(filename) == nil {
+		readSffAhead(filename)
+	}
+}
+
 func (l *Loader) reset() {
 	switch l.state {
 	case LS_NotYet:
@@ -7279,6 +7376,9 @@ func (l *Loader) runTread() bool {
 	l.state = LS_Loading
 	l.hasLoaded = true
 	l.background = sys.turnsPreloadActive() || sys.nextMatchChar >= 0
+	l.aheadMu.Lock()
+	l.aheadRefs = [2][]int{}
+	l.aheadMu.Unlock()
 	SafeGo(func() {
 		l.load()
 	})

@@ -3794,6 +3794,21 @@ Print text to standard output (stdout) only.
 | --- | --- | --- | --- |
 | 1 | `text` | `string` | Text to print. |
 
+### `readTeamAhead` (nightly build only)
+
+```lua
+readTeamAhead(side, charRef)
+```
+
+Start reading a team member's sprites while the VS screen waits for the team order. Call it after `loadStart`. Only Simul and Tag teams use it, since every member gets loaded.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `side` | `int` | Team side (1 or 2). |
+| 2 | `charRef` | `int` | 0-based character index in the select list. |
+
 ### `rectDebug`
 
 ```lua

@@ -1067,8 +1067,8 @@ func updateSpriteUploadLimit(n int64) {
 }
 
 // Waits while too many decoded sprites wait for upload. Not for the main thread, as it does the uploads
-func waitForSpriteUploads() {
-	for !loadingCanceled() {
+func waitForSpriteUploads(stop func() bool) {
+	for !stop() {
 		limit := max(pendingSpriteUploadLimit.Load(), minPendingSpriteUploadBytes)
 		if pendingSpriteUploadBytes.Load() <= limit {
 			return
@@ -2011,7 +2011,76 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 	if s := findActiveSff(filename); s != nil {
 		return s, nil
 	}
+	// The match loader may have started reading it already
+	if sffType == SffTypeChar && !isMainThread && !isActPal {
+		if s, ok, err := takeSffReadAhead(filename); ok {
+			return s, err
+		}
+	}
+	return readSff(filename, sffType, isMainThread, isActPal, loadingCanceled)
+}
 
+// Character SFFs the match loader reads on other threads, while the stage and the other characters load
+var sffReadAhead struct {
+	sync.Mutex
+	reads map[string]*sffRead
+	wg    sync.WaitGroup
+	stop  atomic.Bool
+}
+
+type sffRead struct {
+	done chan struct{}
+	sff  *Sff
+	err  error
+}
+
+// Starts reading a character SFF on another thread, for the loadSff that will need it
+func readSffAhead(filename string) {
+	r := &sffReadAhead
+	r.Lock()
+	defer r.Unlock()
+	if r.reads[filename] != nil {
+		return
+	}
+	if r.reads == nil {
+		r.reads = make(map[string]*sffRead)
+	}
+	read := &sffRead{done: make(chan struct{})}
+	r.reads[filename] = read
+	r.wg.Add(1)
+	SafeGo(func() {
+		defer r.wg.Done()
+		defer close(read.done)
+		read.sff, read.err = readSff(filename, SffTypeChar, false, false, func() bool { return loadingCanceled() || r.stop.Load() })
+	})
+}
+
+// Hands over an SFF read ahead, waiting until it's done
+func takeSffReadAhead(filename string) (*Sff, bool, error) {
+	r := &sffReadAhead
+	r.Lock()
+	read := r.reads[filename]
+	delete(r.reads, filename)
+	r.Unlock()
+	if read == nil {
+		return nil, false, nil
+	}
+	<-read.done
+	return read.sff, true, read.err
+}
+
+// Stops the reads no character used once the load ends
+func finishSffReadAhead() {
+	r := &sffReadAhead
+	r.stop.Store(true)
+	r.wg.Wait()
+	r.stop.Store(false)
+	r.Lock()
+	r.reads = nil
+	r.Unlock()
+}
+
+func readSff(filename string, sffType SffType, isMainThread bool, isActPal bool, stop func() bool) (*Sff, error) {
 	s := newSff(sffType)
 	s.filename = filename
 
@@ -2047,12 +2116,12 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 	shofs := int64(s.header.FirstSpriteHeaderOffset)
 	// Sprites decode on other threads while the file is read. Links are set up after, to get the finished textures
 	// Characters and stages load off the main thread, so their decoding can wait for uploads
-	dec := newSffDecoder(isMainThread, !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage))
+	dec := newSffDecoder(isMainThread, !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage), stop)
 	defer dec.finish()
 	var decodeJobs []*sffDecodeJob
 	var links [][2]int
 	for i := range spriteList {
-		if loadingCanceled() {
+		if stop() {
 			return nil, ErrLoadingCanceled
 		}
 		headers.Seek(shofs, io.SeekStart)
@@ -2072,7 +2141,7 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 		}
 		if size == 0 {
 			if int(indexOfPrevious) < i {
-				if loadingCanceled() {
+				if stop() {
 					return nil, ErrLoadingCanceled
 				}
 				links = append(links, [2]int{i, int(indexOfPrevious)})
@@ -2116,7 +2185,7 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 			shofs += 28
 		}
 		if isMainThread {
-			if loadingCanceled() {
+			if stop() {
 				return nil, ErrLoadingCanceled
 			}
 			sys.runMainThreadTask()
@@ -2139,7 +2208,7 @@ func loadSff(filename string, sffType SffType, isMainThread bool, isActPal bool)
 	if isMainThread {
 		sys.runMainThreadTask()
 	}
-	if loadingCanceled() {
+	if stop() {
 		return nil, ErrLoadingCanceled
 	}
 
@@ -2164,7 +2233,7 @@ type sffDecoder struct {
 	finishOnce   sync.Once
 }
 
-func newSffDecoder(isMainThread, throttle bool) *sffDecoder {
+func newSffDecoder(isMainThread, throttle bool, stop func() bool) *sffDecoder {
 	workers := loadWorkerCount()
 	if isMainThread {
 		// The main thread only reads the file, so all the other threads can decode
@@ -2177,19 +2246,21 @@ func newSffDecoder(isMainThread, throttle bool) *sffDecoder {
 			defer d.wg.Done()
 			for j := range d.jobs {
 				if d.throttle {
-					waitForSpriteUploads()
+					waitForSpriteUploads(stop)
 				}
-				if loadingCanceled() {
+				if stop() {
 					d.canceled.Store(true)
 				}
-				switch {
-				case d.canceled.Load():
-					// Only empty the queue
-				case j.v1:
-					j.spr.SetPxl(j.spr.RlePcxDecode(j.data))
-				default:
-					j.failed = j.spr.decodeV2(j.data) != nil
+				if !d.canceled.Load() {
+					withDecodeSlot(func() {
+						if j.v1 {
+							j.spr.SetPxl(j.spr.RlePcxDecode(j.data))
+						} else {
+							j.failed = j.spr.decodeV2(j.data) != nil
+						}
+					})
 				}
+				// A canceled decoder only empties the queue
 				j.data = nil
 			}
 		})

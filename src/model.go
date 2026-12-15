@@ -759,15 +759,14 @@ func loadglTFModel(filepath string) (*Model, error) {
 		}
 	}
 	prepared := make([]*preparedModelTexture, len(imageData))
-	if err := parallelFor(len(imageData), loadWorkerCount(), false, func(i int) error {
-		img, _, err := image.Decode(bytes.NewReader(imageData[i]))
-		if err != nil {
-			return err
-		}
-		if used[i] {
-			prepared[i] = prepareModelTexture(img)
-		}
-		return nil
+	if err := parallelFor(len(imageData), loadWorkerCount(), false, func(i int) (err error) {
+		withDecodeSlot(func() {
+			var img image.Image
+			if img, _, err = image.Decode(bytes.NewReader(imageData[i])); err == nil && used[i] {
+				prepared[i] = prepareModelTexture(img)
+			}
+		})
+		return err
 	}); err != nil {
 		return nil, err
 	}
