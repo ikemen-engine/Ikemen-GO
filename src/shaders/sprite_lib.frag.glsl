@@ -82,14 +82,16 @@ vec3 ikemenHsvToRgb(vec3 c)
     return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 
-// Rotates hue around the gray axis with Rodrigues' rotation formula, then restores luma so brightness stays about the same
+// HSP perceived brightness (https://alienryderflex.com/hsp.html)
 vec3 ikemenHueShift(vec3 color, float dhue) {
-	float angle = dhue * 6.28318531;
-	float cs = cos(angle);
-	vec3 k = vec3(0.57735); // Unit gray axis
-	vec3 c = color * cs + cross(k, color) * sin(angle) + k * dot(k, color) * (1.0 - cs);
-	// Rotating around gray keeps only the RGB average, so add back the lost luma
-	return clamp(c + dot(color - c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+	vec3 hsv = ikemenRgbToHsv(color);
+	hsv.x = mod(hsv.x + dhue, 1.0);
+	vec3 shifted = ikemenHsvToRgb(hsv);
+	vec3 weights = vec3(0.299, 0.587, 0.114);
+	float target = sqrt(dot(color * color, weights));
+	float brightness = sqrt(dot(shifted * shifted, weights));
+	shifted *= target / max(brightness, 0.000001);
+	return clamp(shifted, 0.0, 1.0);
 }
 
 // Sprite-local coordinate, 0-1 across the sprite even when it's packed in an atlas
