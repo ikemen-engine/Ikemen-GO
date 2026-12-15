@@ -1,0 +1,102 @@
+on:
+  pull_request_target:
+    branches: [ develop ]
+    types: [ opened, closed ]
+
+permissions: {}
+
+name: discord-pr-notify
+jobs:
+  notify:
+    name: Discord PR notification
+    # Skip Dependabot PRs and PRs closed without merging.
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event.action == 'opened' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_PR_WEBHOOK }}
+        with:
+          script: |
+            // Posts a Discord embed for an opened or merged PR. The opened post carries
+            // the PR description to invite feedback; the merged post is title only.
+            const pr = context.payload.pull_request;
+            const opened = context.payload.action === 'opened';
+            const repo = `${context.repo.owner}/${context.repo.repo}`;
+            const gh = 'https://github.com';
+
+            const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+            // Converts GitHub-flavoured PR markdown into what Discord renders well.
+            const formatBody = (text) => {
+              // Code and existing links are parked behind placeholders so the
+              // reference and mention rewriting below never touches them.
+              const kept = [];
+              const keep = (s) => `\uE000${kept.push(s) - 1}\uE001`;
+              const link = (label, url) => keep(`[${label}](${url})`);
+              const ref = (r, n) => (r.toLowerCase() === repo.toLowerCase() ? `#${n}` : `${r}#${n}`);
+
+              let t = text
+                .replace(/\r/g, '')
+                .replace(/<!--[\s\S]*?-->/g, '')
+                .replace(/```[\s\S]*?```/g, keep)
+                .replace(/`[^`\n]+`/g, keep)
+                .replace(/\[[^\]\n]*\]\([^)\s]+\)/g, keep)
+                // Discord headings are large; render them as bold lines instead.
+                .replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm, '**$1**')
+                // Bare issue/PR URLs -> #123 (or owner/repo#123 for other repos).
+                .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)[^\s)\]>]*/g,
+                  (url, r, n) => link(ref(r, n), url))
+                // owner/repo#123
+                .replace(/(?<![\w/.-])([\w-]+\/[\w.-]+)#(\d+)\b/g,
+                  (_, r, n) => link(ref(r, n), `${gh}/${r}/issues/${n}`))
+                // #123 (GitHub redirects /issues/N to /pull/N for PRs)
+                .replace(/(?<![\w/&#])#(\d+)\b/g, (_, n) => link(`#${n}`, `${gh}/${repo}/issues/${n}`))
+                // @user -> GitHub profile link
+                .replace(/(?<![\w/@.])@([A-Za-z0-9](?:-?[A-Za-z0-9]){0,38})(?![\w-])/g,
+                  (_, u) => link(`@${u}`, `${gh}/${u}`))
+                .replace(/[ \t]+$/gm, '')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+
+              while (/\uE000\d+\uE001/.test(t)) {
+                t = t.replace(/\uE000(\d+)\uE001/g, (_, i) => kept[i]);
+              }
+              return t;
+            };
+
+            // Clips long descriptions at a line break and points to the full PR.
+            const fit = (text, max, url) => {
+              if (text.length <= max) return text;
+              const more = `\n… [Read more on GitHub](${url})`;
+              let s = text.slice(0, max - more.length - 4);
+              const nl = s.lastIndexOf('\n');
+              if (nl > s.length / 2) s = s.slice(0, nl);
+              s = s.trimEnd();
+              if ((s.match(/```/g) || []).length % 2) s += '\n```';
+              return s + more;
+            };
+
+            const embed = {
+              author: { name: pr.user.login, url: pr.user.html_url, icon_url: pr.user.avatar_url },
+              title: cut(`Pull request ${opened ? 'opened' : 'merged'}: #${pr.number} ${pr.title}`, 256),
+              url: pr.html_url,
+              color: opened ? 0x2ea043 : 0x8957e5,
+              timestamp: opened ? pr.created_at : pr.merged_at,
+            };
+            if (opened) {
+              const body = formatBody(pr.body ?? '');
+              if (body) embed.description = fit(body, 4096, pr.html_url);
+              const files = `${pr.changed_files} file${pr.changed_files === 1 ? '' : 's'}`;
+              embed.footer = { text: `+${pr.additions} −${pr.deletions} in ${files} · Feedback welcome, reply here or review on GitHub` };
+            }
+
+            const res = await fetch(process.env.WEBHOOK, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              // Never ping @everyone, roles or users from PR text.
+              body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+            });
+            if (!res.ok) core.setFailed(`Discord returned ${res.status}: ${await res.text()}`);
