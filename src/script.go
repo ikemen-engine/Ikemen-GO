@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -1173,13 +1174,11 @@ func systemScriptInit(l *lua.LState) {
 		return 2
 	})
 	luaRegister(l, "animGetPreloadedCharData", func(l *lua.LState) int {
-		sys.sel.preloadMu.Lock()
 		ch := sys.sel.GetChar(int(numArg(l, 1)))
 		var anim *Animation
 		if ch != nil {
 			anim = ch.anims.get(int32(numArg(l, 2)), int32(numArg(l, 3)))
 		}
-		sys.sel.preloadMu.Unlock()
 		if anim != nil {
 			a := NewAnim(nil, "")
 			a.anim = anim
@@ -1193,13 +1192,11 @@ func systemScriptInit(l *lua.LState) {
 		return 0
 	})
 	luaRegister(l, "animGetPreloadedStageData", func(l *lua.LState) int {
-		sys.sel.preloadMu.Lock()
 		st := sys.sel.GetStage(int(numArg(l, 1)))
 		var anim *Animation
 		if st != nil {
 			anim = st.anims.get(int32(numArg(l, 2)), int32(numArg(l, 3)))
 		}
-		sys.sel.preloadMu.Unlock()
 		if anim != nil {
 			a := NewAnim(nil, "")
 			a.anim = anim
@@ -2635,6 +2632,9 @@ func systemScriptInit(l *lua.LState) {
 
 		load := func(allowRetry bool) error {
 			sys.loader.runTread()
+			// Nothing is drawn while waiting here, so frames can spend more time on uploads
+			sys.loadingBlank = true
+			defer func() { sys.loadingBlank = false }()
 			for sys.loader.state != LS_Complete {
 				if sys.loader.state == LS_Error {
 					// Let users fix the file and retry without exiting Ikemen
@@ -2651,7 +2651,10 @@ func systemScriptInit(l *lua.LState) {
 				}
 				sys.await(sys.gameRenderSpeed())
 			}
-			runtime.GC()
+			// Frames run only part of the queued uploads, so finish them before the match starts
+			sys.runMainThreadTask()
+			// Also gives the memory of the previous match's characters and stage back to the system
+			debug.FreeOSMemory()
 			return nil
 		}
 
@@ -2874,6 +2877,8 @@ func systemScriptInit(l *lua.LState) {
 							l.RaiseError(err.Error())
 						}
 					}
+					// Frames run only part of the queued uploads, so finish the incoming member's textures first
+					sys.runMainThreadTask()
 					sys.activateNextTurnsFighters()
 				} else {
 					// Legacy Turns behavior: reload the next fighter between rounds.
@@ -3104,11 +3109,6 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "getCharName", func(*lua.LState) int {
 		c := sys.sel.GetChar(int(numArg(l, 1)))
 		l.Push(lua.LString(c.name))
-		return 1
-	})
-	luaRegister(l, "getCharPreloadStatus", func(l *lua.LState) int {
-		state := sys.sel.CharPreloadStatus(int(numArg(l, 1)))
-		l.Push(lua.LString(state.String()))
 		return 1
 	})
 	luaRegister(l, "getCharRandomPalette", func(*lua.LState) int {
@@ -3557,11 +3557,6 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LNumber(sys.sel.selectedStageNo))
 		return 1
 	})
-	luaRegister(l, "getStagePreloadStatus", func(l *lua.LState) int {
-		state := sys.sel.StagePreloadStatus(int(numArg(l, 1)))
-		l.Push(lua.LString(state.String()))
-		return 1
-	})
 	luaRegister(l, "getStageSelectParams", func(*lua.LState) int {
 		c := sys.sel.GetStage(int(numArg(l, 1)))
 		lv := toLValue(l, c.ssp)
@@ -3781,7 +3776,7 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "loading", func(l *lua.LState) int {
-		l.Push(lua.LBool(sys.loader.state == LS_Loading))
+		l.Push(lua.LBool(sys.loader.busy()))
 		return 1
 	})
 	luaRegister(l, "loadIni", func(l *lua.LState) int {
@@ -4910,10 +4905,6 @@ func systemScriptInit(l *lua.LState) {
 		l.Push(lua.LBool(sys.postMatchFlg))
 		return 1
 	})
-	luaRegister(l, "preloading", func(l *lua.LState) int {
-		l.Push(lua.LBool(!sys.sel.AllPreloadsReady()))
-		return 1
-	})
 	luaRegister(l, "preloadListChar", func(*lua.LState) int {
 		if !nilArg(l, 2) {
 			sys.sel.charSpritePreload[[...]uint16{uint16(numArg(l, 1)), uint16(numArg(l, 2))}] = true
@@ -4943,22 +4934,8 @@ func systemScriptInit(l *lua.LState) {
 		fmt.Println(strArg(l, 1))
 		return 0
 	})
-	luaRegister(l, "queueCharPreload", func(l *lua.LState) int {
-		ref := int(numArg(l, 1))
-		priority := PreloadPriorityLow
-		if !nilArg(l, 2) {
-			priority = int(numArg(l, 2))
-		}
-		sys.sel.QueueCharPreload(ref, priority)
-		return 0
-	})
-	luaRegister(l, "queueStagePreload", func(l *lua.LState) int {
-		ref := int(numArg(l, 1))
-		priority := PreloadPriorityLow
-		if !nilArg(l, 2) {
-			priority = int(numArg(l, 2))
-		}
-		sys.sel.QueueStagePreload(ref, priority)
+	luaRegister(l, "readTeamAhead", func(*lua.LState) int {
+		sys.loader.readTeamAhead(int(numArg(l, 1))-1, int(numArg(l, 2)))
 		return 0
 	})
 	luaRegister(l, "rectDebug", func(*lua.LState) int {
@@ -6493,6 +6470,10 @@ func systemScriptInit(l *lua.LState) {
 		} else {
 			sys.wireframeDisplay = !sys.wireframeDisplay
 		}
+		return 0
+	})
+	luaRegister(l, "unloadMatch", func(*lua.LState) int {
+		sys.unloadMatch()
 		return 0
 	})
 	luaRegister(l, "updateVolume", func(l *lua.LState) int {

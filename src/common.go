@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -10,10 +11,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -626,6 +631,10 @@ func FileExist(filename string) string {
 		}
 		return filepath.ToSlash(filename)
 	}
+	// Windows file names ignore case already, so scanning the folder can't find anything else
+	if runtime.GOOS == "windows" {
+		return ""
+	}
 	var pattern string
 	for _, r := range filename {
 		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' {
@@ -1078,6 +1087,34 @@ func resolveLifebarPrefixOperators(is IniSection, targetPrefix string, prefixBas
 	}
 
 	return out
+}
+
+// Reads one section of a text file without reading the rest
+func LoadIniSection(filename, name string) ([]string, error) {
+	rc, err := OpenFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	sc := bufio.NewScanner(rc)
+	sc.Buffer(make([]byte, 64<<10), 64<<20)
+	var lines []string
+	for first := true; sc.Scan(); first = false {
+		line := sc.Text()
+		if first {
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		line = strings.TrimSpace(line)
+		if len(lines) > 0 {
+			if len(line) > 0 && line[0] == '[' {
+				break
+			}
+			lines = append(lines, line)
+		} else if n, _ := SectionName(line); n == name {
+			lines = append(lines, line)
+		}
+	}
+	return lines, sc.Err()
 }
 
 func ReadIniSection(lines []string, i *int) (
@@ -2045,13 +2082,85 @@ func SafeGo(f func()) {
 		defer func() {
 			if r := recover(); r != nil {
 				// Forward the panic to the main thread, where dialogs and shutdown are safe
-				sys.mainThreadTask <- func() {
+				queueRequiredTask(func() {
 					panic(r)
-				}
+				})
 			}
 		}()
 		f()
 	}()
+}
+
+// Use half the current Go CPU limit, leaving room for drawing.
+func loadWorkerCount() int {
+	return min(12, max(1, runtime.GOMAXPROCS(0)/2))
+}
+
+// Threads that can decode at once, keeping one for the main thread
+func decodeThreadCount() int {
+	return max(1, runtime.GOMAXPROCS(0)-1)
+}
+
+// Loads that run at the same time share the decoding threads
+var decodeSlots = sync.OnceValue(func() chan struct{} {
+	return make(chan struct{}, decodeThreadCount())
+})
+
+func withDecodeSlot(f func()) {
+	slots := decodeSlots()
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	f()
+}
+
+// Runs a loop on several threads and returns the first error. On the main thread, it keeps running queued tasks
+func parallelFor(n, workers int, onMainThread bool, f func(i int) error) error {
+	var next atomic.Int64
+	var failed atomic.Bool
+	var errOnce sync.Once
+	var firstErr error
+	var wg sync.WaitGroup
+	for w := min(n, workers); w > 0; w-- {
+		wg.Add(1)
+		SafeGo(func() {
+			defer wg.Done()
+			for i := int(next.Add(1)) - 1; i < n && !failed.Load(); i = int(next.Add(1)) - 1 {
+				if err := f(i); err != nil {
+					errOnce.Do(func() { firstErr = err })
+					failed.Store(true)
+				}
+			}
+		})
+	}
+	if onMainThread {
+		waitOnMainThread(&wg)
+	} else {
+		wg.Wait()
+	}
+	return firstErr
+}
+
+// Waits on the main thread while still running queued tasks and keeping the window responding
+func waitOnMainThread(wg *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case task := <-sys.mainThreadTask:
+			task()
+		case <-tick.C:
+			runRequiredTasks()
+			// Otherwise Windows reports the game as not responding
+			sys.keepAlive()
+		}
+	}
 }
 
 // Simple aspect ratio calculator that casts the inputs itself

@@ -113,6 +113,33 @@ type Renderer interface {
 	NewWorkerThread() bool
 }
 
+// Optional ways to spread uploads and the 3D lighting setup over several frames. Only the OpenGL backends have them, and callers fall back without them
+
+// Renderers that can filter the lighting cube maps and the lookup texture a few rows at a time
+type envPartRenderer interface {
+	RenderFilteredCubeMapPart(distribution int32, cubeTexture, filteredTexture Texture, mipmapLevel, sampleCount int32, roughness float32, face, y, rows int32)
+	RenderLUTPart(distribution int32, cubeTexture, lutTexture Texture, sampleCount, y, rows int32)
+}
+
+// Textures that can receive HDR pixels in parts
+type hdrRowUploader interface {
+	AllocPixelData()
+	SetPixelDataRows(y, rows int32, data []float32)
+}
+
+// Renderers that can receive model geometry in parts
+type modelBufferUploader interface {
+	AllocModelBuffers(bufferIndex uint32, vertexBytes, indexBytes int)
+	SetModelVertexDataRange(bufferIndex uint32, offset int, data []byte)
+	SetModelIndexDataRange(bufferIndex uint32, offset int, data []byte)
+}
+
+// Textures that can receive ready-made mipmap levels in parts
+type mipmapUploader interface {
+	AllocMipmaps(levels int32, mag, min, ws, wt TextureSamplingParam)
+	SetMipmapRows(level, y, rows int32, px []byte)
+}
+
 //go:embed shaders/sprite.vert.glsl
 var vertShader string
 
