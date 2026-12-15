@@ -9,7 +9,7 @@ Copyright (c) 2022 fantasma, GaryCXJk, PotS, Sam Hocevar, Wreq!
 Copyright (c) 2023 Foobs, RollinJay, Wftk, wily-coyote
 Copyright (c) 2024 Jesuszilla, Kasasagi, Orange-Dolphin, Rakíel
 Copyright (c) 2025 Alceris, Kase, Leon Kasovan
-Copyright (c) 2026 Kokorz
+Copyright (c) 2026 juanito1790-ctrl, Kokorz, oakTINOoff
 Copyright (c) 2016-2026 Ikemen GO contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
