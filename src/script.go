@@ -2632,6 +2632,9 @@ func systemScriptInit(l *lua.LState) {
 
 		load := func(allowRetry bool) error {
 			sys.loader.runTread()
+			// Nothing is drawn while waiting here, so frames can spend more time on uploads
+			sys.loadingBlank = true
+			defer func() { sys.loadingBlank = false }()
 			for sys.loader.state != LS_Complete {
 				if sys.loader.state == LS_Error {
 					// Let users fix the file and retry without exiting Ikemen
