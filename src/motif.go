@@ -455,8 +455,8 @@ type FaceProperties struct {
 		AnimationCharPreloadProperties `skipinit:"true"`
 		Key                            []string `ini:"key"` // only used by [VS Screen]
 	} `ini:"done"`
-	Random   AnimationProperties `ini:"random"`  // only used by [Select Info]
-	Slot     AnimationProperties `ini:"slot"`    // only used by [Select Info]
+	Random   AnimationProperties `ini:"random"` // only used by [Select Info]
+	Slot     AnimationProperties `ini:"slot"`   // only used by [Select Info]
 	Velocity [2]float32          `ini:"velocity"`
 	MaxDist  [2]float32          `ini:"maxdist"`
 	Accel    [2]float32          `ini:"accel"`
@@ -686,7 +686,7 @@ type TitleInfoProperties struct {
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
 	} `ini:"cancel"`
 	Loading TextProperties `ini:"loading"`
-	Footer struct {
+	Footer  struct {
 		Title   TextProperties    `ini:"title"`
 		Info    TextProperties    `ini:"info"`
 		Version TextProperties    `ini:"version"`
@@ -813,8 +813,8 @@ type SelectInfoProperties struct {
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
 	} `ini:"cancel"`
 	Portrait AnimationCharPreloadProperties `ini:"portrait" skipinit:"true"`
-	Title    TextMapProperties `ini:"title"`
-	Record   TextMapProperties `ini:"record"`
+	Title    TextMapProperties              `ini:"title"`
+	Record   TextMapProperties              `ini:"record"`
 	TeamMenu struct {
 		Move struct {
 			Wrapping bool `ini:"wrapping"`
