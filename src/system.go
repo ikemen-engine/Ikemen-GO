@@ -240,6 +240,8 @@ type System struct {
 
 	window              *Window
 	redrawWait          struct{ nextTime, lastDraw time.Time }
+	frameTiming         frameTiming
+	loadingBlank        bool // Waiting for a load with nothing to draw
 	debugFont           *TextSprite
 	debugDisplay        bool
 	debugRef            [2]int // player number, helper index
@@ -927,6 +929,7 @@ func (s *System) keepAlive() {
 }
 
 func (s *System) await(fps int) bool {
+	s.measureFrame(fps)
 	if !s.frameSkip && !s.window.renderingPaused {
 		// Render the finished frame
 		gfx.EndFrame()
@@ -962,7 +965,7 @@ func (s *System) await(fps int) bool {
 
 	// Uploads outside frames, like the boot preload, would skew the measured speed
 	uploaded := uploadedSpriteBytes.Load()
-	s.runMainThreadTaskFor(mainThreadTaskFrameBudget)
+	s.runMainThreadTaskFor(s.mainThreadTaskBudget(fps))
 	updateSpriteUploadLimit(uploadedSpriteBytes.Load() - uploaded)
 
 	now := time.Now()
@@ -1005,12 +1008,64 @@ func (s *System) await(fps int) bool {
 	}
 
 	s.eventUpdate()
+	s.frameTiming.drawStart = time.Now()
 
 	return !s.gameEnd
 }
 
-// How long each frame may spend on queued main thread tasks, so loading can't freeze a frame
-const mainThreadTaskFrameBudget = 8 * time.Millisecond
+const (
+	// Time each frame spends on queued main thread tasks, so loading can't freeze a frame. A match load can give it more
+	mainThreadTaskFrameBudget = 8 * time.Millisecond
+	// Room kept for presenting the frame, so a loading frame still makes it in time
+	loadingFrameMargin = 3 * time.Millisecond
+	// The most the margin grows to when frames keep coming late
+	maxLoadingFrameMargin = 8 * time.Millisecond
+	// With nothing drawn while waiting for a load, frames only keep the window responding
+	loadingBlankTaskBudget = 100 * time.Millisecond
+)
+
+// Measurements of recent frames, for the upload time of loading frames
+type frameTiming struct {
+	drawStart, lastEnd time.Time     // When the current frame started drawing, and when the last one ended
+	drawTime           time.Duration // Recent time frames take to draw
+	lateMargin         time.Duration // Present room added to loadingFrameMargin after late loading frames
+}
+
+// Measures the frame that just ended
+func (s *System) measureFrame(fps int) {
+	t := &s.frameTiming
+	now := time.Now()
+	// The longest recent drawing time. A slower frame raises it at once, faster ones lower it gradually
+	if !t.drawStart.IsZero() {
+		if d := now.Sub(t.drawStart); d >= t.drawTime {
+			t.drawTime = d
+		} else {
+			t.drawTime -= (t.drawTime - d) / 8
+		}
+	}
+	// A late loading frame adds 1 ms of present room, and on-time ones take it back slowly
+	if !t.lastEnd.IsZero() && fps > 0 && s.loader.foregroundBusy() && !s.loadingBlank {
+		if now.Sub(t.lastEnd) > time.Second/time.Duration(fps)*5/4 {
+			t.lateMargin = min(t.lateMargin+time.Millisecond, maxLoadingFrameMargin-loadingFrameMargin)
+		} else {
+			t.lateMargin = max(t.lateMargin-time.Millisecond/10, 0)
+		}
+	}
+	t.lastEnd = now
+}
+
+// While a match loads, uploads can use the part of the frame that drawing doesn't need
+func (s *System) mainThreadTaskBudget(fps int) time.Duration {
+	if !s.loader.foregroundBusy() || fps <= 0 {
+		return mainThreadTaskFrameBudget
+	}
+	if s.loadingBlank {
+		return loadingBlankTaskBudget
+	}
+	frame := time.Second / time.Duration(fps)
+	t := &s.frameTiming
+	return min(max(frame-t.drawTime-loadingFrameMargin-t.lateMargin, mainThreadTaskFrameBudget), frame)
+}
 
 // Runs queued main thread tasks until the queue is empty or the time is up
 func (s *System) runMainThreadTaskFor(budget time.Duration) {
@@ -6133,11 +6188,17 @@ type Loader struct {
 	cancelOnce sync.Once
 	uploaded   atomic.Bool // Set once the last load's texture uploads have run
 	hasLoaded  bool        // Set when a load starts, cleared by unloadMatch
+	background bool        // Turns members or the next opponent loading during a match
 }
 
 // Reports if a load is running, or has finished but its textures are still being uploaded
 func (l *Loader) busy() bool {
 	return l.state == LS_Loading || l.state == LS_Complete && !l.uploaded.Load()
+}
+
+// Like busy, for loads that happen outside a match
+func (l *Loader) foregroundBusy() bool {
+	return l.busy() && !l.background
 }
 
 func newLoader() *Loader {
@@ -7217,6 +7278,7 @@ func (l *Loader) runTread() bool {
 	l.cancelOnce = sync.Once{}
 	l.state = LS_Loading
 	l.hasLoaded = true
+	l.background = sys.turnsPreloadActive() || sys.nextMatchChar >= 0
 	SafeGo(func() {
 		l.load()
 	})
