@@ -53,7 +53,7 @@ TODO: list of sctrls that can't be redirected.
 
 ## <a name="changed_all_strings">String concatenation</a> (nightly build only)
 
-Any parameter that takes a string can join strings with `+`. That includes string literals, maps, custom constants and ZSS local variables holding strings, and triggers that return strings, like `Name`. Both sides must be strings. Use [String](Triggers-(new).md#new_string) to convert numbers.
+Any parameter that takes a string can join strings with `+`. Adding a string and a number gives Undefined and prints a warning, so use [String](Triggers-(new).md#new_string) to convert numbers first.
 
 **Example:**
 ```ini
@@ -811,8 +811,8 @@ Adds a value to a player's map.
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **Optional parameters:**
 
@@ -1748,8 +1748,8 @@ If the player is a helper, adds value to parent's map. If the player is not a he
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.
@@ -2026,8 +2026,8 @@ If the player is a helper, adds value to root's map. If the player is not a help
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.
@@ -2667,8 +2667,8 @@ Adds value to all team members maps.
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.

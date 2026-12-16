@@ -3165,6 +3165,14 @@ func (s *System) action() {
 			s.specialFlag = (s.specialFlag&GSF_nokoslow | s.specialFlag&GSF_timerfreeze)
 		}
 
+		// Strings built at runtime only last one tick
+		// Only live players, since a background preload may be compiling into an empty slot's pool
+		for i := range s.stringPool {
+			if len(s.chars[i]) > 0 {
+				s.stringPool[i].ResetRuntime()
+			}
+		}
+
 		// Run the main character logic
 		s.charList.action()
 

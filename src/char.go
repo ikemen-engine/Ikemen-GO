@@ -10137,11 +10137,15 @@ func (c *Char) mapSetValue(s string, mv TypedValue, scType int32) {
 	set := func(m map[string]TypedValue) {
 		m[key] = mv
 	}
-	// String operations don't exist yet, so any add touching one is a no-op
+	// Strings concatenate, like + in expressions. Adding a string to an unset map sets it
 	add := func(m map[string]TypedValue) {
 		old := m[key]
+		if mv.Type == VT_String && (old.Type == VT_String || old.Type == VT_None) {
+			m[key] = TypedValue{Type: VT_String, Str: old.Str + mv.Str}
+			return
+		}
 		if mv.Type == VT_String || old.Type == VT_String {
-			sys.appendToConsole(c.warn() + "MapAdd: cannot add string values")
+			sys.appendToConsole(c.warn() + "MapAdd: cannot add a string and a number. Use String() to convert the number")
 			return
 		}
 		// Defer to the engine's own add so int/float promotion matches expressions

@@ -1292,10 +1292,13 @@ const (
 	OC_ex3_customboundzbottom
 )
 
+// The first static entries are the compiler's and last while the char is loaded
+// Entries after them are strings built at runtime, which ResetRuntime drops every tick
 type StringPool struct {
 	List    []string
 	ListLow []string // Lowercase list to avoid doing that work during runtime
 	Map     map[string]int
+	static  int
 }
 
 func NewStringPool() *StringPool {
@@ -1303,10 +1306,19 @@ func NewStringPool() *StringPool {
 }
 
 func (sp *StringPool) Clear() {
-	sp.List, sp.ListLow, sp.Map = nil, nil, make(map[string]int)
+	sp.List, sp.ListLow, sp.Map, sp.static = nil, nil, make(map[string]int), 0
 }
 
+// Adds a compile time string. Runtime entries are dropped first, so static entries stay in one block
 func (sp *StringPool) Add(s string) int {
+	sp.ResetRuntime()
+	i := sp.AddRuntime(s)
+	sp.static = len(sp.List)
+	return i
+}
+
+// Adds a string built at runtime. Its index is only valid until the next ResetRuntime
+func (sp *StringPool) AddRuntime(s string) int {
 	i, ok := sp.Map[s]
 	if !ok {
 		i = len(sp.List)
@@ -1315,6 +1327,19 @@ func (sp *StringPool) Add(s string) int {
 		sp.Map[s] = i
 	}
 	return i
+}
+
+// Must only run while no bytecode is executing
+func (sp *StringPool) ResetRuntime() {
+	if len(sp.List) == sp.static {
+		return
+	}
+	for _, s := range sp.List[sp.static:] {
+		delete(sp.Map, s)
+	}
+	clear(sp.List[sp.static:])
+	clear(sp.ListLow[sp.static:])
+	sp.List, sp.ListLow = sp.List[:sp.static], sp.ListLow[:sp.static]
 }
 
 type BytecodeValue struct {
@@ -1455,9 +1480,9 @@ func BytecodeBool(b bool) BytecodeValue {
 	return BytecodeValue{VT_Bool, float64(Btoi(b))}
 }
 
-// Stores case-sensitive string in the pool and returns a value pointing to it
+// Stores case-sensitive string in the pool and returns a value pointing to it, valid until the next tick
 func BytecodeString(s string) BytecodeValue {
-	idx := sys.stringPool[sys.workingState.playerNo].Add(s)
+	idx := sys.stringPool[sys.workingState.playerNo].AddRuntime(s)
 	return BytecodeValue{VT_String, float64(idx)}
 }
 
@@ -1682,7 +1707,27 @@ func (be BytecodeExp) JumpToNext(i *int) {
 	*i += be.PeekLength(*i) + 4
 }
 
+// Strings can only be joined with + or compared with = and !=. Anything else gives Undefined
+func stringOperand(v1 *BytecodeValue, others ...BytecodeValue) bool {
+	isStr, undef := v1.vtype == VT_String, v1.IsUndefined()
+	for _, v := range others {
+		isStr = isStr || v.vtype == VT_String
+		undef = undef || v.IsUndefined()
+	}
+	if !isStr {
+		return false
+	}
+	if !undef {
+		sys.printBytecodeError("Strings can only be joined with + or compared with = and !=")
+	}
+	*v1 = BytecodeUndefined()
+	return true
+}
+
 func (BytecodeExp) neg(v *BytecodeValue) {
+	if stringOperand(v) {
+		return
+	}
 	//if v.IsUndefined() {
 	//	return
 	//}
@@ -1696,6 +1741,9 @@ func (BytecodeExp) neg(v *BytecodeValue) {
 // Bitwise not
 // Documented in Mugen but just crashes all versions when executing
 func (BytecodeExp) bwnot(v *BytecodeValue) {
+	if stringOperand(v) {
+		return
+	}
 	// We have no way to check what happens here in Mugen
 	// Not that it matters much, since Mugen chars couldn't use this operator before
 	//if v.IsUndefined() {
@@ -1721,6 +1769,9 @@ func (BytecodeExp) blnot(v *BytecodeValue) {
 // These bugs are not reproduced in Ikemen
 // TODO: Perhaps Ikemen characters should treat 0**-1 the same as 1/0
 func (BytecodeExp) pow(v1 *BytecodeValue, v2 BytecodeValue, pn int) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1759,6 +1810,9 @@ func (BytecodeExp) pow(v1 *BytecodeValue, v2 BytecodeValue, pn int) {
 }
 
 func (BytecodeExp) mul(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1771,6 +1825,9 @@ func (BytecodeExp) mul(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) div(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1789,6 +1846,9 @@ func (BytecodeExp) div(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) mod(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1806,9 +1866,17 @@ func (BytecodeExp) add(v1 *BytecodeValue, v2 BytecodeValue) {
 	//	*v1 = BytecodeUndefined()
 	//	return
 	//}
-	// Two strings concatenate. Mixed operands keep the numeric result, where a string counts as 0
+	// Two strings concatenate. A string and a number give Undefined
 	if v1.vtype == VT_String && v2.vtype == VT_String {
 		*v1 = BytecodeString(v1.ToS() + v2.ToS())
+		return
+	}
+	if v1.vtype == VT_String || v2.vtype == VT_String {
+		// Undefined, like a missing redirect target, just stays Undefined
+		if !v1.IsUndefined() && !v2.IsUndefined() {
+			sys.printBytecodeError("Cannot add a string and a number. Use String() to convert the number")
+		}
+		*v1 = BytecodeUndefined()
 		return
 	}
 	if ValueType(Min(int32(v1.vtype), int32(v2.vtype))) == VT_Float {
@@ -1819,6 +1887,9 @@ func (BytecodeExp) add(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) sub(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1831,6 +1902,9 @@ func (BytecodeExp) sub(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) gt(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1843,6 +1917,9 @@ func (BytecodeExp) gt(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) ge(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1855,6 +1932,9 @@ func (BytecodeExp) ge(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) lt(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1867,6 +1947,9 @@ func (BytecodeExp) lt(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) le(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -1968,6 +2051,9 @@ func (BytecodeExp) ne(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) bwand(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	// TODO: Ikemen characters could probably use these commented out logic branches instead of arbitrarily handling what "undefined" means
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
@@ -1977,6 +2063,9 @@ func (BytecodeExp) bwand(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) bwxor(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	// XOR always requires both operands to be known
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
@@ -1986,6 +2075,9 @@ func (BytecodeExp) bwxor(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) bwor(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	// If one is undefined, use short-circuiting logic
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	switch {
@@ -2037,6 +2129,9 @@ func (BytecodeExp) blor(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) abs(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2048,6 +2143,9 @@ func (BytecodeExp) abs(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) exp(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	//if v1.IsUndefined() {
 	//	return
 	//}
@@ -2055,6 +2153,9 @@ func (BytecodeExp) exp(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) ln(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	//if v1.IsUndefined() {
 	//	return
 	//}
@@ -2067,6 +2168,9 @@ func (BytecodeExp) ln(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) log(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	//if v1.IsUndefined() || v2.IsUndefined() {
 	//	*v1 = BytecodeUndefined()
 	//	return
@@ -2080,6 +2184,9 @@ func (BytecodeExp) log(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) cos(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2087,6 +2194,9 @@ func (BytecodeExp) cos(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) sin(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2094,6 +2204,9 @@ func (BytecodeExp) sin(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) tan(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2101,6 +2214,9 @@ func (BytecodeExp) tan(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) acos(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2108,6 +2224,9 @@ func (BytecodeExp) acos(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) asin(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2115,6 +2234,9 @@ func (BytecodeExp) asin(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) atan(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2122,6 +2244,9 @@ func (BytecodeExp) atan(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) floor(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2136,6 +2261,9 @@ func (BytecodeExp) floor(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) ceil(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2150,6 +2278,9 @@ func (BytecodeExp) ceil(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) max(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2162,6 +2293,9 @@ func (BytecodeExp) max(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) min(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2174,6 +2308,9 @@ func (BytecodeExp) min(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) random(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2182,6 +2319,9 @@ func (BytecodeExp) random(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) round(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2191,6 +2331,9 @@ func (BytecodeExp) round(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) clamp(v1 *BytecodeValue, v2 BytecodeValue, v3 BytecodeValue) {
+	if stringOperand(v1, v2, v3) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() || v3.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2205,6 +2348,9 @@ func (BytecodeExp) clamp(v1 *BytecodeValue, v2 BytecodeValue, v3 BytecodeValue) 
 }
 
 func (BytecodeExp) atan2(v1 *BytecodeValue, v2 BytecodeValue) {
+	if stringOperand(v1, v2) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
@@ -2213,6 +2359,9 @@ func (BytecodeExp) atan2(v1 *BytecodeValue, v2 BytecodeValue) {
 }
 
 func (BytecodeExp) sign(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2226,6 +2375,9 @@ func (BytecodeExp) sign(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) rad(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2233,6 +2385,9 @@ func (BytecodeExp) rad(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) deg(v1 *BytecodeValue) {
+	if stringOperand(v1) {
+		return
+	}
 	if v1.IsUndefined() {
 		return
 	}
@@ -2240,6 +2395,9 @@ func (BytecodeExp) deg(v1 *BytecodeValue) {
 }
 
 func (BytecodeExp) lerp(v1 *BytecodeValue, v2 BytecodeValue, v3 BytecodeValue) {
+	if stringOperand(v1, v2, v3) {
+		return
+	}
 	if v1.IsUndefined() || v2.IsUndefined() || v3.IsUndefined() {
 		*v1 = BytecodeUndefined()
 		return
