@@ -3921,7 +3921,16 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 	case OC_ex_firstattack:
 		sys.bcStack.PushB(sys.firstAttack[c.teamside] == c.playerNo)
 	case OC_ex_float:
-		*sys.bcStack.Top() = BytecodeFloat(sys.bcStack.Top().ToF())
+		v := sys.bcStack.Top()
+		switch {
+		case v.vtype != VT_String:
+			*v = BytecodeFloat(v.ToF())
+		case IsNumeric(v.ToS()):
+			*v = BytecodeFloat(float32(Atof(v.ToS())))
+		default:
+			sys.printBytecodeError("Float: not a number: " + v.ToS())
+			*v = BytecodeUndefined()
+		}
 	case OC_ex_gamemode:
 		sys.bcStack.PushS(sys.gameMode)
 	case OC_ex_groundangle:

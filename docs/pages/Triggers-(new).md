@@ -942,6 +942,9 @@ trigger1 = FirstAttack
 
 Converts argument evaluating to int type into float type.
 
+**Nightly build only:**
+A string is read as a number, so `Float("3.5")` gives 3.5. A string that isn't a number gives Undefined and prints a warning.
+
 **Format:**
 Float(exp)
 
