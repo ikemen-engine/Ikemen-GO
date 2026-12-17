@@ -1491,6 +1491,27 @@ if !inRunState{
 ```
 
 
+## <a name="new_int">Int (math)</a> (nightly build only)
+
+Converts argument evaluating to float type into int type, dropping the fractional part.
+
+A string is read as a number, so `Int("12")` gives 12. A string that isn't a number gives Undefined and prints a warning.
+
+**Format:**
+Int(exp)
+
+**Arguments:**
+exp
+Expression
+
+**Return type:**
+int
+
+**Example:**
+```ini
+var(10) = Int(map(level))
+```
+
 ## <a name="new_IntroState">IntroState</a>
 
 Returns the current intro state number:

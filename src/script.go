@@ -8213,6 +8213,7 @@ func triggerFunctions(l *lua.LState) {
 		l.Push(lua.LBool(sys.debugWC.inRunState))
 		return 1
 	})
+	// int (use math.floor, math.ceil or tonumber)
 	luaRegister(l, "introState", func(*lua.LState) int {
 		l.Push(lua.LNumber(sys.introState()))
 		return 1

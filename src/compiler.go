@@ -440,6 +440,7 @@ var triggerMap = map[string]int{
 	"index":              1,
 	"inputtime":          1,
 	"inrunstate":         1,
+	"int":                1,
 	"introstate":         1,
 	"isasserted":         1,
 	"ishost":             1,
@@ -4533,6 +4534,11 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			return bvNone(), err
 		}
 		out.append(OC_ex_, OC_ex_float)
+	case "int":
+		if _, err := c.oneArg(out, in, rd, true); err != nil {
+			return bvNone(), err
+		}
+		out.append(OC_ex2_, OC_ex2_int)
 	case "max":
 		if err := c.checkOpeningParenthesis(in); err != nil {
 			return bvNone(), err

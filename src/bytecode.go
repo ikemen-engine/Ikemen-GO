@@ -963,6 +963,7 @@ const (
 	OC_ex2_envshakevar_diradd
 	OC_ex2_envshakevar_decay
 	OC_ex2_index
+	OC_ex2_int
 	OC_ex2_fightscreenvar_info_author
 	OC_ex2_fightscreenvar_info_localcoord_x
 	OC_ex2_fightscreenvar_info_localcoord_y
@@ -4222,6 +4223,17 @@ func (be BytecodeExp) run_ex2(c *Char, i *int, oc *Char) {
 	(*i)++
 	opc := be[*i-1]
 	switch opc {
+	case OC_ex2_int:
+		v := sys.bcStack.Top()
+		switch {
+		case v.vtype != VT_String:
+			*v = BytecodeInt(v.ToI())
+		case IsNumeric(v.ToS()):
+			*v = BytecodeInt(int32(Atof(v.ToS())))
+		default:
+			sys.printBytecodeError("Int: not a number: " + v.ToS())
+			*v = BytecodeUndefined()
+		}
 	case OC_ex2_envshakevar_time:
 		sys.bcStack.PushI(sys.envShake.curTime)
 	case OC_ex2_envshakevar_freq:
