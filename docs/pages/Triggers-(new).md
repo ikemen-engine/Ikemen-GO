@@ -716,7 +716,7 @@ DisplayName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -972,7 +972,7 @@ GameMode [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -1186,7 +1186,7 @@ HelperName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -2011,7 +2011,7 @@ PXName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
