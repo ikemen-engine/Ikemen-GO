@@ -1,4 +1,4 @@
-# AI Usage Policy
+# AI Usage Disclosure Policy
 
 Ikemen GO accepts AI-generated contributions. We believe that AI usage can lower the barrier of entry for contributors, as well as increase the quality of the end product; however, AI does not replace good taste, and when used poorly it will generate slop that does not meet the quality standards project maintainers have set. Furthermore, we recognize that AI usage is an important and sometimes divisive topic for contributors.Therefore, Ikemen GO has strict rules for AI usage disclosures:
 
