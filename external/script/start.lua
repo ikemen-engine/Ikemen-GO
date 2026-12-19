@@ -937,7 +937,7 @@ function start.f_drawPortraits(t_portraits, side, t, subname, last, iconDone)
 			local pn = 2 * (m - 1) + side
 			local pData = f_getMotifP(t, pn, side)
 			-- face2 layer random portrait
-			if pData.face2.random and drawPortraitRandom(pData.face2.random, side, m, paramsSide, 'select_info.p' .. pn .. '.face2.random.offset') then
+			if pData.face2.random and drawPortraitRandom(pData.face2.random, side, m, t['p' .. side].face2, 'select_info.p' .. pn .. '.face2.random.offset') then
 				t_portraits[m].skipCurrentFace2 = true
 			end
 			-- primary face random portrait
@@ -2802,6 +2802,12 @@ local function stepDemoCursor(demo, player, frame)
 	return choice
 end
 
+local function exitSelectScreen()
+	sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
+	fadeOutInit(motif.select_info.fadeout.FadeData)
+	start.escFlag = true
+end
+
 function start.f_selectScreen(demo)
 	if (not main.selectMenu[1] and not main.selectMenu[2]) or selScreenEnd then
 		return true
@@ -2809,12 +2815,6 @@ function start.f_selectScreen(demo)
 	bgReset(motif.selectbgdef.BGDef)
 	fadeInInit(motif.select_info.fadein.FadeData)
 	local fadeOutStarted = false
-	local function exitSelectScreen()
-		sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
-		fadeOutInit(motif.select_info.fadeout.FadeData)
-		fadeOutStarted = true
-		start.escFlag = true
-	end
 	playBgm({source = "motif.select", interrupt = true})
 	start.f_resetTempData(motif.select_info, 'face')
 	f_snapCursor()
@@ -2880,6 +2880,7 @@ function start.f_selectScreen(demo)
 	start.needUpdateDrawList = false
 
 	while not selScreenEnd do
+		local timed = motif.select_info.timer.count ~= -1
 		counter = counter + 1
 		-- draw clearcolor
 		clearColor(motif.selectbgdef.bgclearcolor[1], motif.selectbgdef.bgclearcolor[2], motif.selectbgdef.bgclearcolor[3])
@@ -2928,7 +2929,7 @@ function start.f_selectScreen(demo)
 					if activeMember and (not demo or not start.escFlag) then
 						local choice = demo and stepDemoCursor(demo, v.player, counter)
 						v.selectState, drawUpdateFlag = start.f_selectMenu(side, v.cmd, v.player, member, v.selectState, choice)
-						if not demo and not start.p[side].inPalMenu and getInput(v.cmd, motif.select_info.cancel.key) then
+						if not demo and not timed and not start.p[side].inPalMenu and getInput(v.cmd, motif.select_info.cancel.key) then
 							local selected = main.f_tableLength(start.p[side].t_selected)
 							if cancelSelectMember(side, k) then
 								timerSelect = motif.select_info.timer.displaytime
@@ -3043,10 +3044,11 @@ function start.f_selectScreen(demo)
 				end
 			end
 		end
-		-- Esc always exits; cancel goes back one step after character selection is complete
-		if not start.escFlag and (esc() or (demo and main.f_demoCancelled())) then
+		-- Going back would restart the countdown, so cancel exits timed selection.
+		local timedCancel = timed and not demo and getInput(-1, motif.select_info.cancel.key)
+		if not start.escFlag and (esc() or timedCancel or (demo and main.f_demoCancelled())) then
 			exitSelectScreen()
-		elseif not demo and not start.escFlag and not fadeOutStarted
+		elseif not demo and not timed and not start.escFlag and not fadeOutStarted
 			and not (start.p[1].selEnd and start.p[2].selEnd and start.p[1].teamEnd and start.p[2].teamEnd) then
 			for side = 2, 1, -1 do
 				if start.p[side].selEnd and start.p[side].teamEnd then
@@ -3059,7 +3061,7 @@ function start.f_selectScreen(demo)
 					end
 				end
 			end
-		elseif not demo and not start.escFlag and start.p[1].selEnd and start.p[2].selEnd and start.p[1].teamEnd and start.p[2].teamEnd then
+		elseif not demo and not timed and not start.escFlag and start.p[1].selEnd and start.p[2].selEnd and start.p[1].teamEnd and start.p[2].teamEnd then
 			local cancelHandled = false
 			if main.stageMenu and stageEnd and getInput(-1, motif.select_info.cancel.key) then
 				stageEnd = false
@@ -3127,7 +3129,7 @@ function start.f_selectScreen(demo)
 					timerSelect = motif.select_info.timer.displaytime
 					timerReset = true
 				end
-			elseif start.p[1].screenDelay <= 0 and start.p[2].screenDelay <= 0 and not fadeOutStarted then
+			elseif start.p[1].screenDelay <= 0 and start.p[2].screenDelay <= 0 and not fadeOutStarted and not start.escFlag then
 				fadeOutInit(motif.select_info.fadeout.FadeData)
 				fadeOutStarted = true
 			end
@@ -3187,7 +3189,7 @@ function start.f_selectScreen(demo)
 			textImgDraw(motif.select_info.record.TextSpriteData)
 		end
 		-- draw timer
-		if not demo and motif.select_info.timer.count ~= -1 and (not start.p[1].teamEnd or not start.p[2].teamEnd or not start.p[1].selEnd or not start.p[2].selEnd or (main.stageMenu and not stageEnd)) and counter >= 0 then
+		if not demo and timed and (not start.p[1].teamEnd or not start.p[2].teamEnd or not start.p[1].selEnd or not start.p[2].selEnd or (main.stageMenu and not stageEnd)) and counter >= 0 then
 			timerSelect = main.f_drawTimer(timerSelect, motif.select_info.timer)
 		end
 		-- hook
@@ -3308,15 +3310,12 @@ function start.f_teamMenu(side, t)
 				end
 			end
 		end
-		-- Cancel is only a hard exit on the first team's root menu.
 		if not start.escFlag and getInput(t_cmd, motif.select_info['p' .. side].teammenu.cancel.key) then
-			local backed = cancelPreviousSide(side)
-			sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
-			if backed then
+			if motif.select_info.timer.count == -1 and cancelPreviousSide(side) then
+				sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
 				timerSelect = motif.select_info.timer.displaytime
 			else
-				fadeOutInit(motif.select_info.fadeout.FadeData)
-				start.escFlag = true
+				exitSelectScreen()
 			end
 		end
 		-- Draw team background
@@ -3753,7 +3752,11 @@ function start.f_palMenu(side, cmd, player, member, selectState, demo)
 		end
 		sndPlay(motif.Snd, menu.value.snd[1], menu.value.snd[2])
 	-- cancel
-	elseif not demo and getInput(cmd, menu.cancel.key) then
+	elseif not demo and not start.escFlag and getInput(cmd, menu.cancel.key) then
+		if motif.select_info.timer.count ~= -1 then
+			exitSelectScreen()
+			return selectState
+		end
 		resetSelectMember(side, member, charRef)
 		selectState = 0
 		sndPlay(motif.Snd, menu.cancel.snd[1], menu.cancel.snd[2])
