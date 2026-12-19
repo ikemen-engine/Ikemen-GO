@@ -937,7 +937,7 @@ function start.f_drawPortraits(t_portraits, side, t, subname, last, iconDone)
 			local pn = 2 * (m - 1) + side
 			local pData = f_getMotifP(t, pn, side)
 			-- face2 layer random portrait
-			if pData.face2.random and drawPortraitRandom(pData.face2.random, side, m, paramsSide, 'select_info.p' .. pn .. '.face2.random.offset') then
+			if pData.face2.random and drawPortraitRandom(pData.face2.random, side, m, t['p' .. side].face2, 'select_info.p' .. pn .. '.face2.random.offset') then
 				t_portraits[m].skipCurrentFace2 = true
 			end
 			-- primary face random portrait
