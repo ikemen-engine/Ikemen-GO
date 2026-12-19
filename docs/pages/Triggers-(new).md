@@ -2824,6 +2824,25 @@ boolean int (1 or 0)
 trigger1 = !Standby
 ```
 
+## <a name="new_string">String (math)</a> (nightly build only)
+
+Converts the argument to a string, so it can be [joined](State-controllers-(new).md#changed_all_strings) with other strings. Numbers are formatted like `%v` in [Text](State-controllers-(new).md#new_textrender). Strings are returned unchanged.
+
+**Format:**
+String(exp)
+
+**Arguments:**
+exp
+Expression
+
+**Return type:**
+string
+
+**Example:**
+```ini
+text = "Round " + String(RoundNo)
+```
+
 ## <a name="new_teamleader">TeamLeader</a>
 
 Returns [playerno](Triggers-(new).md#playerno) of the character that is considered a team leader. In modes where only one player is controlled in particular round (*single*, *turns* and *ratio*) it will be either 1 or 2, depending on team side. In *simul* and *tag* modes, team leader is the first party member (again 1 or 2) by default, but who is considered a leader can be also dynamically adjusted via optional [TagIn](State-controllers-(new).md#new_tagin) sctrl *leader* parameter.

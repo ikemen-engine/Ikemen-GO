@@ -932,6 +932,7 @@ const (
 	OC_ex_stagefrontedgedist
 	OC_ex_stagetime
 	OC_ex_standby
+	OC_ex_string
 	OC_ex_teamleader
 	OC_ex_teamsize
 	OC_ex_timeelapsed
@@ -1804,6 +1805,11 @@ func (BytecodeExp) add(v1 *BytecodeValue, v2 BytecodeValue) {
 	//	*v1 = BytecodeUndefined()
 	//	return
 	//}
+	// Two strings concatenate. Mixed operands keep the numeric result, where a string counts as 0
+	if v1.vtype == VT_String && v2.vtype == VT_String {
+		*v1 = BytecodeString(v1.ToS() + v2.ToS())
+		return
+	}
 	if ValueType(Min(int32(v1.vtype), int32(v2.vtype))) == VT_Float {
 		v1.SetF(v1.ToF() + v2.ToF())
 	} else {
@@ -3956,6 +3962,11 @@ func (be BytecodeExp) run_ex(c *Char, i *int, oc *Char) {
 		sys.bcStack.PushI(sys.stage.stageTime)
 	case OC_ex_standby:
 		sys.bcStack.PushB(c.scf(SCF_standby))
+	case OC_ex_string:
+		// Uses the same formatting as %v in Text and PrintToConsole
+		if v := sys.bcStack.Top(); v.vtype != VT_String {
+			*v = BytecodeString(fmt.Sprint(v.ToAny()))
+		}
 	case OC_ex_teamleader:
 		sys.bcStack.PushI(int32(c.teamLeader()))
 	case OC_ex_teamsize:
@@ -11869,8 +11880,7 @@ func (sc displayToClipboard) Run(c *Char, _ []int32) bool {
 			}
 		case displayToClipboard_text:
 			crun.clipboardText = nil
-			crun.appendToClipboard(sys.workingState.playerNo,
-				int(exp[0].evalI(c)), params...)
+			crun.appendToClipboard(exp[0].evalS(c), params...)
 		}
 		return true
 	})
@@ -11893,8 +11903,7 @@ func (sc appendToClipboard) Run(c *Char, _ []int32) bool {
 				params = append(params, e.run(c).ToAny())
 			}
 		case displayToClipboard_text:
-			crun.appendToClipboard(sys.workingState.playerNo,
-				int(exp[0].evalI(c)), params...)
+			crun.appendToClipboard(exp[0].evalS(c), params...)
 		}
 		return true
 	})
@@ -13654,8 +13663,7 @@ func (sc printToConsole) Run(c *Char, _ []int32) bool {
 				params = append(params, e.run(c).ToAny())
 			}
 		case printToConsole_text:
-			sys.printToConsole(sys.workingState.playerNo,
-				int(exp[0].evalI(c)), params...)
+			sys.printToConsole(exp[0].evalS(c), params...)
 		}
 		return true
 	})
@@ -15139,12 +15147,8 @@ func (sc text) Run(c *Char, _ []int32) bool {
 				ts.params = append(ts.params, e.run(c).ToAny())
 			}
 		case text_text:
-			sn := int(exp[0].evalI(c))
-			spl := sys.stringPool[sys.workingState.playerNo].List
-			if sn >= 0 && sn < len(spl) {
-				ts.template = spl[sn] //stores the base string from stringPool
-				ts.text = OldSprintf(ts.template, ts.params...)
-			}
+			ts.template = exp[0].evalS(c)
+			ts.text = OldSprintf(ts.template, ts.params...)
 		case text_font:
 			ts.fnt, ts.fontLocalW = textFont(crun, exp[0].evalSLower(c), int(exp[1].evalI(c)))
 		case text_localcoord:
@@ -15362,14 +15366,11 @@ func (sc modifyText) Run(c *Char, _ []int32) bool {
 				}
 			})
 		case text_text:
-			sn := int(exp[0].evalI(c))
-			spl := sys.stringPool[sys.workingState.playerNo].List
-			if sn >= 0 && sn < len(spl) {
-				modifiers = append(modifiers, func(ts *TextSprite) {
-					ts.template = spl[sn]
-					ts.text = OldSprintf(ts.template, ts.params...)
-				})
-			}
+			t := exp[0].evalS(c)
+			modifiers = append(modifiers, func(ts *TextSprite) {
+				ts.template = t
+				ts.text = OldSprintf(ts.template, ts.params...)
+			})
 		case text_font:
 			f, lcx := textFont(crun, exp[0].evalSLower(c), int(exp[1].evalI(c)))
 			modifiers = append(modifiers, func(ts *TextSprite) {

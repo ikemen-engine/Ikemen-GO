@@ -6094,6 +6094,7 @@ These triggers have no Lua function of the same name. Use the following instead.
 | `round` | `math.floor(x * 10^n + 0.5) / 10^n` for `n` digits |
 | `selfCommand` | `command(name)` after redirecting to the player |
 | `sin` | `math.sin(x)` |
+| `string` | `tostring(x)` |
 | `tan` | `math.tan(x)` |
 
 # <a name="lua_troubleshooting">Troubleshooting scripts</a>

@@ -51,6 +51,19 @@ RedirectID = Player(TeamLeader), ID
 Due to limitations in how some logic must be handled, certain state controllers may not work with RedirectID. Usually because of the order the players are processed in.
 TODO: list of sctrls that can't be redirected.
 
+## <a name="changed_all_strings">String concatenation</a> (nightly build only)
+
+Any parameter that takes a string can join strings with `+`. That includes string literals, maps, custom constants and ZSS local variables holding strings, and triggers that return strings, like `Name`. Both sides must be strings. Use [String](Triggers-(new).md#new_string) to convert numbers.
+
+**Example:**
+```ini
+[State Test]
+type = Text
+trigger1 = Time = 0
+text = "Hello, " + Map(Title) + " " + Name + "! Life: %d"
+params = Life
+```
+
 # <a name="new">New state controllers</a>
 
 ## <a name="new_assertanalogvector">AssertAnalogVector</a>
