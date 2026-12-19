@@ -48,11 +48,13 @@ type SystemStateVars struct {
 	persistRoundCount int32
 	curPlayTime       int32
 
-	aiInput    [MaxPlayerNo]AiInput
-	ffbparams  [MaxPlayerNo]ForceFeedbackParams
-	inputRemap [MaxPlayerNo]int
-	aiLevel    [MaxPlayerNo]float32
-	cam        Camera
+	aiInput       [MaxPlayerNo]AiInput
+	ffbparams     [MaxPlayerNo]ForceFeedbackParams
+	inputRemap    [MaxPlayerNo]int
+	aiLevel       [MaxPlayerNo]float32
+	cam           Camera
+	fightingCam   Camera
+	cameraControl CameraControl
 
 	pausetime          int32
 	pausebg            bool
@@ -205,6 +207,8 @@ var sys = System{
 		numTurns:            [...]int32{2, 2},
 		oldNextAddTime:      1,
 		cam:                 *newCamera(),
+		fightingCam:         *newCamera(),
+		cameraControl:       newCameraControl(),
 		keyInput:            KeyUnknown,
 		lastInputController: -1,
 	},
@@ -2748,8 +2752,13 @@ func (s *System) resetRound() {
 
 	stageSwap := s.handleStageSwap()
 
+	if s.cameraControl.applied {
+		s.cam = s.fightingCam
+	}
 	s.cam.stageCamera = s.stage.stageCamera
 	s.cam.Init()
+	s.fightingCam = s.cam
+	s.cameraControl = newCameraControl()
 
 	if s.stage.resetbg || stageSwap {
 		s.stage.reset()
@@ -3078,9 +3087,14 @@ func (s *System) zScreenMargins() (top, bottom float32) {
 // Part of the screen the standing boxes must stay in when walking in Z
 // Measured from the camera Y without jumps, so a jump never changes how far chars can walk
 func (s *System) zScreenLimits() (minY, maxY float32) {
-	scale := s.cam.Scale / s.cam.BaseScale()
+	cam := s.battleCamera()
+	scale := cam.Scale / cam.BaseScale()
 	top, bottom := s.zScreenMargins()
-	viewTop := s.cam.groundViewTop(scale) + s.cam.zwithoutbound*s.cam.BaseScale()
+	viewTop := cam.groundViewTop(scale) + cam.zwithoutbound*cam.BaseScale()
+	if cam == &s.cam && s.cameraControl.applied {
+		// Manual Y controls depth as well; use the actual view, not the Fighting jump history.
+		viewTop = (cam.Pos[1] - cam.GroundLevel() - cam.Offset[1]) / scale
+	}
 	return viewTop + top, viewTop + s.gameHeight/scale - bottom
 }
 
@@ -3092,6 +3106,29 @@ func (s *System) screenright() float32 {
 	return float32(s.stage.screenright) * s.stage.localscl
 }
 
+func (s *System) battleCamera() *Camera {
+	if s.cameraControl.applied && !s.cameraControl.appliedCameraBound {
+		return &s.fightingCam
+	}
+	return &s.cam
+}
+
+func (s *System) updateBattleEdges() {
+	cam := s.battleCamera()
+	s.xmin = cam.ScreenPos[0] + cam.Offset[0] + s.screenleft()
+	s.xmax = cam.ScreenPos[0] + cam.Offset[0] + s.gameWidth/cam.Scale - s.screenright()
+	if s.xmin > s.xmax {
+		s.xmin = (s.xmin + s.xmax) / 2
+		s.xmax = s.xmin
+	}
+	if Abs(cam.maxRight-s.xmax) < 0.0001 {
+		s.xmax = cam.maxRight
+	}
+	if Abs(cam.minLeft-s.xmin) < 0.0001 {
+		s.xmin = cam.minLeft
+	}
+}
+
 // Core game logic. Chars, stage, projectiles, etc
 // The part that can rewind and fast forward during rollbacks
 func (s *System) action() {
@@ -3099,8 +3136,8 @@ func (s *System) action() {
 		return
 	}
 
-	var x, y, scl float32 = s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale / s.cam.BaseScale()
-	s.cam.ResetTracking()
+	var x, y, scl float32 = s.fightingCam.Pos[0], s.fightingCam.Pos[1], s.fightingCam.Scale / s.fightingCam.BaseScale()
+	s.fightingCam.ResetTracking()
 	// Tick progress for drawing, which happens after the frame time advances
 	s.drawInterpolation = s.tickInterpolation()
 
@@ -3117,18 +3154,7 @@ func (s *System) action() {
 	// Run "tick frame"
 	if s.tickFrame() {
 		// X axis player limits
-		s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
-		s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
-		if s.xmin > s.xmax {
-			s.xmin = (s.xmin + s.xmax) / 2
-			s.xmax = s.xmin
-		}
-		if Abs(s.cam.maxRight-s.xmax) < 0.0001 {
-			s.xmax = s.cam.maxRight
-		}
-		if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
-			s.xmin = s.cam.minLeft
-		}
+		s.updateBattleEdges()
 		// Z axis player limits
 		s.zmin = s.stage.topbound * s.stage.localscl
 		s.zmax = s.stage.botbound * s.stage.localscl
@@ -3204,16 +3230,27 @@ func (s *System) action() {
 
 	// The camera runs once per game tick, so it moves the same at any frame rate
 	// It runs when the chars get their new positions, before hit detection, so both are drawn blending between the same two ticks
-	snapCam := s.cam.skipSmoothing
+	snapCam := s.fightingCam.skipSmoothing
 	if s.tickFrame() {
-		x, y, scl = s.cam.action(x, y, scl)
+		x, y, scl = s.fightingCam.action(x, y, scl)
 	}
-
-	if !s.cam.zoomEnabled() {
+	if !s.fightingCam.zoomEnabled() {
 		// Lower the precision to prevent errors in Pos X.
 		x = float32(math.Ceil(float64(x)*4-0.5) / 4)
 	}
-	s.cam.Update(scl, x, y)
+	s.fightingCam.Update(scl, x, y)
+
+	if s.tickFrame() {
+		snapCam = s.cameraControl.update(&s.cam, &s.fightingCam) || snapCam
+	}
+	if !s.cameraControl.applied {
+		// Preserve the visible camera's drawing interpolation across mode changes.
+		oldPos, interPos := s.cam.oldPos, s.cam.interPos
+		s.cam = s.fightingCam
+		s.cam.oldPos, s.cam.interPos = oldPos, interPos
+	} else {
+		s.cam.Update(s.cam.Scale/s.cam.BaseScale(), s.cam.Pos[0], s.cam.Pos[1])
+	}
 	s.cam.interpolatePosition(snapCam)
 
 	// Zoom effects
@@ -3222,18 +3259,7 @@ func (s *System) action() {
 		s.zoom.update(s.cam.Pos[0], s.cam.Pos[1], s.cam.Scale/s.cam.BaseScale())
 	}
 
-	s.xmin = s.cam.ScreenPos[0] + s.cam.Offset[0] + s.screenleft()
-	s.xmax = s.cam.ScreenPos[0] + s.cam.Offset[0] + float32(s.gameWidth)/s.cam.Scale - s.screenright()
-	if s.xmin > s.xmax {
-		s.xmin = (s.xmin + s.xmax) / 2
-		s.xmax = s.xmin
-	}
-	if Abs(s.cam.maxRight-s.xmax) < 0.0001 {
-		s.xmax = s.cam.maxRight
-	}
-	if Abs(s.cam.minLeft-s.xmin) < 0.0001 {
-		s.xmin = s.cam.minLeft
-	}
+	s.updateBattleEdges()
 
 	// Screen bound pass 1/2: bind chars to the camera that just moved, before hit detection
 	if s.tickFrame() {

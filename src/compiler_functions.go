@@ -6486,10 +6486,7 @@ func (c *CharCompiler) cameraCtrl(is IniSection, sc *StateControllerBase) (State
 			cameraCtrl_followid, VT_Int, 1, false); err != nil {
 			return err
 		}
-		if err := c.stateParam(is, "view", false, func(data string) error {
-			if len(data) == 0 {
-				return nil
-			}
+		if err := c.stateParam(is, "view", true, func(data string) error {
 			switch strings.ToLower(data) {
 			case "fighting":
 				sc.add(cameraCtrl_view, sc.iToExp(int32(Fighting_View)))
@@ -6506,6 +6503,30 @@ func (c *CharCompiler) cameraCtrl(is IniSection, sc *StateControllerBase) (State
 		}
 		if err := c.paramValue(is, sc, "pos",
 			cameraCtrl_pos, VT_Float, 2, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "scale",
+			cameraCtrl_scale, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "stagebound",
+			cameraCtrl_stagebound, VT_Bool, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "camerabound",
+			cameraCtrl_camerabound, VT_Bool, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "lag",
+			cameraCtrl_lag, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "endlag",
+			cameraCtrl_endlag, VT_Float, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "time",
+			cameraCtrl_time, VT_Int, 1, false); err != nil {
 			return err
 		}
 		return nil

@@ -111,7 +111,6 @@ type Camera struct {
 	Scale, MinScale        float32
 	boundL, boundR, boundH float32
 	halfWidth              float32
-	FollowChar             *Char
 	LegacyZoomMin          float32
 	LegacyZoomMax          float32
 	ExtraBoundH            float32
@@ -215,7 +214,7 @@ func (c *Camera) Init() {
 }
 
 // Same as the characters' interpolation
-// A camera that jumps (round start, CameraCtrl pos) isn't interpolated
+// A camera that jumps (round start or an immediate Camera transition) is not interpolated
 func (c *Camera) interpolatePosition(snap bool) {
 	pos := [3]float32{c.Pos[0], c.Pos[1], c.Scale / c.BaseScale()}
 	if snap {
@@ -707,15 +706,6 @@ func (c *Camera) action(x, y, scale float32) (newX, newY, newScale float32) {
 				// boundY scales the Y component, Z needs the full sprite camera scale
 				newY += newZ * newScale * c.BaseScale()
 			}
-		case Follow_View:
-			newX = c.FollowChar.pos[0]
-			newY = c.FollowChar.pos[1] * Pow(c.verticalfollow, Min(1, 1/Pow(c.Scale, 4)))
-			newScale = 1
-		case Free_View:
-			newX = c.Pos[0]
-			newY = c.Pos[1]
-			c.ywithoutbound = newY
-			newScale = 1
 		}
 	}
 
@@ -821,4 +811,144 @@ func (c *Camera) boundY(y float32, scale float32) float32 {
 
 func (c *Camera) zoomEnabled() bool {
 	return sys.cfg.Config.ZoomActive && (c.zoomin != 1 || c.zoomout != 1 || c.autoZoom)
+}
+
+// All fields are match state; Follow keeps an ID rather than a character pointer.
+type CameraControl struct {
+	view                        CameraView
+	pos                         [2]float32
+	scale                       float32
+	followID                    int32
+	time                        int32
+	lag, endLag                 float32
+	stageBound, cameraBound     bool
+	applied, appliedCameraBound bool
+	snapPending                 bool
+	returning                   bool
+	returnOffset                [3]float32 // X/Y differences and relative scale difference
+}
+
+func newCameraControl() CameraControl {
+	return CameraControl{scale: 1, followID: -1, stageBound: true, cameraBound: true}
+}
+
+// Pose in the coordinate system exposed by CameraPos and CameraZoom, before localcoord conversion.
+func (c *Camera) controlPose() [3]float32 {
+	return [3]float32{c.Pos[0], c.Pos[1] + c.aspectcorrection +
+		c.zoomAnchorCorrection(c.Scale/c.BaseScale()), c.Scale}
+}
+
+func (c *Camera) controlY(p [3]float32) float32 {
+	return p[1] - c.aspectcorrection - c.zoomAnchorCorrection(p[2]/c.BaseScale())
+}
+
+// Stage view limits use the same relative scale and world Y as Zoom.
+func (c *Camera) boundControlPose(p [3]float32) [3]float32 {
+	scl := Max(p[2]/c.BaseScale(), c.MinZoomScale())
+	p[2] = scl * c.BaseScale()
+	p[0] = c.XBound(scl, p[0])
+	y := c.YBound(scl, c.controlY(p)/scl) * scl
+	p[1] = y + c.aspectcorrection + c.zoomAnchorCorrection(scl)
+	return p
+}
+
+func (c *Camera) validControlPose(p [3]float32) bool {
+	scl := p[2] / c.BaseScale()
+	if !IsFinite(p[0]) || !IsFinite(p[1]) || !IsFinite(p[2]) || p[2] <= 0 ||
+		!IsFinite(scl) || scl <= 0 || !IsFinite(sys.gameWidth/p[2]) || !IsFinite(sys.gameHeight/p[2]) {
+		return false
+	}
+	y, offset := c.controlY(p), c.offsetAt(scl)
+	return IsFinite(p[0]-c.halfWidth/p[2]-offset[0]) &&
+		IsFinite(p[0]+c.halfWidth/p[2]+offset[0]) &&
+		IsFinite(y-(c.groundLevelAt(scl)-(sys.gameHeight-240)*scl)/p[2]-offset[1])
+}
+
+func cameraControlBlend(from, to, lag float32) float32 {
+	if lag == 0 || Abs(from-to) < 0.001 {
+		return to
+	}
+	return float32(float64(from)*float64(lag) + float64(to)*(1-float64(lag)))
+}
+
+func (cc *CameraControl) update(c, fighting *Camera) (snap bool) {
+	if sys.gsf(GSF_camerafreeze) {
+		return false
+	}
+	current := c.controlPose()
+	target := fighting.controlPose()
+	if cc.view != Fighting_View && cc.time != 0 {
+		target = [3]float32{cc.pos[0], cc.pos[1], cc.scale}
+		if cc.stageBound {
+			target[2] = Max(target[2]/c.BaseScale(), c.MinZoomScale()) * c.BaseScale()
+		}
+		if cc.view == Follow_View {
+			follow := sys.playerID(cc.followID)
+			if follow == nil {
+				cc.view, cc.time = Fighting_View, 0
+			} else {
+				target[0] += follow.pos[0] * follow.localscl
+				y := follow.pos[1] * follow.localscl
+				if sys.zEnabled() {
+					y = sys.drawposYfromZ(y, follow.localscl, follow.pos[2], follow.zScale)
+				}
+				// Align the character with the camera ground reference, then add the CameraPos offset
+				target[1] += y*target[2] + c.aspectcorrection + c.zoomAnchorCorrection(target[2]/c.BaseScale())
+			}
+		}
+		if cc.view != Fighting_View {
+			if cc.stageBound {
+				target = c.boundControlPose(target)
+			}
+			for i := range target {
+				target[i] = cameraControlBlend(current[i], target[i], cc.lag)
+			}
+			if cc.stageBound {
+				target = c.boundControlPose(target)
+			}
+			if c.validControlPose(target) {
+				c.Update(target[2]/c.BaseScale(), target[0], c.controlY(target))
+			}
+			c.View = cc.view
+			cc.applied, cc.appliedCameraBound = true, cc.cameraBound
+			if cc.time > 0 {
+				cc.time--
+			}
+			snap = cc.snapPending && cc.lag == 0
+			cc.snapPending = false
+			return snap
+		}
+	}
+
+	cc.view, cc.time = Fighting_View, 0
+	if cc.applied {
+		// Decay the difference from the moving Fighting camera, rather than chasing it forever when the players keep moving
+		target = fighting.controlPose()
+		if !cc.returning {
+			for i := 0; i < 2; i++ {
+				cc.returnOffset[i] = current[i] - target[i]
+			}
+			cc.returnOffset[2] = current[2]/target[2] - 1
+			cc.returning = true
+		}
+		done := true
+		for i := range target {
+			cc.returnOffset[i] = cameraControlBlend(cc.returnOffset[i], 0, cc.endLag)
+			if cc.returnOffset[i] != 0 {
+				done = false
+			}
+			if i < 2 {
+				target[i] += cc.returnOffset[i]
+			}
+		}
+		target[2] *= 1 + cc.returnOffset[2]
+		if !done && c.validControlPose(target) {
+			c.Update(target[2]/c.BaseScale(), target[0], c.controlY(target))
+			cc.appliedCameraBound = cc.cameraBound
+			return false
+		}
+		snap = cc.endLag == 0
+	}
+	cc.applied, cc.returning, cc.snapPending = false, false, false
+	return snap
 }
