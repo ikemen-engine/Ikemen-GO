@@ -11,7 +11,7 @@ As a contributor, here are the guidelines we would like you to follow:
  - [Submission Guidelines](#submit)
  - [PR Message Guidelines](#pr)
  - [Commit Message Guidelines](#commit)
- - [AI Usage Disclosure Policy](#AI)
+ - [AI Usage Policy](#AI)
 
 ## <a name="question"></a> Got a Question or Problem?
 
