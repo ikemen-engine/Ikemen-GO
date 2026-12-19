@@ -31,6 +31,27 @@ const (
 	TT_default
 )
 
+// Reads a trans name with its default alpha. In Mugen, addalpha defaults to 255,0 before the alpha is read.
+func parseTrans(s string) (TransType, [2]int32, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "default":
+		return TT_default, [2]int32{255, 0}, true
+	case "none":
+		return TT_none, [2]int32{255, 0}, true
+	case "add":
+		return TT_add, [2]int32{255, 255}, true
+	case "add1":
+		return TT_add, [2]int32{255, 128}, true
+	case "addalpha":
+		return TT_add, [2]int32{255, 0}, true
+	case "sub":
+		return TT_sub, [2]int32{255, 255}, true
+	case "subadd":
+		return TT_subadd, [2]int32{255, 255}, true
+	}
+	return TT_default, [2]int32{255, 0}, false
+}
+
 type PalFXDef struct {
 	time        int32
 	color       float32
@@ -836,6 +857,9 @@ type Sprite struct {
 	PalTex       Texture
 	sffv1BasePal bool // SFFv1 sprite palette duplicates the base palette
 	textureAtlas *SpriteTextureAtlas
+	hitPixels    []byte    // Palette indices, or one bit per visible pixel for true color or a hit mask
+	hitMaskSize  [2]uint16 // Size of a reduced hit mask, zero when hitPixels has every pixel
+	noHitPixels  bool      // Match sprites never get mouse hits, so they keep no pixels for them
 }
 
 func (s *Sprite) isBlank() bool {
@@ -982,6 +1006,7 @@ func (s *Sprite) shareCopy(src *Sprite) {
 		s.palidx = src.palidx
 	}
 	s.coldepth = src.coldepth
+	s.hitPixels, s.hitMaskSize = src.hitPixels, src.hitMaskSize
 
 	// We must defer copying the texture during the main thread
 	// Otherwise we can end up copying a nil texture over the good one or other race condition bugs
@@ -1084,6 +1109,10 @@ func (s *Sprite) SetPxl(px []byte) {
 	if int64(len(px)) != int64(s.Size[0])*int64(s.Size[1]) {
 		return
 	}
+	// Desktop mouse hits need the pixels with the current palette.
+	if mouseSupported && !s.noHitPixels {
+		s.hitPixels = px
+	}
 	pending := int64(len(px))
 	pendingSpriteUploadBytes.Add(pending)
 	sys.mainThreadTask <- func() {
@@ -1113,12 +1142,19 @@ func (s *Sprite) SetPxl(px []byte) {
 }
 
 func (s *Sprite) SetRaw(data []byte, sprWidth int32, sprHeight int32, sprDepth int32) {
+	s.hitPixels = nil
 	if sprDepth == 32 {
+		if mouseSupported && !s.noHitPixels {
+			s.hitPixels = make([]byte, (len(data)/4+7)/8)
+		}
 		// Convert straight RGBA to premultiplied, which the renderer expects
 		// This also lets bilinear filtering blend sprite edges correctly
 		// Fully transparent pixels are zeroed so their RGB can't bleed into visible pixels
 		for i := 0; i+3 < len(data); i += 4 {
 			a := data[i+3]
+			if s.hitPixels != nil && a != 0 {
+				s.hitPixels[i/32] |= 1 << uint(i/4%8)
+			}
 			if a == 255 {
 				continue
 			}
@@ -1171,6 +1207,83 @@ func (s *Sprite) SetRaw(data []byte, sprWidth int32, sprHeight int32, sprDepth i
 		}
 	}
 
+}
+
+// Whether the sprite has a visible pixel at this texture position.
+// Sprites without pixel data count as solid.
+func (s *Sprite) opaqueAt(u, v float32, pal []uint32) bool {
+	if len(s.hitPixels) == 0 {
+		return true
+	}
+	w, h := int(s.Tex.GetWidth()), int(s.Tex.GetHeight())
+	mask := s.hitMaskSize != [2]uint16{}
+	if mask {
+		w, h = int(s.hitMaskSize[0]), int(s.hitMaskSize[1])
+	}
+	sample := func(x, y int) bool {
+		x, y = Max(0, Min(w-1, x)), Max(0, Min(h-1, y))
+		i := y*w + x
+		if s.coldepth <= 8 && !mask {
+			index := int(s.hitPixels[i])
+			return index < len(pal) && pal[index]>>24 != 0
+		}
+		return s.hitPixels[i/8]&(1<<uint(i%8)) != 0
+	}
+	x, y := float64(u)*float64(w), float64(v)*float64(h)
+	if !s.Tex.GetFilter() {
+		return sample(int(math.Floor(x)), int(math.Floor(y)))
+	}
+	// Smoothed sprites blend each pixel with its neighbors, so a visible neighbor counts.
+	x, y = x-0.5, y-0.5
+	x0, y0 := int(math.Floor(x)), int(math.Floor(y))
+	fx, fy := x-float64(x0), y-float64(y0)
+	return sample(x0, y0) ||
+		(fx > 0 && sample(x0+1, y0)) ||
+		(fy > 0 && sample(x0, y0+1)) ||
+		(fx > 0 && fy > 0 && sample(x0+1, y0+1))
+}
+
+// Select screen sprites keep a mouse hit mask of at most this many pixels per side
+const hitMaskMaxSize = 128
+
+// Turns the pixels kept for mouse hits into a 1-bit mask of at most hitMaskMaxSize pixels per side,
+// so a large roster's portraits take little memory. 8-bit pixels follow the sprite's own palette
+func (s *Sprite) shrinkHitPixels() {
+	w, h := int(s.Size[0]), int(s.Size[1])
+	paletted := s.coldepth <= 8
+	if s.hitMaskSize != [2]uint16{} || w == 0 || h == 0 ||
+		paletted && len(s.hitPixels) < w*h || !paletted && len(s.hitPixels) < (w*h+7)/8 {
+		return
+	}
+	visible := func(x, y int) bool {
+		i := y*w + x
+		if !paletted {
+			return s.hitPixels[i/8]&(1<<uint(i%8)) != 0
+		}
+		index := int(s.hitPixels[i])
+		if len(s.Pal) == 0 {
+			return index != 0
+		}
+		return index < len(s.Pal) && s.Pal[index]>>24 != 0
+	}
+	mw, mh := min(w, hitMaskMaxSize), min(h, hitMaskMaxSize)
+	mask := make([]byte, (mw*mh+7)/8)
+	for my := 0; my < mh; my++ {
+		for mx := 0; mx < mw; mx++ {
+			// A mask pixel is visible if any sprite pixel it covers is
+			hit := false
+			for y := my * h / mh; y < max((my+1)*h/mh, my*h/mh+1) && !hit; y++ {
+				for x := mx * w / mw; x < max((mx+1)*w/mw, mx*w/mw+1) && !hit; x++ {
+					hit = visible(x, y)
+				}
+			}
+			if hit {
+				i := my*mw + mx
+				mask[i/8] |= 1 << uint(i%8)
+			}
+		}
+	}
+	s.hitPixels, s.hitMaskSize = mask, [2]uint16{uint16(mw), uint16(mh)}
 }
 
 func (s *Sprite) readHeader(r io.Reader, ofs, size *uint32, link *uint16) error {
@@ -2115,8 +2228,9 @@ func readSff(filename string, sffType SffType, isMainThread bool, isActPal bool,
 	var prev *Sprite
 	shofs := int64(s.header.FirstSpriteHeaderOffset)
 	// Sprites decode on other threads while the file is read. Links are set up after, to get the finished textures
-	// Characters and stages load off the main thread, so their decoding can wait for uploads
-	dec := newSffDecoder(isMainThread, !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage), stop)
+	// Characters and stages of a match load off the main thread, so their decoding can wait for uploads
+	matchSprites := !isMainThread && (sffType == SffTypeChar || sffType == SffTypeStage)
+	dec := newSffDecoder(isMainThread, matchSprites, stop)
 	defer dec.finish()
 	var decodeJobs []*sffDecodeJob
 	var links [][2]int
@@ -2128,6 +2242,7 @@ func readSff(filename string, sffType SffType, isMainThread bool, isActPal bool,
 		spr := newSprite()
 		spriteList[i] = spr
 		spr.textureAtlas = &s.SpriteTextureAtlas
+		spr.noHitPixels = matchSprites
 		var xofs, size uint32
 		var indexOfPrevious uint16
 		switch s.header.Version[0] {
@@ -2647,6 +2762,7 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 			preloadRef[i] = true
 			if ok {
 				sff.sprites[key] = spr
+				spr.shrinkHitPixels()
 				preloadSprNum--
 				if preloadSprNum == 0 {
 					break

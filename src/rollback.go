@@ -18,8 +18,10 @@ import (
 type RollbackSystem struct {
 	session          *RollbackSession
 	netConnection    *NetConnection
-	ggpoInputs       []InputBits
-	ggpoAnalogInputs [][6]int8
+	ggpoInputs       []InputFrame
+	inputSubmitted bool
+	advanced       bool
+	menuUpdating   bool
 }
 
 type RollbackProperties struct {
@@ -35,13 +37,15 @@ type RollbackProperties struct {
 	DesyncTestAI          bool `ini:"DesyncTestAI" sync:"host"`
 }
 
+const netMenuDelay = ggpo.MaxPredictionFrames + 1
+
 // TODO: Merge with system.go
 func (rs *RollbackSystem) hijackRunMatch() bool {
 	// Shared part up until this point already handled by sys.runMatch()
 
 	// Reset variables
-	rs.ggpoInputs = make([]InputBits, 2)
-	rs.ggpoAnalogInputs = make([][6]int8, 2)
+	rs.ggpoInputs = make([]InputFrame, 2)
+	rs.inputSubmitted = false
 
 	// Initialize rollback network session and synchronize state
 	if err := rs.preMatchSetup(); err != nil {
@@ -56,6 +60,12 @@ func (rs *RollbackSystem) hijackRunMatch() bool {
 	// Loop until end of match
 	// Not "sys.keepMatchRunning()" because rollback loop ends earlier than local loop
 	for !sys.endMatch {
+		// Before GGPO accepts inputs, Esc can only cancel the connection locally.
+		if rs.netConnection != nil && !rs.session.synchronized && sys.netMenuEscape {
+			sys.endMatch, sys.esc = true, true
+			rs.netConnection.end()
+			break
+		}
 		rs.session.now = time.Now().UnixMilli()
 		err := rs.session.backend.Idle(
 			int(math.Max(0, float64(rs.session.next-rs.session.now-1))))
@@ -85,6 +95,16 @@ func (rs *RollbackSystem) hijackRunMatch() bool {
 
 		if sys.esc || !running {
 			break
+		}
+		if !rs.advanced {
+			// Keep the last rendered frame while pumping input and network events.
+			sys.frameSkip = true
+			running = sys.await(sys.gameRenderSpeed(), true)
+			sys.frameSkip = false
+			if !running {
+				break
+			}
+			continue
 		}
 
 		// These are outside runFrame(), so they won't be needlessly executed during a rollback
@@ -197,43 +217,55 @@ func (rs *RollbackSystem) postMatchSetup() {
 // Called once per frame by the main game loop
 // Responsible for collecting local inputs and driving the GGPO backend forward
 func (rs *RollbackSystem) runFrame() bool {
-	var buffer []byte
 	var ggpoerr error
+	rs.advanced = false
 
 	if sys.esc {
 		return false
 	}
 
-	if rs.session.syncTest && rs.session.netTime == 0 {
-		if rs.session.config.DesyncTestAI {
-			buffer = rs.session.testAIInput(0)
-			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(0), buffer, len(buffer))
-			buffer = rs.session.testAIInput(1)
-			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(1), buffer, len(buffer))
+	if !rs.inputSubmitted {
+		if rs.session.syncTest {
+			for player := 0; player < 2; player++ {
+				var frame InputFrame
+				if rs.session.config.DesyncTestAI {
+					frame = keyboardFrame(rs.session.testAIButtons(player), 0, 0)
+				} else {
+					frame = sys.participantFrame(player)
+				}
+				ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(player), frame.encode(), inputFrameBytes)
+				if ggpoerr != nil {
+					break
+				}
+			}
 		} else {
-			buffer = rs.getInputs(0)
-			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(0), buffer, len(buffer))
-			buffer = rs.getInputs(1)
-			ggpoerr = rs.session.backend.AddLocalInput(ggpo.PlayerHandle(1), buffer, len(buffer))
+			frame := sys.participantFrame(0)
+			ggpoerr = rs.session.backend.AddLocalInput(rs.session.currentPlayerHandle, frame.encode(), inputFrameBytes)
+			if ggpoerr == nil {
+				sys.consumeMenuEvents(frame)
+			}
 		}
-	} else {
-		buffer = rs.getInputs(0)
-		ggpoerr = rs.session.backend.AddLocalInput(rs.session.currentPlayerHandle, buffer, len(buffer))
 	}
 
 	if ggpoerr == nil {
-		// Get speculative inputs for the local player for this frame
+		rs.inputSubmitted = true
+		// Interactive motif screens wait for both players; gameplay may predict.
 		var values [][]byte
 		disconnectFlags := 0
-		values, ggpoerr = rs.session.backend.SyncInput(&disconnectFlags)
+		if sys.motif.me.active || sys.motifOverlayActive() || sys.postMatchFlg {
+			values, ggpoerr = rs.session.backend.SyncInputConfirmed(&disconnectFlags)
+		} else {
+			values, ggpoerr = rs.session.backend.SyncInput(&disconnectFlags)
+		}
 
 		if ggpoerr == nil {
-			rs.ggpoInputs, rs.ggpoAnalogInputs = decodeInputs(values)
+			rs.advanced = true
+			rs.ggpoInputs = decodeInputs(values)
 
 			// Record inputs against the rollback timeline. netTime is part of the saved state,
 			// so any confirmed re-simulation overwrites earlier speculative data for the same frame.
 			if rs.session.recording != nil {
-				rs.session.RecordReplayFrame(rs.session.netTime, rs.ggpoInputs, rs.ggpoAnalogInputs)
+				rs.session.RecordReplayFrame(rs.session.netTime, rs.ggpoInputs)
 				rs.session.netTime++
 			}
 
@@ -242,6 +274,7 @@ func (rs *RollbackSystem) runFrame() bool {
 
 			defer rs.session.reportAdvancePanic()
 			err := rs.session.backend.AdvanceFrame(rs.session.LiveChecksum())
+			rs.inputSubmitted = false
 			if err != nil {
 				panic(err)
 			}
@@ -251,6 +284,11 @@ func (rs *RollbackSystem) runFrame() bool {
 		}
 	}
 
+	if ggpoerr != nil {
+		if err, ok := ggpoerr.(ggpo.Error); !ok || err.Code != ggpo.ErrorCodeNotSynchronized && err.Code != ggpo.ErrorCodePredictionThreshod {
+			panic(ggpoerr)
+		}
+	}
 	return true
 }
 
@@ -273,8 +311,16 @@ func (rs *RollbackSystem) simulateFrame() bool {
 
 		// Update motif state
 		sys.uiAction()
-
 		frameDone := sys.addFrameTime(sys.turbo)
+		if frameDone && sys.motif.me.active && !rs.session.inRollback {
+			rs.menuUpdating = true
+			state := sys.captureAspectState()
+			if sys.motif.shouldScopeMotifAspect() {
+				state = sys.motifAspectState()
+			}
+			sys.withAspectState(state, func() { sys.motif.me.runLua(&sys.motif) })
+			rs.menuUpdating = false
+		}
 
 		// Break if finished
 		if sys.fightLoopEnd && !sys.postMatchFlg {
@@ -296,43 +342,12 @@ func (rs *RollbackSystem) simulateFrame() bool {
 	}
 }
 
-func (rs *RollbackSession) testAIInput(player int) []byte {
-	return append(encodeInputs(InputBits(rs.testAIButtons(player))), make([]byte, 6)...)
-}
-
-func readI16(b []byte) int16 {
-	if len(b) < 2 {
-		return 0
-	}
-	return int16(b[0]) | int16(b[1])<<8
-}
-
-func readI32(b []byte) int32 {
-	if len(b) < 4 {
-		return 0
-	}
-	return int32(b[0]) | int32(b[1])<<8 | int32(b[2])<<16 | int32(b[3])<<24
-}
-
-func decodeInputs(buffer [][]byte) ([]InputBits, [][6]int8) {
-	var inputs = make([]InputBits, len(buffer))
-	var analogInputs = make([][6]int8, len(buffer))
+func decodeInputs(buffer [][]byte) []InputFrame {
+	frames := make([]InputFrame, len(buffer))
 	for i, b := range buffer {
-		inputs[i] = InputBits(readI16(b))
-		for j := 0; j < len(analogInputs[i]); j++ {
-			if len(b) < 8 {
-				analogInputs[i][j] = 0
-			} else {
-				analogInputs[i][j] = int8(b[2+j])
-			}
-		}
+		frames[i] = decodeInputFrame(b)
 	}
-	return inputs, analogInputs
-}
-
-func writeI16(i16 int16) []byte {
-	b := []byte{byte(i16), byte((i16 >> 8) & 0xFF)}
-	return b
+	return frames
 }
 
 func writeI32(i32 int32) []byte {
@@ -340,50 +355,20 @@ func writeI32(i32 int32) []byte {
 	return b
 }
 
-func (rs *RollbackSystem) getInputs(player int) []byte {
-	// Digital inputs
-	var ib InputBits
-	ib.KeysToBits(rs.netConnection.buf[player].InputReader.LocalInput(0))
-	bytes := writeI16(int16(ib))
-
-	// Analog inputs
-	sbyteAxes := rs.netConnection.buf[player].InputReader.LocalAnalogInput(0)
-	for i := 0; i < len(sbyteAxes); i++ {
-		bytes = append(bytes, byte(sbyteAxes[i]))
-	}
-
-	return bytes
-}
-
-func (rs *RollbackSystem) readRollbackInput(controller int) [14]bool {
+func (rs *RollbackSystem) readRollbackInput(controller int) InputFrame {
 	if controller < 0 || controller >= len(sys.inputRemap) {
-		return [14]bool{}
+		return 0
 	}
-
 	remap := sys.inputRemap[controller]
 	if remap < 0 || remap >= len(rs.ggpoInputs) {
-		return [14]bool{}
+		return 0
 	}
-
-	return rs.ggpoInputs[remap].BitsToKeys()
-}
-
-func (rs *RollbackSystem) readRollbackInputAnalog(controller int) [6]int8 {
-	if controller < 0 || controller >= len(sys.inputRemap) {
-		return [6]int8{}
-	}
-
-	remap := sys.inputRemap[controller]
-	if remap < 0 || remap >= len(rs.ggpoInputs) {
-		return [6]int8{}
-	}
-
-	return rs.ggpoAnalogInputs[remap]
+	return rs.ggpoInputs[remap]
 }
 
 func (rs *RollbackSystem) anyButton() bool {
-	for _, b := range rs.ggpoInputs {
-		if b&IB_anybutton != 0 {
+	for i, f := range rs.ggpoInputs {
+		if f.anyButton(sys.channelSetup(i)) {
 			return true
 		}
 	}
@@ -420,7 +405,7 @@ func (g *RollbackLogger) logRoundSkipCheck(fadeoutStart int32, anyButton, roundn
 	if sys.rollback.session == nil || !sys.rollback.session.config.StateLogsEnabled {
 		return
 	}
-	var inputs [2]InputBits
+	var inputs [2]InputFrame
 	copy(inputs[:], sys.rollback.ggpoInputs)
 	fadeoutActive := false
 	fadeoutRemain := int32(0)
@@ -429,12 +414,12 @@ func (g *RollbackLogger) logRoundSkipCheck(fadeoutStart int32, anyButton, roundn
 		fadeoutRemain = sys.fightScreen.round.fadeOut.timeRemaining
 	}
 	fmt.Fprintf(&g.currentLog,
-		"RoundSkipCheck MatchTime:%d InRollback:%t RoundState:%d Inputs:[%d/0x%04x %d/0x%04x] "+
+		"RoundSkipCheck MatchTime:%d InRollback:%t RoundState:%d Inputs:[0x%016x 0x%016x] "+
 			"Intro:%d WinPoseTime:%d WinWaitTime:%d WinSkipped:%t AnyButton:%t "+
 			"RoundNotSkip:%t RoundNotOver:%t MatchEndDialogue:%t FadeoutStart:%d "+
 			"FadeOutActive:%t FadeOutRemaining:%d SkipEligible:%t\n",
 		sys.matchTime, sys.inRollback(), sys.roundState(),
-		int16(inputs[0]), uint16(inputs[0]), int16(inputs[1]), uint16(inputs[1]),
+		inputs[0], inputs[1],
 		sys.intro, sys.winposetime, sys.winwaittime, sys.winskipped, anyButton,
 		roundnotskip, sys.gsf(GSF_roundnotover), matchEndDialogue, fadeoutStart,
 		fadeoutActive, fadeoutRemain, skipEligible)
@@ -501,39 +486,22 @@ type RollbackSession struct {
 	syncProgress        int
 	synchronized        bool
 	syncTest            bool
+	syncTestSetups      []ButtonSetup
 	run                 int
 	remoteIp            string
 	currentPlayer       int
 	currentPlayerHandle ggpo.PlayerHandle
 	remotePlayerHandle  ggpo.PlayerHandle
 	loopTimer           LoopTimer
-	inputs              map[int][MaxPlayerNo]InputBits
-	analogInputs        map[int][MaxPlayerNo][6]int8
 	config              RollbackProperties
 	testAI              [2]AiInput
 	testRandom          *rand.Rand
 	log                 RollbackLogger
 	timestamp           string
 	netTime             int32
-	replayInputs        [][REPLAY_NUM_INPUTS]InputBits
-	replayAnalogInputs  [][REPLAY_NUM_INPUTS][6]int8
-	lastConfirmedInput  [MaxPlayerNo]InputBits
-	inputBits           []InputBits
+	replayInputs        [][REPLAY_NUM_INPUTS]InputFrame
 	inRollback          bool
 	replaySaved         bool
-}
-
-func (rs *RollbackSession) SetInput(time int32, player int, input InputBits, axes [6]int8) {
-	if _, ok := rs.inputs[int(time)]; !ok {
-		rs.inputs[int(time)] = [MaxPlayerNo]InputBits{}
-		rs.analogInputs[int(time)] = [MaxPlayerNo][6]int8{}
-	}
-	inputArr := rs.inputs[int(time)]
-	analogInputs := rs.analogInputs[int(time)]
-	inputArr[player] = input
-	analogInputs[player] = axes
-	rs.inputs[int(time)] = inputArr
-	rs.analogInputs[int(time)] = analogInputs
 }
 
 func (rs *RollbackSession) ensureReplayFrame(frame int) {
@@ -544,11 +512,10 @@ func (rs *RollbackSession) ensureReplayFrame(frame int) {
 		log.Printf("Rollback replay frame gap detected: expected frame %d, got %d; padding missing frames with zeros", len(rs.replayInputs), frame)
 	}
 	missing := frame - len(rs.replayInputs) + 1
-	rs.replayInputs = append(rs.replayInputs, make([][REPLAY_NUM_INPUTS]InputBits, missing)...)
-	rs.replayAnalogInputs = append(rs.replayAnalogInputs, make([][REPLAY_NUM_INPUTS][6]int8, missing)...)
+	rs.replayInputs = append(rs.replayInputs, make([][REPLAY_NUM_INPUTS]InputFrame, missing)...)
 }
 
-func (rs *RollbackSession) RecordReplayFrame(time int32, inputs []InputBits, axes [][6]int8) {
+func (rs *RollbackSession) RecordReplayFrame(time int32, frames []InputFrame) {
 	if rs == nil || time < 0 {
 		return
 	}
@@ -556,17 +523,9 @@ func (rs *RollbackSession) RecordReplayFrame(time int32, inputs []InputBits, axe
 	rs.ensureReplayFrame(frame)
 
 	// Always clear the frame first so any overwritten rollback frame keeps zeroes in slots not present in the current input payload.
-	rs.replayInputs[frame] = [REPLAY_NUM_INPUTS]InputBits{}
-	rs.replayAnalogInputs[frame] = [REPLAY_NUM_INPUTS][6]int8{}
-
-	for i := 0; i < REPLAY_NUM_INPUTS; i++ {
-		if i < len(inputs) {
-			rs.replayInputs[frame][i] = inputs[i]
-		}
-
-		if i < len(axes) {
-			rs.replayAnalogInputs[frame][i] = axes[i]
-		}
+	rs.replayInputs[frame] = [REPLAY_NUM_INPUTS]InputFrame{}
+	for i := 0; i < REPLAY_NUM_INPUTS && i < len(frames); i++ {
+		rs.replayInputs[frame][i] = frames[i]
 	}
 }
 
@@ -580,9 +539,6 @@ func (rs *RollbackSession) TruncateReplayFrom(time int32) {
 	}
 	if frame < len(rs.replayInputs) {
 		rs.replayInputs = rs.replayInputs[:frame]
-	}
-	if frame < len(rs.replayAnalogInputs) {
-		rs.replayAnalogInputs = rs.replayAnalogInputs[:frame]
 	}
 }
 
@@ -599,19 +555,15 @@ func (rs *RollbackSession) SaveReplay() {
 		return
 	}
 
-	if len(rs.replayInputs) < frameCount || len(rs.replayAnalogInputs) < frameCount {
+	if len(rs.replayInputs) < frameCount {
 		frameCount = len(rs.replayInputs)
-		if len(rs.replayAnalogInputs) < frameCount {
-			frameCount = len(rs.replayAnalogInputs)
-		}
 		log.Printf("Missing rollback replay frames after frame %d; truncating replay at this point", frameCount)
 	}
 
 	for frame := 0; frame < frameCount; frame++ {
 		inputFrame := rs.replayInputs[frame]
-		axisFrame := rs.replayAnalogInputs[frame]
 		for i := 0; i < REPLAY_NUM_INPUTS; i++ {
-			if err := writeReplayInput(rs.recording, inputFrame[i], axisFrame[i]); err != nil {
+			if err := writeReplayInput(rs.recording, inputFrame[i]); err != nil {
 				log.Printf("Error while writing rollback replay frame %d controller %d: %v", frame, i, err)
 				return
 			}
@@ -733,9 +685,9 @@ func (r *RollbackSession) AdvanceFrame(flags int) {
 
 	// Run frame again using confirmed inputs
 	if ggpoerr == nil {
-		sys.rollback.ggpoInputs, sys.rollback.ggpoAnalogInputs = decodeInputs(inputs)
+		sys.rollback.ggpoInputs = decodeInputs(inputs)
 		if r.recording != nil {
-			r.RecordReplayFrame(r.netTime, sys.rollback.ggpoInputs, sys.rollback.ggpoAnalogInputs)
+			r.RecordReplayFrame(r.netTime, sys.rollback.ggpoInputs)
 			r.netTime++
 		}
 		// As in runFrame(): commit rollback re-simulated frames to GGPO even if this frame exits gameplay.
@@ -762,13 +714,17 @@ func (r *RollbackSession) OnEvent(info *ggpo.Event) {
 		fmt.Println("EventCodeRunning")
 	case ggpo.EventCodeDisconnectedFromPeer:
 		if sys.postMatchFlg {
-			return
+			m := &sys.motif
+			// A peer can finish the match first once the rematch choice is settled.
+			if m.vi.back || m.re.endTimer >= 0 || m.re.rematchPlayer(m) == 0 {
+				return
+			}
 		}
 		if r.config.StateLogsEnabled {
 			r.log.saveStateLogs()
 		}
 		fmt.Println("EventCodeDisconnectedFromPeer")
-		sys.endMatch = true
+		sys.endMatch, sys.esc = true, true
 		r.SaveReplay()
 		if sys.sessionWarning == "" {
 			sys.sessionWarning = fmt.Sprintf(sys.motif.WarningInfo.Text.Text["disconnect"], int(info.Player))
@@ -819,16 +775,9 @@ func NewRollbackSession(config RollbackProperties) RollbackSession {
 	r.loopTimer = NewLoopTimer(60, 100)
 	r.timestamp = time.Now().Format("2006-01-02_15-04-05")
 	r.log = NewRollbackLogger(r.timestamp)
-	r.replayInputs = make([][REPLAY_NUM_INPUTS]InputBits, 0)
-	r.replayAnalogInputs = make([][REPLAY_NUM_INPUTS][6]int8, 0)
-	r.inputs = make(map[int][MaxPlayerNo]InputBits)
-	r.analogInputs = make(map[int][MaxPlayerNo][6]int8)
+	r.replayInputs = make([][REPLAY_NUM_INPUTS]InputFrame, 0)
 	return r
 
-}
-
-func encodeInputs(inputs InputBits) []byte {
-	return writeI16(int16(inputs))
 }
 
 // Keep the original GGPO error after saving any requested state logs.
@@ -899,21 +848,6 @@ func (rs *RollbackSession) LiveChecksum() uint32 {
 	return crc32.ChecksumIEEE(buf)
 }
 
-func (rs *RollbackSession) Input(time int32, player int) (input InputBits) {
-	inputs := rs.inputs[int(time)]
-	input = inputs[player]
-	return
-}
-
-func (rs *RollbackSession) AnyButton() bool {
-	for i := 0; i < len(rs.inputs[len(rs.inputs)-1]); i++ {
-		if rs.Input(sys.matchTime, i)&IB_anybutton != 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // Both games on one PC can start in the same second, so name the logs after the player too.
 func (rs *RollbackSession) setLogPlayer(player int) {
 	rs.timestamp = fmt.Sprintf("%s_P%d", rs.timestamp, player)
@@ -933,9 +867,7 @@ func (rs *RollbackSession) InitP1(numPlayers int, localPort int, remotePort int,
 		ggpo.SetLogger(logger)
 	}
 
-	var inputBits InputBits = 0
-	var inputAxes [6]int8 = [6]int8{}
-	var inputSize int = len(encodeInputs(inputBits)) + len(inputAxes)
+	var inputSize int = inputFrameBytes
 
 	player := ggpo.NewLocalPlayer(20, 1)
 	player2 := ggpo.NewRemotePlayer(20, 2, remoteIp, remotePort)
@@ -986,9 +918,7 @@ func (rs *RollbackSession) InitP2(numPlayers int, localPort int, remotePort int,
 		ggpo.SetLogger(logger)
 	}
 
-	var inputBits InputBits = 0
-	var inputAxes [6]int8 = [6]int8{}
-	var inputSize int = len(encodeInputs(inputBits)) + len(inputAxes)
+	var inputSize int = inputFrameBytes
 
 	player := ggpo.NewRemotePlayer(20, 1, remoteIp, remotePort)
 	player2 := ggpo.NewLocalPlayer(20, 2)
@@ -1028,6 +958,16 @@ func (rs *RollbackSession) InitP2(numPlayers int, localPort int, remotePort int,
 
 func (rs *RollbackSession) InitSyncTest(numPlayers int) {
 	rs.syncTest = true
+	rs.syncTestSetups = make([]ButtonSetup, numPlayers)
+	for channel := range rs.syncTestSetups {
+		// Keep the pad's bindings when its paired keyboard takes over.
+		for _, id := range sys.inputs.participantDevices(channel) {
+			if device := sys.inputs.device(id); device != nil && device.Joy >= 0 {
+				rs.syncTestSetups[channel] = *sys.deviceSetup(device)
+				break
+			}
+		}
+	}
 	if rs.config.GgpoLogsEnabled {
 		logFileName := fmt.Sprintf("save/logs/Rollback-Desync-Test-%s.log", rs.timestamp)
 		f, err := os.OpenFile(logFileName, os.O_CREATE|os.O_RDWR, 0666)
@@ -1039,9 +979,7 @@ func (rs *RollbackSession) InitSyncTest(numPlayers int) {
 		ggpo.SetLogger(logger)
 	}
 
-	var inputBits InputBits = 0
-	var inputAxes [6]int8 = [6]int8{}
-	var inputSize int = len(encodeInputs(inputBits)) + len(inputAxes)
+	var inputSize int = inputFrameBytes
 
 	player := ggpo.NewLocalPlayer(20, 1)
 	player2 := ggpo.NewLocalPlayer(20, 2)
