@@ -11,6 +11,7 @@ As a contributor, here are the guidelines we would like you to follow:
  - [Submission Guidelines](#submit)
  - [PR Message Guidelines](#pr)
  - [Commit Message Guidelines](#commit)
+ - [AI Usage Disclosure Policy](#AI)
 
 ## <a name="question"></a> Got a Question or Problem?
 
@@ -252,3 +253,7 @@ The content of the commit message body should contain:
 [wiki]: https://github.com/ikemen-engine/Ikemen-GO/wiki
 [docs]: https://github.com/ikemen-engine/Ikemen-GO/tree/develop/docs
 [docs-editing]: https://github.com/ikemen-engine/Ikemen-GO/blob/develop/docs/EDITING.md
+
+## <a name="AI"></a>AI Usage Policy
+
+Ikemen GO accepts AI-generated contributions. Contributors are responsible for the quality and performance of the code they commit, and quality standards are upheld regardless of the originating point of the code.
