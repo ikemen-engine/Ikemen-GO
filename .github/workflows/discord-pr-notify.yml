@@ -3,32 +3,43 @@ on:
     branches: [ develop ]
     types: [ opened, closed ]
   issues:
-    types: [ opened ]
+    types: [ opened, closed ]
+  issue_comment:
+    types: [ created ]
+  discussion:
+    types: [ created ]
+  discussion_comment:
+    types: [ created ]
 
 permissions: {}
 
 name: discord-pr-notify
 jobs:
   notify:
-    name: Discord PR and issue notification
-    # Issues: opened only, skipping bots. PRs: skip Dependabot and PRs closed without merging.
+    name: Discord GitHub activity notification
+    # Never post bot activity (Dependabot, github-actions, ...). PRs: skip ones closed
+    # without merging. Comment filtering that needs an API call is done in the script.
     if: >-
-      (github.event_name == 'issues' && github.event.issue.user.type != 'Bot') ||
-      (github.event_name == 'pull_request_target' &&
-       github.event.pull_request.user.login != 'dependabot[bot]' &&
-       (github.event.action == 'opened' || github.event.pull_request.merged))
+      github.event.sender.type != 'Bot' &&
+      (github.event_name != 'pull_request_target' ||
+       (github.event.pull_request.user.login != 'dependabot[bot]' &&
+        (github.event.action == 'opened' || github.event.pull_request.merged)))
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read   # base branch lookup for PR conversation comments
     steps:
       - uses: actions/github-script@v9
         env:
           WEBHOOK: ${{ secrets.DISCORD_PR_WEBHOOK }}
         with:
           script: |
-            // Posts a Discord embed for an opened issue, or an opened or merged PR. Opened
-            // posts carry the description to invite feedback; the merged post is title only.
-            const issue = context.payload.issue;
-            const pr = context.payload.pull_request;
-            const opened = context.payload.action === 'opened';
+            // Posts a Discord embed for GitHub activity:
+            //   PR opened / merged (develop only), issue opened / closed, discussion created,
+            //   and new comments on open develop PRs, issues and discussions.
+            // Opened posts and comments carry their text; merged and closed posts are title only.
+            const event = context.eventName;
+            const p = context.payload;
+            const opened = p.action === 'opened';
             const repo = `${context.repo.owner}/${context.repo.repo}`;
             const gh = 'https://github.com';
 
@@ -86,37 +97,92 @@ jobs:
               return s + more;
             };
 
+            // Comment embeds are a lighter shade of their parent's "opened" colour.
+            const colors = {
+              prOpened: 0x2ea043, prMerged: 0x8957e5, prComment: 0x7ee787,
+              issueOpened: 0xda3633, issueClosed: 0x6e7681, issueComment: 0xffa198,
+              discussion: 0x1f6feb, discussionComment: 0x79c0ff,
+            };
+            const author = (u) => ({ name: u.login, url: u.html_url, icon_url: u.avatar_url });
+            const withBody = (embed, text, url) => {
+              const body = formatBody(text ?? '');
+              if (body) embed.description = fit(body, 4096, url);
+              return embed;
+            };
+            // "Comment on PR #12: Title". The title links straight to the comment on GitHub.
+            const commentEmbed = (kind, parent, comment, color) => withBody({
+              author: author(comment.user),
+              title: cut(`Comment on ${kind} #${parent.number}: ${parent.title}`, 256),
+              url: comment.html_url,
+              color,
+              timestamp: comment.created_at,
+            }, comment.body, comment.html_url);
+
             let embed;
-            if (issue) {
+            if (event === 'pull_request_target') {
+              const pr = p.pull_request;
               embed = {
-                author: { name: issue.user.login, url: issue.user.html_url, icon_url: issue.user.avatar_url },
-                title: cut(`Issue opened: #${issue.number} ${issue.title}`, 256),
-                url: issue.html_url,
-                color: 0xda3633,
-                timestamp: issue.created_at,
-              };
-              const body = formatBody(issue.body ?? '');
-              if (body) embed.description = fit(body, 4096, issue.html_url);
-            } else {
-              embed = {
-                author: { name: pr.user.login, url: pr.user.html_url, icon_url: pr.user.avatar_url },
+                author: author(pr.user),
                 title: cut(`Pull request ${opened ? 'opened' : 'merged'}: #${pr.number} ${pr.title}`, 256),
                 url: pr.html_url,
-                color: opened ? 0x2ea043 : 0x8957e5,
+                color: opened ? colors.prOpened : colors.prMerged,
                 timestamp: opened ? pr.created_at : pr.merged_at,
               };
               if (opened) {
-                const body = formatBody(pr.body ?? '');
-                if (body) embed.description = fit(body, 4096, pr.html_url);
+                withBody(embed, pr.body, pr.html_url);
                 const files = `${pr.changed_files} file${pr.changed_files === 1 ? '' : 's'}`;
                 embed.footer = { text: `+${pr.additions} −${pr.deletions} in ${files} · Feedback welcome, reply here or review on GitHub` };
               }
+            } else if (event === 'issues') {
+              const issue = p.issue;
+              if (opened) {
+                embed = withBody({
+                  author: author(issue.user),
+                  title: cut(`Issue opened: #${issue.number} ${issue.title}`, 256),
+                  url: issue.html_url,
+                  color: colors.issueOpened,
+                  timestamp: issue.created_at,
+                }, issue.body, issue.html_url);
+              } else {
+                const reason = { completed: ' as completed', not_planned: ' as not planned', duplicate: ' as duplicate' };
+                embed = {
+                  author: author(p.sender),
+                  title: cut(`Issue closed${reason[issue.state_reason] ?? ''}: #${issue.number} ${issue.title}`, 256),
+                  url: issue.html_url,
+                  color: colors.issueClosed,
+                  timestamp: issue.closed_at,
+                };
+              }
+            } else if (event === 'issue_comment') {
+              // Fires for both issues and PR conversation comments.
+              const issue = p.issue;
+              if (issue.pull_request) {
+                if (issue.state !== 'open' || issue.user.login === 'dependabot[bot]') return;
+                const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue.number });
+                if (pr.base.ref !== 'develop') return;
+                embed = commentEmbed('PR', issue, p.comment, colors.prComment);
+              } else {
+                embed = commentEmbed('issue', issue, p.comment, colors.issueComment);
+              }
+            } else if (event === 'discussion') {
+              const d = p.discussion;
+              embed = withBody({
+                author: author(d.user),
+                title: cut(`Discussion started: #${d.number} ${d.title}`, 256),
+                url: d.html_url,
+                color: colors.discussion,
+                timestamp: d.created_at,
+                footer: { text: `${d.category.name} · Join the discussion on GitHub` },
+              }, d.body, d.html_url);
+            } else if (event === 'discussion_comment') {
+              embed = commentEmbed('discussion', p.discussion, p.comment, colors.discussionComment);
             }
+            if (!embed) return;
 
             const res = await fetch(process.env.WEBHOOK, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              // Never ping @everyone, roles or users from PR or issue text.
+              // Never ping @everyone, roles or users from GitHub text.
               body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
             });
             if (!res.ok) core.setFailed(`Discord returned ${res.status}: ${await res.text()}`);
