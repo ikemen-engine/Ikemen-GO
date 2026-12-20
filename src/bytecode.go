@@ -16107,6 +16107,8 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 	}
 	s.reload = true // Stage will have to be reloaded if it's re-selected
 	if shouldResetCamera {
+		sys.fightingCam.stageCamera = s.stageCamera
+		sys.fightingCam.Reset()
 		sys.cam.stageCamera = s.stageCamera
 		sys.cam.Reset() // TODO: Resetting the camera makes the zoom jitter
 	}
@@ -16119,32 +16121,103 @@ const (
 	cameraCtrl_view byte = iota
 	cameraCtrl_pos
 	cameraCtrl_followid
+	cameraCtrl_scale
+	cameraCtrl_stagebound
+	cameraCtrl_camerabound
+	cameraCtrl_lag
+	cameraCtrl_endlag
+	cameraCtrl_time
 )
 
 func (sc cameraCtrl) Run(c *Char, _ []int32) bool {
-	//crun := c
+	request := sys.cameraControl
+	view := request.view
+	time := int32(1)
+	var pos [2]float32
+	var hasPos [2]bool
+	var followID int32
+	var hasFollow, hasScale bool
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case cameraCtrl_view:
-			sys.cam.View = CameraView(exp[0].evalI(c))
-			if sys.cam.View == Follow_View {
-				sys.cam.FollowChar = c
-			}
+			view = CameraView(exp[0].evalI(c))
 		case cameraCtrl_pos:
-			x := exp[0].evalF(c) * c.localscl
-			// Jump without interpolating, like PosSet. Only matters for Free view
-			sys.cam.Pos[0], sys.cam.oldPos[0], sys.cam.interPos[0] = x, x, x
-			if len(exp) > 1 {
-				y := exp[1].evalF(c) * c.localscl
-				sys.cam.Pos[1], sys.cam.oldPos[1], sys.cam.interPos[1] = y, y, y
+			for i := 0; i < len(pos) && i < len(exp); i++ {
+				v := exp[i].evalF(c) * c.localscl
+				if IsFinite(v) {
+					pos[i], hasPos[i] = v, true
+				} else {
+					sys.appendToConsole(c.warn() + "invalid Camera pos")
+				}
 			}
 		case cameraCtrl_followid:
-			if cid := sys.playerID(exp[0].evalI(c)); cid != nil {
-				sys.cam.FollowChar = cid
+			id := exp[0].evalI(c)
+			if sys.playerID(id) != nil {
+				followID, hasFollow = id, true
+			} else {
+				sys.appendToConsole(c.warn() + "invalid Camera followid")
 			}
+		case cameraCtrl_scale:
+			v := exp[0].evalF(c)
+			if v > 0 && IsFinite(v) && IsFinite(sys.gameWidth/v) && IsFinite(sys.gameHeight/v) {
+				request.scale, hasScale = v, true
+			} else {
+				sys.appendToConsole(c.warn() + "invalid Camera scale")
+			}
+		case cameraCtrl_stagebound:
+			request.stageBound = exp[0].evalB(c)
+		case cameraCtrl_camerabound:
+			request.cameraBound = exp[0].evalB(c)
+		case cameraCtrl_lag, cameraCtrl_endlag:
+			v := exp[0].evalF(c)
+			if v >= 0 && v < 1 {
+				if paramID == cameraCtrl_lag {
+					request.lag = v
+				} else {
+					request.endLag = v
+				}
+			} else {
+				sys.appendToConsole(c.warn() + "invalid Camera lag/endlag")
+			}
+		case cameraCtrl_time:
+			time = exp[0].evalI(c)
 		}
 		return true
 	})
+	if time < -1 {
+		sys.appendToConsole(c.warn() + "invalid Camera time")
+		return false
+	}
+
+	if time == 0 || view == Fighting_View {
+		request.view, request.time = Fighting_View, 0
+		request.snapPending = false
+	} else {
+		request.snapPending = request.snapPending || request.view != view || hasScale || hasPos[0] || hasPos[1] || hasFollow && request.followID != followID
+		if request.view != view {
+			if view == Free_View {
+				p := sys.cam.controlPose()
+				request.pos = [2]float32{p[0], p[1]}
+			} else {
+				request.pos = [2]float32{}
+				request.followID = c.id
+			}
+		}
+		if request.view == Fighting_View && !hasScale {
+			request.scale = sys.cam.Scale
+		}
+		if hasFollow {
+			request.followID = followID
+		}
+		for i, set := range hasPos {
+			if set {
+				request.pos[i] = pos[i]
+			}
+		}
+		request.view, request.time = view, time
+		request.returning = false
+	}
+	sys.cameraControl = request
 	return false
 }
 
