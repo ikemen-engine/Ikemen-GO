@@ -3518,6 +3518,7 @@ function main.f_demoStart()
 	end
 	if proceed and demo.vsscreen.enabled then
 		for side = 1, 2 do
+			start.p[side].numChars = 1
 			start.p[side].t_selected = {picks[side]}
 		end
 		proceed = start.f_selectVersus(true, {false, false}, nil, main.f_demoCancelled)
