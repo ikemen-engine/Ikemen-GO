@@ -3134,7 +3134,7 @@ function main.f_connect(server, str)
 		-- draw overlay
 		rectDraw(motif.title_info.connecting.overlay.RectData)
 		-- draw text
-		local txt = string.format(motif.title_info.connecting.text.default, str)
+		local txt = string.format(motif.title_info.connecting.text.host or motif.title_info.connecting.text.default, str)
 		if server ~= '' then
 			txt = string.format(motif.title_info.connecting.text.join, server, str)
 		end
