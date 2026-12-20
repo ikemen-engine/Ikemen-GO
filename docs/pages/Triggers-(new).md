@@ -716,7 +716,7 @@ DisplayName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -942,6 +942,9 @@ trigger1 = FirstAttack
 
 Converts argument evaluating to int type into float type.
 
+**Nightly build only:**
+A string is read as a number, so `Float("3.5")` gives 3.5. A string that isn't a number gives Undefined and prints a warning.
+
 **Format:**
 Float(exp)
 
@@ -969,7 +972,7 @@ GameMode [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -1183,7 +1186,7 @@ HelperName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -1487,6 +1490,27 @@ if !inRunState{
 }
 ```
 
+
+## <a name="new_int">Int (math)</a> (nightly build only)
+
+Converts argument evaluating to float type into int type, dropping the fractional part.
+
+A string is read as a number, so `Int("12")` gives 12. A string that isn't a number gives Undefined and prints a warning.
+
+**Format:**
+Int(exp)
+
+**Arguments:**
+exp
+Expression
+
+**Return type:**
+int
+
+**Example:**
+```ini
+var(10) = Int(map(level))
+```
 
 ## <a name="new_IntroState">IntroState</a>
 
@@ -1987,7 +2011,7 @@ PXName [oper] "name"
 =, != (other operators not valid)
 
 "name" (string)
-Name to compare against. Must be in double quotes.
+Name to compare against (string).
 
 **Return type:**
 boolean int (1 or 0)
@@ -2822,6 +2846,30 @@ boolean int (1 or 0)
 **Example:**
 ```ini
 trigger1 = !Standby
+```
+
+## <a name="new_string">String (math)</a> (nightly build only)
+
+Converts the argument to a string, so it can be [joined](State-controllers-(new).md#changed_all_strings) with other strings. Numbers are formatted like `%v` in [Text](State-controllers-(new).md#new_textrender), unless a format is given.
+
+**Format:**
+String(exp)
+String(exp, format)
+
+**Arguments:**
+exp
+Expression
+
+format (string) (optional)
+A format string with one specifier, using the same syntax as [Text](State-controllers-(new).md#new_textrender), for example `"%.2f"` or `"%03d"`.
+
+**Return type:**
+string
+
+**Example:**
+```ini
+text = "Round " + String(RoundNo)
+text = "Speed: " + String(vel x, "%.2f")
 ```
 
 ## <a name="new_teamleader">TeamLeader</a>

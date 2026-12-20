@@ -2260,13 +2260,10 @@ func (s *System) appendToConsole(str string) {
 	}
 }
 
-func (s *System) printToConsole(pn, sn int, a ...interface{}) {
-	spl := s.stringPool[pn].List
-	if sn >= 0 && sn < len(spl) {
-		for _, str := range strings.Split(OldSprintf(spl[sn], a...), "\n") {
-			fmt.Printf("%s\n", str)
-			s.appendToConsole(str)
-		}
+func (s *System) printToConsole(format string, a ...interface{}) {
+	for _, str := range strings.Split(OldSprintf(format, a...), "\n") {
+		fmt.Printf("%s\n", str)
+		s.appendToConsole(str)
 	}
 }
 
@@ -3192,6 +3189,14 @@ func (s *System) action() {
 			// These flags persist even during pauses
 			// "NoKOSlow" added to facilitate custom slowdown. In Mugen that flag only needs to be asserted in first frame of KO slowdown
 			s.specialFlag = (s.specialFlag&GSF_nokoslow | s.specialFlag&GSF_timerfreeze)
+		}
+
+		// Strings built at runtime only last one tick
+		// Only live players, since a background preload may be compiling into an empty slot's pool
+		for i := range s.stringPool {
+			if len(s.chars[i]) > 0 {
+				s.stringPool[i].ResetRuntime()
+			}
 		}
 
 		// Run the main character logic

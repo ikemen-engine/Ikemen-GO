@@ -111,6 +111,9 @@ Shifts the sprite's rotation center by the specified x and y offsets.
 
 Unlike Mugen, Ikemen GO can use unlimited amount of numeric arguments. Also it supports format specifiers, e.g. %0.2f (prints float value truncated to 2 digits), %v (prints the value in a default format and optimal formatting, regardless if it's int, float or string).
 
+**Nightly build only:**
+The text can also be a string [joined](State-controllers-(new).md#changed_all_strings) with `+`.
+
 ## <a name="changed_assertspecial">AssertSpecial parameters</a>
 
 ### <a name="changed_assertspecial_enabled">Enabled</a>

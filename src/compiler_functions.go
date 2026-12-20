@@ -3913,32 +3913,7 @@ func (c *CharCompiler) displayToClipboardSub(is IniSection,
 	}); err != nil {
 		return err
 	}
-	b := false
-	if err := c.stateParam(is, "text", false, func(data string) error {
-		b = true
-		notEnclosed := false
-		if len(data) >= 2 && data[0] == '"' {
-			if i := strings.Index(data[1:], "\""); i >= 0 {
-				data, _ = strconv.Unquote(data)
-			} else {
-				notEnclosed = true
-			}
-		} else {
-			notEnclosed = true
-		}
-		if notEnclosed {
-			return Error("Text not enclosed in \"")
-		}
-		sc.add(displayToClipboard_text,
-			sc.iToExp(int32(sys.stringPool[c.playerNo].Add(data))))
-		return nil
-	}); err != nil {
-		return err
-	}
-	if !b {
-		return Error("Text parameter not specified")
-	}
-	return nil
+	return c.paramFormatString(is, sc, "text", displayToClipboard_text, true)
 }
 
 func (c *CharCompiler) displayToClipboard(is IniSection, sc *StateControllerBase) (StateController, error) {
@@ -5921,23 +5896,7 @@ func (c *CharCompiler) textSub(is IniSection, sc *StateControllerBase) error {
 		}); err != nil {
 		return err
 	}
-	if err := c.stateParam(is, "text", false, func(data string) error {
-		notEnclosed := false
-		if len(data) >= 2 && data[0] == '"' {
-			if i := strings.Index(data[1:], "\""); i >= 0 {
-				data, _ = strconv.Unquote(data)
-			} else {
-				notEnclosed = true
-			}
-		} else {
-			notEnclosed = true
-		}
-		if notEnclosed {
-			return Error("Text not enclosed in \"")
-		}
-		sc.add(text_text, sc.iToExp(int32(sys.stringPool[c.playerNo].Add(data))))
-		return nil
-	}); err != nil {
+	if err := c.paramFormatString(is, sc, "text", text_text, false); err != nil {
 		return err
 	}
 	if err := c.paramPrefixValue(is, sc, "font", text_font, 1, false, false); err != nil {

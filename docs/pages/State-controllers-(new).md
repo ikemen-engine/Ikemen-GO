@@ -51,6 +51,19 @@ RedirectID = Player(TeamLeader), ID
 Due to limitations in how some logic must be handled, certain state controllers may not work with RedirectID. Usually because of the order the players are processed in.
 TODO: list of sctrls that can't be redirected.
 
+## <a name="changed_all_strings">String concatenation</a> (nightly build only)
+
+Any parameter that takes a string can join strings with `+`. Adding a string and a number gives Undefined and prints a warning, so use [String](Triggers-(new).md#new_string) to convert numbers first.
+
+**Example:**
+```ini
+[State Test]
+type = Text
+trigger1 = Time = 0
+text = "Hello, " + Map(Title) + " " + Name + "! Life: %d"
+params = Life
+```
+
 # <a name="new">New state controllers</a>
 
 ## <a name="new_assertanalogvector">AssertAnalogVector</a>
@@ -838,8 +851,8 @@ Adds a value to a player's map.
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **Optional parameters:**
 
@@ -1775,8 +1788,8 @@ If the player is a helper, adds value to parent's map. If the player is not a he
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.
@@ -1911,9 +1924,9 @@ Accepts all [DisplayToClipboard](State-controllers-(changed).md#changed_clipboar
 **Required parameters:**
 
 **text = "*format_string*" (string)**
-*format_string* must be encased in double-quotes. It is a printf format string, so if you know about printf, you can skip this description. The format string contains any text you wish to display. You can also use \n to generate a line break, and \t to generate a tab character (tab width is equivalent to 4 characters). To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string.
+*format_string* is a string, which can be [joined](#changed_all_strings) with `+` (nightly build only). It is a printf format string, so if you know about printf, you can skip this description. The format string contains any text you wish to display. You can also use \n to generate a line break, and \t to generate a tab character (tab width is equivalent to 4 characters). To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string.
 
-Following format specifiers are accepted: %v (any type), %d, %i, %f, %F, %e, %E, %g, or %G. Format specifier syntax such as %0.2f is also supported. Recognized escape sequences are \n, \t, \\, and \".
+Following format specifiers are accepted: %v (any type), %s, %d, %i, %f, %F, %e, %E, %g, or %G. Format specifier syntax such as %0.2f is also supported. Recognized escape sequences are \n, \t, \\, and \".
 
 **Optional parameters:**
 
@@ -2053,8 +2066,8 @@ If the player is a helper, adds value to root's map. If the player is not a help
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.
@@ -2694,8 +2707,8 @@ Adds value to all team members maps.
 **map = "*map_name*" (string)**
 Specifies a name of the map that we add value to.
 
-**value = *expr* (int or float)**
-*expr* is the value to add to the map.
+**value = *expr* (int or float) (or string in nightly build)**
+*expr* is the value to add to the map. A string is appended to a map holding a string, or to an unset map.
 
 **index = *index* (int)** (nightly build only)
 The index of the map entry to add to. This lets a single map name act as an array.
@@ -2747,7 +2760,7 @@ Sets the layer to which the text will be drawn on. 0 is in front of the backgrou
 Sets custom localcoord. If omitted, lifebar font defaults to the lifebar localcoord, character font and debug font defaults to the screen localcoord.
 
 **text = "*format_string*" (string)**
-Text to be rendered. Defaults to "%v" (rendering first *params* argument of any type). *format_string* must be encased in double-quotes. It is a *printf* format string. You can use \t to generate a tab character (tab width is equivalent to 4 characters) and \n to break lines. To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string. Accepted format specifiers: %v (any type), %d, %i, %f, %F, %e, %E, %g, or %G. Syntax such as %0.2f is also supported.
+Text to be rendered. Defaults to "%v" (rendering first *params* argument of any type). *format_string* is a string, which can be [joined](#changed_all_strings) with `+` (nightly build only). It is a *printf* format string. You can use \t to generate a tab character (tab width is equivalent to 4 characters) and \n to break lines. To display the value of an arithmetic expression, you can put a %d (for ints) or a %f (for floats) in the format string, then specify the expression in the params list. To display a % character, you must put %% in the format string. Accepted format specifiers: %v (any type), %s, %d, %i, %f, %F, %e, %E, %g, or %G. Syntax such as %0.2f is also supported.
 
 **params = *exp_1*, *exp_2*, ... (int, float or string)**
 

@@ -10145,11 +10145,15 @@ func (c *Char) mapSetValue(s string, mv TypedValue, scType int32) {
 	set := func(m map[string]TypedValue) {
 		m[key] = mv
 	}
-	// String operations don't exist yet, so any add touching one is a no-op
+	// Strings concatenate, like + in expressions. Adding a string to an unset map sets it
 	add := func(m map[string]TypedValue) {
 		old := m[key]
+		if mv.Type == VT_String && (old.Type == VT_String || old.Type == VT_None) {
+			m[key] = TypedValue{Type: VT_String, Str: old.Str + mv.Str}
+			return
+		}
 		if mv.Type == VT_String || old.Type == VT_String {
-			sys.appendToConsole(c.warn() + "MapAdd: cannot add string values")
+			sys.appendToConsole(c.warn() + "MapAdd: cannot add a string and a number. Use String() to convert the number")
 			return
 		}
 		// Defer to the engine's own add so int/float promotion matches expressions
@@ -10270,19 +10274,16 @@ func (c *Char) appendDialogue(s string, reset bool) {
 	c.dialogue = append(c.dialogue, s)
 }
 
-func (c *Char) appendToClipboard(pn, sn int, a ...interface{}) {
-	spl := sys.stringPool[pn].List
-	if sn >= 0 && sn < len(spl) {
-		for i, str := range strings.Split(OldSprintf(spl[sn], a...), "\n") {
-			if i == 0 && len(c.clipboardText) > 0 {
-				c.clipboardText[len(c.clipboardText)-1] += str
-			} else {
-				c.clipboardText = append(c.clipboardText, str)
-			}
+func (c *Char) appendToClipboard(format string, a ...interface{}) {
+	for i, str := range strings.Split(OldSprintf(format, a...), "\n") {
+		if i == 0 && len(c.clipboardText) > 0 {
+			c.clipboardText[len(c.clipboardText)-1] += str
+		} else {
+			c.clipboardText = append(c.clipboardText, str)
 		}
-		if len(c.clipboardText) > sys.cfg.Debug.ClipboardRows {
-			c.clipboardText = c.clipboardText[len(c.clipboardText)-sys.cfg.Debug.ClipboardRows:]
-		}
+	}
+	if len(c.clipboardText) > sys.cfg.Debug.ClipboardRows {
+		c.clipboardText = c.clipboardText[len(c.clipboardText)-sys.cfg.Debug.ClipboardRows:]
 	}
 }
 
