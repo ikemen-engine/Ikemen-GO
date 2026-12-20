@@ -326,25 +326,31 @@ If set to 1, main stage, as well as stages loaded via [RoundXDef](Stage-features
 
 ### <a name="model_environment">Environment</a>
 
->Environment= *hdr_file* (string)
+>Environment = *hdr_file* (string)
 
 Filename of a hdr file. Controls the image based lighting of the 3d model.
 
 ### <a name="model_environmentintensity">EnvironmentIntensity</a>
 
->EnvironmentIntensity= *environmentintensity* (float)
+>EnvironmentIntensity = *environmentintensity* (float)
 
 Controls the contribution of image based lighting to the render result of the 3d model
 
 ### <a name="model_offset">Offset</a>
 
->Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)
+>Offset = *offset_x*, *offset_y*, *offset_z* (float, float, float)
 
 X, Y, and Z coordinates of the 3d model
 
+### <a name="model_rotation">Rotation</a> (nightly build only)
+
+>Rotation = *rotate_x*, *rotate_y*, *rotate_z* (float, float, float)
+
+X, Y, and Z rotation of the 3d model in degrees
+
 ### <a name="model_scale">Scale</a>
 
->Offset= *offset_x*, *offset_y*, *offset_z* (float, float, float)
+>Scale = *scale_x*, *scale_y*, *scale_z* (float, float, float)
 
 X, Y, and Z scale of the 3d model
 

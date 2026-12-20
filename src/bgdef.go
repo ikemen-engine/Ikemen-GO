@@ -37,7 +37,7 @@ type BGDef struct {
 }
 
 func newBGDef(def string) *BGDef {
-	s := &BGDef{def: def, localcoord: [2]int32{320, 240}, resetbg: true, localscl: 1, scale: [...]float32{1, 1}}
+	s := &BGDef{def: def, localcoord: [2]int32{320, 240}, resetbg: true, localscl: 1, scale: [2]float32{1, 1}, modelScale: [3]float32{1, 1, 1}}
 	s.stageprops = newStageProps()
 	s.lastTick = -1
 	return s

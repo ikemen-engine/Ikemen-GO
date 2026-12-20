@@ -2648,7 +2648,7 @@ func (s *Stage) drawModel(pos [2]float32, yofs float32, scl float32, layerNumber
 	syo = -(float32(s.stageCamera.zoffset) - float32(sys.cam.localcoord[1])/2) * (1 - scl) / scl
 	syo2 := -(float32(s.stageCamera.zoffset) - float32(sys.cam.localcoord[1])/2) * (1 - scaleCorrection) / float32(sys.cam.localcoord[1]) * 2
 	offset := [3]float32{(pos[0]*-posMul + s.model.offset[0]/scl), (((pos[1])/scl+syo)*posMul + s.model.offset[1]), s.model.offset[2] / scl}
-	rotation := [3]float32{s.model.rotation[0], s.model.rotation[1], s.model.rotation[2]}
+	rotation := [3]float32{Rad(s.model.rotation[0]), Rad(s.model.rotation[1]), Rad(s.model.rotation[2])}
 	scale := [3]float32{s.model.scale[0], s.model.scale[1], s.model.scale[2]}
 	zoomAnchor := sys.cam.zoomAnchorCorrection(scl)
 	proj := mgl.Translate3D(0, (zoomAnchor+yofs)/float32(sys.gameHeight)*2+syo2+aspectCorrection, 0)

@@ -1528,8 +1528,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 			if err != nil {
 				return err
 			}
-			s.model = &Model{}
-			*s.model = *model
+			s.model = model
 			s.model.pfx = newPalFX()
 			s.model.pfx.clear()
 			s.model.pfx.time = -1
@@ -1573,6 +1572,18 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 				}
 				if v, err := strconv.ParseFloat(v, 32); err == nil {
 					s.model.scale[k] = float32(v)
+				} else {
+					break
+				}
+			}
+		}
+		if str, ok := sec["rotation"]; ok {
+			for k, v := range SplitAndTrim(str, ",") {
+				if k >= len(s.model.rotation) {
+					break
+				}
+				if v, err := strconv.ParseFloat(v, 32); err == nil {
+					s.model.rotation[k] = float32(v)
 				} else {
 					break
 				}
