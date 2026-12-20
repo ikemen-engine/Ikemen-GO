@@ -3134,7 +3134,7 @@ function main.f_connect(server, str)
 		-- draw overlay
 		rectDraw(motif.title_info.connecting.overlay.RectData)
 		-- draw text
-		local txt = string.format(motif.title_info.connecting.text.default, str)
+		local txt = string.format(motif.title_info.connecting.text.host or motif.title_info.connecting.text.default, str)
 		if server ~= '' then
 			txt = string.format(motif.title_info.connecting.text.join, server, str)
 		end
@@ -3822,6 +3822,13 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	if items_shown > #t or (visible > 0 and items_shown < #t and (m.window.margins.y[1] ~= 0 or m.window.margins.y[2] ~= 0)) then
 		items_shown = #t
 	end
+	-- Keep backgrounds for partial rows while the text scrolls
+	local firstRow = item - cursorPosY
+	if not tweenDone and m.item.spacing[2] ~= 0 then
+		firstRow = moveTxt / m.item.spacing[2]
+	end
+	local firstBgItem = math.floor(firstRow) + 1
+	local lastBgItem = math.ceil(firstRow) + visible
 
 	-- helper that draws a single item either as active or inactive
 	local function drawItem(i, isActive)
@@ -3834,17 +3841,18 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 		-- shared position
 		local posX = offx + (i - 1) * m.item.spacing[1]
 		local posY = offy + (i - 1) * m.item.spacing[2] - moveTxt
-		-- background params
-		local bgTable = isActive and m.item.active.bg or m.item.bg
-		local params = bgTable[itemData.paramname] or bgTable.default
 		-- draw background
-		local bgPosX = offx
-		local bgPosY = offy
-		if bgTable.default.spacing[1] ~= 0 or bgTable.default.spacing[2] ~= 0 then
-			bgPosX = bgPosX + (i - 1) * bgTable.default.spacing[1]
-			bgPosY = bgPosY + (i - 1) * bgTable.default.spacing[2] - moveTxt
+		if visible >= #t or (i >= firstBgItem and i <= lastBgItem) then
+			local bgTable = isActive and m.item.active.bg or m.item.bg
+			local params = bgTable[itemData.paramname] or bgTable.default
+			local bgPosX = offx
+			local bgPosY = offy
+			if bgTable.default.spacing[1] ~= 0 or bgTable.default.spacing[2] ~= 0 then
+				bgPosX = bgPosX + (i - 1) * bgTable.default.spacing[1]
+				bgPosY = bgPosY + (i - 1) * bgTable.default.spacing[2] - moveTxt
+			end
+			main.f_animPosDraw(params.AnimData, bgPosX, bgPosY)
 		end
-		main.f_animPosDraw(params.AnimData, bgPosX, bgPosY)
 		-- text sprite for label
 		local labelSprite
 		if itemData.selected then
