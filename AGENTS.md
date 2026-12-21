@@ -64,4 +64,3 @@ Ikemen GO is an open source fighting game engine written in Go, with menus, mode
 - Don't open a PR with code nobody has tested. The person submitting builds the engine ([BUILDING.md](BUILDING.md)), tests the change in the menus and matches it affects, and takes responsibility for it, including bugs found after merge (see Contributor Responsibilities in CONTRIBUTING.md). If that hasn't happened, stop and tell the user.
 - Branch from `develop` and open the PR against it. Release branches only take cherry-picked fixes.
 - One topic per PR. Link the related issue. Discuss major features first, on [GitHub Discussions](https://github.com/ikemen-engine/Ikemen-GO/discussions) or the [Ikemen GO Discord](https://discord.com/invite/QWxxwjE).
-- PRs generated with AI tools should contain a single line in the PR description stating that it was generated using agentic workflows.
