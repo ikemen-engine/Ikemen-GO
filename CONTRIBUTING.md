@@ -239,7 +239,7 @@ The content of the commit message body should contain:
 - a description of the reason for reverting the commit message.
 
 [cc]: https://www.conventionalcommits.org/
-[discord]: https://discord.com/invite/QWxxwjE
+[discord]: https://discord.gg/EKJHdFdXpJ
 [discussions]: https://github.com/ikemen-engine/Ikemen-GO/discussions
 [fork]: https://docs.github.com/en/github/getting-started-with-github/fork-a-repo
 [git]: https://git-scm.com/docs/git-rebase#interactive_mode

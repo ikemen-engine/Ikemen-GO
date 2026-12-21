@@ -6,6 +6,6 @@ labels: ''
 assignees: ''
 ---
 
-Please ask a question on our Discord server or using GitHub Discussions at https://github.com/ikemen-engine/Ikemen-GO/discussions
+Please ask a question on our Discord server (https://discord.gg/EKJHdFdXpJ) or using GitHub Discussions at https://github.com/ikemen-engine/Ikemen-GO/discussions
 
 The main issue tracker is reserved for bug reports and compatibility issues.
