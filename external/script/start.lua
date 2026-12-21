@@ -2816,6 +2816,7 @@ function start.f_selectScreen(demo)
 	fadeInInit(motif.select_info.fadein.FadeData)
 	local fadeOutStarted = false
 	playBgm({source = "motif.select", interrupt = true})
+	sndPlay(motif.Snd, motif.select_info.enter.snd[1], motif.select_info.enter.snd[2])
 	start.f_resetTempData(motif.select_info, 'face')
 	f_snapCursor()
 	local stageActiveCount = 0

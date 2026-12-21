@@ -718,6 +718,9 @@ type TitleInfoProperties struct {
 type SelectInfoProperties struct {
 	FadeIn               FadeProperties `ini:"fadein"`
 	FadeOut              FadeProperties `ini:"fadeout"`
+	Enter struct {
+		Snd [2]int32 `ini:"snd" default:"-1,0"`
+	} `ini:"enter"`
 	Rows                 int32          `ini:"rows" default:"2"`
 	Columns              int32          `ini:"columns" default:"5"`
 	Wrapping             bool           `ini:"wrapping"`
