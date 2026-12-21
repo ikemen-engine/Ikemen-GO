@@ -614,6 +614,14 @@ You can setup a [Hamachi LAN](https://www.vpn.net) which allows people in your H
 4. Type in virtual IPv4 (IP) address that you've received from your oppoent. Press Enter. You are now done adding in your opponent to your list of names to connect to.
 5. The network game will start after selecting the player's name that is currently hosting a game.
 
+# <a name="startscreen">Start Screen</a> (nightly build only)
+
+Set `enabled = 1` in `[Start Screen]` in the screenpack's `system.def` to show a Press Start prompt after the intro and after each demo. The screen is disabled by default. Attract Mode always uses its own prompt.
+
+Use `press.text`, `press.font`, `press.offset` and `press.blinktime` to customize the prompt. Set `press.blinktime = 0` to keep it visible. The button configured by `press.key` (default `s`) plays `done.snd` and opens the main menu. Esc exits the game.
+
+The screen uses the title music and background unless you supply a separate background in `[StartBGdef]` and `[StartBG ...]`. In `[Demo Mode]`, `start.waittime` and `title.waittime` set the idle time in frames before a demo starts on each screen.
+
 # <a name="orderselect">Order Select</a>
 
 Ikemen GO expands Mugen versus screen order switching system with a more advanced implementation inspired by commercial games, such as King of Fighters and Capcom vs SNK 2.

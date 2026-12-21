@@ -669,6 +669,22 @@ type TextInputProperties struct {
 	} `ini:"paste"`
 }
 
+type PressStartProperties struct {
+	TextProperties
+	Blinktime int32    `ini:"blinktime"`
+	Key       []string `ini:"key"`
+}
+
+type StartScreenProperties struct {
+	Enabled bool                 `ini:"enabled"`
+	FadeIn  FadeProperties       `ini:"fadein"`
+	FadeOut FadeProperties       `ini:"fadeout"`
+	Press   PressStartProperties `ini:"press"`
+	Done    struct {
+		Snd [2]int32 `ini:"snd" default:"-1,0"`
+	} `ini:"done"`
+}
+
 type TitleInfoProperties struct {
 	FadeIn  FadeProperties `ini:"fadein"`
 	FadeOut FadeProperties `ini:"fadeout"`
@@ -874,6 +890,9 @@ type DemoModeProperties struct {
 	Enabled bool           `ini:"enabled"`
 	FadeIn  FadeProperties `ini:"fadein"`
 	FadeOut FadeProperties `ini:"fadeout"`
+	Start   struct {
+		WaitTime int32 `ini:"waittime"`
+	} `ini:"start"`
 	Title   struct {
 		WaitTime int32 `ini:"waittime"`
 	} `ini:"title"`
@@ -1236,11 +1255,7 @@ type AttractModeProperties struct {
 			TextProperties
 			Blinktime int32 `ini:"blinktime"`
 		} `ini:"insert"`
-		Press struct {
-			TextProperties
-			Blinktime int32    `ini:"blinktime"`
-			Key       []string `ini:"key"`
-		} `ini:"press"`
+		Press PressStartProperties `ini:"press"`
 		Timer TimerProperties `ini:"timer"`
 	} `ini:"start"`
 }
@@ -1374,6 +1389,8 @@ type Motif struct {
 	Info            InfoProperties                      `ini:"info"`
 	Files           FilesProperties                     `ini:"files"`
 	Languages       map[string]string                   `ini:"languages"`
+	StartScreen     StartScreenProperties               `ini:"start_screen"`
+	StartBgDef      BgDefProperties                     `ini:"startbgdef"`
 	TitleInfo       TitleInfoProperties                 `ini:"title_info"`
 	TitleBgDef      BgDefProperties                     `ini:"titlebgdef"`
 	InfoBox         InfoBoxProperties                   `ini:"infobox"`
@@ -1806,7 +1823,7 @@ func loadMotif(def string) (*Motif, error) {
 				goto nextSection
 			}
 			for _, p := range []string{
-				"titlebg", "selectbg", "versusbg", "continuebg",
+				"startbg", "titlebg", "selectbg", "versusbg", "continuebg",
 				"victorybg", "winbg",
 				"optionbg", "replaybg", "attractbg",
 				"challengerbg", "hiscorebg",
@@ -2629,6 +2646,13 @@ func (m *Motif) loadFiles() {
 	})
 
 	m.loadBgDefProperties(&m.TitleBgDef, "titlebg", m.Files.Spr)
+	if m.StartScreen.Enabled && !m.AttractMode.Enabled {
+		if _, err := m.UserIniFile.GetSection("StartBgDef"); err == nil {
+			m.loadBgDefProperties(&m.StartBgDef, "startbg", m.Files.Spr)
+		} else {
+			m.StartBgDef = m.TitleBgDef
+		}
+	}
 	m.loadBgDefProperties(&m.SelectBgDef, "selectbg", m.Files.Spr)
 	m.loadBgDefProperties(&m.VersusBgDef, "versusbg", m.Files.Spr)
 	m.loadBgDefProperties(&m.ContinueBgDef, "continuebg", m.Files.Spr)

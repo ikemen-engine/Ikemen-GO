@@ -2627,6 +2627,67 @@ function main.f_getSingleMenuAction(tbl)
 	return nil
 end
 
+local function playIntro()
+	if motif.files.logo.storyboard ~= '' then
+		main.f_storyboard(motif.files.logo.storyboard)
+	end
+	if motif.files.intro.storyboard ~= '' then
+		main.f_storyboard(motif.files.intro.storyboard)
+	end
+end
+
+-- A demo can return here repeatedly without nesting screen loops
+local function showStartScreen()
+	local screen = motif.start_screen
+	local bg = motif.startbgdef
+	local press = screen.press
+	local demo = motif.demo_mode
+	demoFrameCounter = 0
+	while true do
+		bgReset(bg.BGDef)
+		playBgm({source = "motif.title", interrupt = true})
+		fadeInInit(screen.fadein.FadeData)
+		local frames = 0
+		local waiting = 0
+		local confirmed = false
+		local fading = false
+		while true do
+			clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
+			bgDraw(bg.BGDef, 0)
+			if press.blinktime <= 0 or frames % (2 * press.blinktime) < press.blinktime then
+				textImgDraw(press.TextSpriteData)
+			end
+			bgDraw(bg.BGDef, 1)
+			if esc() then
+				esc(false)
+				return false
+			end
+			if not fading and not fadeActive() then
+				waiting = waiting + 1
+				confirmed = getInput(-1, press.key)
+				if confirmed or (demo.enabled and #main.t_randomChars > 0 and waiting >= demo.start.waittime) then
+					if confirmed then
+						sndPlay(motif.Snd, screen.done.snd[1], screen.done.snd[2])
+					end
+					fadeOutInit(screen.fadeout.FadeData)
+					fading = true
+				end
+			end
+			if fading and not fadeActive() then
+				if confirmed then
+					return true
+				end
+				break
+			end
+			refresh()
+			frames = frames + 1
+		end
+		local runDemo = main.t_itemname.demo()
+		runDemo()
+		main.f_default()
+	end
+end
+
 -- Shared menu loop logic
 function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 	return function()
@@ -2643,6 +2704,12 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 		main.f_menuItemBgAnimReset(motif[main.group])
 		-- Only auto-run here for menus that are entered directly (no parent submenu), so the fadeout is handled in the caller for submenus.
 		local single_f, single_t = main.f_getSingleMenuAction(tbl)
+		if bool_main and motif.start_screen.enabled then
+			playIntro()
+			if not showStartScreen() then
+				return
+			end
+		end
 		if single_f ~= nil and bool_bgreset then
 			main.f_default()
 			main.menu.f = main.t_itemname[single_f](single_t, item)
@@ -2660,14 +2727,9 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				return
 			end
 		end
-		-- more than 1 item (or newly unlocked ones), continue loop
-		if bool_main then
-			if motif.files.logo.storyboard ~= '' then
-				main.f_storyboard(motif.files.logo.storyboard)
-			end
-			if motif.files.intro.storyboard ~= '' then
-				main.f_storyboard(motif.files.intro.storyboard)
-			end
+		-- Single-item menus normally skip the intro unless new items were unlocked
+		if bool_main and not motif.start_screen.enabled then
+			playIntro()
 		end
 		if bool_bgreset then
 			if not motif.attract_mode.enabled then
@@ -2690,6 +2752,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				end
 			elseif main.menu.f ~= nil then
 				main.f_unlock(false)
+				local returnToStart = bool_main and motif.start_screen.enabled and main.menu.f == main.f_demoStart
 				main.menu.f()
 				-- If the item was a game mode, free the characters and stages it loaded
 				unloadMatch()
@@ -2697,6 +2760,13 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				main.f_unlock(false)
 				t = main.f_hiddenItems(tbl.items)
 				main.menu.f = nil
+				if returnToStart then
+					if not showStartScreen() then
+						return
+					end
+					bgReset(motif.titlebgdef.BGDef)
+					fadeInInit(motif.title_info.fadein.FadeData)
+				end
 			else
 				if bool_main then
 					main.f_demo()
@@ -3551,6 +3621,10 @@ function main.f_demoStart()
 			introWaitCycles = 0
 		elseif proceed then
 			introWaitCycles = introWaitCycles + 1
+		end
+		-- The start screen handles the transition after the demo
+		if motif.start_screen.enabled then
+			return
 		end
 		bgReset(motif[main.background].BGDef)
 		-- start title BGM only if it has been interrupted
