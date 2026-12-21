@@ -10,8 +10,23 @@ on:
     types: [ created ]
   discussion_comment:
     types: [ created ]
+  release:
+    types: [ published ]
 
 permissions: {}
+
+# What gets posted to Discord. Set an entry to false to stop posting that activity.
+env:
+  NOTIFY_PR_OPENED: true
+  NOTIFY_PR_MERGED: true
+  NOTIFY_PR_COMMENT: true
+  NOTIFY_ISSUE_OPENED: true
+  NOTIFY_ISSUE_CLOSED: false
+  NOTIFY_ISSUE_COMMENT: false
+  NOTIFY_DISCUSSION_CREATED: true
+  NOTIFY_DISCUSSION_COMMENT: false
+  NOTIFY_RELEASE: true
+  NOTIFY_TEST_BUILD: true
 
 name: discord-pr-notify
 jobs:
@@ -35,10 +50,13 @@ jobs:
           script: |
             // Posts a Discord embed for GitHub activity:
             //   PR opened / merged (develop only), issue opened / closed, discussion created,
-            //   and new comments on open develop PRs, issues and discussions.
+            //   new comments on open develop PRs, issues and discussions,
+            //   published releases, and test builds other than the rolling nightly.
+            // Each kind is switched on or off by the NOTIFY_* entries in the workflow env.
             // Opened posts and comments carry their text; merged and closed posts are title only.
             const event = context.eventName;
             const p = context.payload;
+            const on = (kind) => process.env[`NOTIFY_${kind}`] === 'true';
             const opened = p.action === 'opened';
             const repo = `${context.repo.owner}/${context.repo.repo}`;
             const gh = 'https://github.com';
@@ -102,6 +120,7 @@ jobs:
               prOpened: 0x2ea043, prMerged: 0x8957e5, prComment: 0x7ee787,
               issueOpened: 0xda3633, issueClosed: 0x6e7681, issueComment: 0xffa198,
               discussion: 0x1f6feb, discussionComment: 0x79c0ff,
+              releaseStable: 0xd29922, releaseRc: 0xe3b341, testBuild: 0xdb6d28,
             };
             const author = (u) => ({ name: u.login, url: u.html_url, icon_url: u.avatar_url });
             const withBody = (embed, text, url) => {
@@ -121,6 +140,7 @@ jobs:
             let embed;
             if (event === 'pull_request_target') {
               const pr = p.pull_request;
+              if (!on(opened ? 'PR_OPENED' : 'PR_MERGED')) return;
               embed = {
                 author: author(pr.user),
                 title: cut(`Pull request ${opened ? 'opened' : 'merged'}: #${pr.number} ${pr.title}`, 256),
@@ -135,6 +155,7 @@ jobs:
               }
             } else if (event === 'issues') {
               const issue = p.issue;
+              if (!on(opened ? 'ISSUE_OPENED' : 'ISSUE_CLOSED')) return;
               if (opened) {
                 embed = withBody({
                   author: author(issue.user),
@@ -156,6 +177,7 @@ jobs:
             } else if (event === 'issue_comment') {
               // Fires for both issues and PR conversation comments.
               const issue = p.issue;
+              if (!on(issue.pull_request ? 'PR_COMMENT' : 'ISSUE_COMMENT')) return;
               if (issue.pull_request) {
                 if (issue.state !== 'open' || issue.user.login === 'dependabot[bot]') return;
                 const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue.number });
@@ -165,6 +187,7 @@ jobs:
                 embed = commentEmbed('issue', issue, p.comment, colors.issueComment);
               }
             } else if (event === 'discussion') {
+              if (!on('DISCUSSION_CREATED')) return;
               const d = p.discussion;
               embed = withBody({
                 author: author(d.user),
@@ -175,7 +198,26 @@ jobs:
                 footer: { text: `${d.category.name} · Join the discussion on GitHub` },
               }, d.body, d.html_url);
             } else if (event === 'discussion_comment') {
+              if (!on('DISCUSSION_COMMENT')) return;
               embed = commentEmbed('discussion', p.discussion, p.comment, colors.discussionComment);
+            } else if (event === 'release') {
+              // nightly is recreated by the releases workflow on every develop commit.
+              const r = p.release;
+              if (r.tag_name === 'nightly') return;
+              // RCs are published as regular releases, so the tag name is what tells them apart.
+              // Test builds (branch-*, ci-test) are the only prereleases.
+              const test = r.prerelease;
+              const rc = !test && /-rc\.\d+$/.test(r.tag_name);
+              if (!on(test ? 'TEST_BUILD' : 'RELEASE')) return;
+              const kind = test ? 'Test build' : rc ? 'Release candidate' : 'Release';
+              embed = withBody({
+                author: author(r.author),
+                title: cut(`${kind} published: ${r.name || r.tag_name}`, 256),
+                url: r.html_url,
+                color: test ? colors.testBuild : rc ? colors.releaseRc : colors.releaseStable,
+                timestamp: r.published_at,
+                footer: { text: test ? 'Experimental, may be unstable · Download on GitHub' : 'Download on GitHub' },
+              }, r.body, r.html_url);
             }
             if (!embed) return;
 
