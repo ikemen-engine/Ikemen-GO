@@ -699,6 +699,26 @@ type TitleInfoProperties struct {
 	TextInput TextInputProperties `ini:"textinput"`
 }
 
+type StartScreenProperties struct {
+	Enabled bool           `ini:"enabled"`
+	FadeIn  FadeProperties `ini:"fadein"`
+	FadeOut FadeProperties `ini:"fadeout"`
+	Time    int32          `ini:"time"`
+	Done    struct {
+		Snd [2]int32 `ini:"snd" default:"-1,0"`
+	} `ini:"done"`
+	Press struct {
+		TextProperties
+		Blinktime int32    `ini:"blinktime"`
+		Key       []string `ini:"key"`
+	} `ini:"press"`
+	Insert struct { // only used by Attract Mode
+		TextProperties
+		Blinktime int32 `ini:"blinktime"`
+	} `ini:"insert"`
+	Timer TimerProperties `ini:"timer"` // only used by Attract Mode
+}
+
 type SelectInfoProperties struct {
 	FadeIn               FadeProperties `ini:"fadein"`
 	FadeOut              FadeProperties `ini:"fadeout"`
@@ -805,6 +825,9 @@ type SelectInfoProperties struct {
 			} `ini:"next"`
 		} `ini:"skip"`
 	} `ini:"stage"`
+	Enter struct {
+		Snd [2]int32 `ini:"snd" default:"-1,0"`
+	} `ini:"enter"`
 	Done struct {
 		Key []string `ini:"key"`
 	} `ini:"done"`
@@ -1226,23 +1249,7 @@ type AttractModeProperties struct {
 	Intro struct {
 		Storyboard string `ini:"storyboard" lookup:"def,,data/"`
 	} `ini:"intro"`
-	Start struct {
-		Storyboard string `ini:"storyboard" lookup:"def,,data/"`
-		Done       struct {
-			Snd [2]int32 `ini:"snd" default:"-1,0"`
-		} `ini:"done"`
-		Time   int32 `ini:"time"`
-		Insert struct {
-			TextProperties
-			Blinktime int32 `ini:"blinktime"`
-		} `ini:"insert"`
-		Press struct {
-			TextProperties
-			Blinktime int32    `ini:"blinktime"`
-			Key       []string `ini:"key"`
-		} `ini:"press"`
-		Timer TimerProperties `ini:"timer"`
-	} `ini:"start"`
+	Storyboard string `ini:"storyboard" lookup:"def,,data/"`
 }
 
 type ChallengerInfoProperties struct {
@@ -1376,6 +1383,8 @@ type Motif struct {
 	Languages       map[string]string                   `ini:"languages"`
 	TitleInfo       TitleInfoProperties                 `ini:"title_info"`
 	TitleBgDef      BgDefProperties                     `ini:"titlebgdef"`
+	StartScreen     StartScreenProperties               `ini:"start_screen"`
+	StartBgDef      BgDefProperties                     `ini:"startbgdef"`
 	InfoBox         InfoBoxProperties                   `ini:"infobox"`
 	SelectInfo      SelectInfoProperties                `ini:"select_info"`
 	SelectBgDef     BgDefProperties                     `ini:"selectbgdef"`
@@ -1806,7 +1815,7 @@ func loadMotif(def string) (*Motif, error) {
 				goto nextSection
 			}
 			for _, p := range []string{
-				"titlebg", "selectbg", "versusbg", "continuebg",
+				"startbg", "titlebg", "selectbg", "versusbg", "continuebg",
 				"victorybg", "winbg",
 				"optionbg", "replaybg", "attractbg",
 				"challengerbg", "hiscorebg",
@@ -2386,6 +2395,9 @@ func (m *Motif) overrideParams() {
 		{SrcSec: "Hiscore Info", SrcPrefix: "item.result.", DstSec: "Hiscore Info", DstPrefix: "item.result.active2."},
 		{SrcSec: "Hiscore Info", SrcPrefix: "item.name.", DstSec: "Hiscore Info", DstPrefix: "item.name.active."},
 		{SrcSec: "Hiscore Info", SrcPrefix: "item.name.", DstSec: "Hiscore Info", DstPrefix: "item.name.active2."},
+		// [Attract Mode]
+		{SrcSec: "Files", SrcPrefix: "logo.storyboard", DstSec: "Attract Mode", DstPrefix: "logo.storyboard"},
+		{SrcSec: "Files", SrcPrefix: "intro.storyboard", DstSec: "Attract Mode", DstPrefix: "intro.storyboard"},
 	}
 	// Apply [Pause Menu] inheritance to every other [* Pause Menu]
 	for _, sec := range m.customPauseMenuSections() {
@@ -2676,6 +2688,13 @@ func (m *Motif) loadFiles() {
 		m.loadBgDefProperties(&m.AttractBgDef, "attractbg", m.Files.Spr)
 	} else {
 		m.AttractBgDef = m.TitleBgDef
+	}
+	if _, err := m.UserIniFile.GetSection("StartBgDef"); err == nil {
+		m.loadBgDefProperties(&m.StartBgDef, "startbg", m.Files.Spr)
+	} else if m.AttractMode.Enabled {
+		m.StartBgDef = m.AttractBgDef
+	} else {
+		m.StartBgDef = m.TitleBgDef
 	}
 	m.loadBgDefProperties(&m.ChallengerBgDef, "challengerbg", m.Files.Spr)
 	if _, err := m.UserIniFile.GetSection("HiscoreBgDef"); err == nil {
