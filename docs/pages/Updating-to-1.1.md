@@ -34,6 +34,7 @@ Screenpacks made for 1.0 can be converted with the [screenpack updater](https://
 * `[Option Info]` `menu.valuename.yes`, `menu.valuename.no`, `menu.valuename.enabled` and `menu.valuename.disabled` are replaced by `menu.valuename.on` and `menu.valuename.off`.
 * The default values no longer use the Elecbyte fonts. `[Files]` only declares `font0` (Open_Sans.def) and `font1` (default-3x5.def) by default, so a screenpack that used the default `font2` to `font9` has to declare them.
 * The boot loading screen and the loading portraits are removed, together with the `BootLoadingMode` option in `config.ini`, since characters and stages now preload quickly at boot. These parameters no longer exist: `[Title Info]` `loading.wait.*` and `loading.storyboard`, `[Select Info]` `p1.face.loading.*`, `p1.face2.loading.*`, `portrait.loading.*` and `stage.portrait.loading.*`, and `[VS Screen]` `p1.loading.*`, `p1.face2.loading.*` and `stage.portrait.loading.*`, with the same `p2` parameters.
+* The Attract Mode start screen is the new `[Start Screen]` section. Its `[Attract Mode]` `start.*` parameters move there without the prefix. `start.storyboard` stays in `[Attract Mode]` as `storyboard`.
 
 # <a name="select">Select.def Changes</a>
 
@@ -47,5 +48,6 @@ Some `start.lua` functions were renamed to follow the `f_` naming used by the ot
 * `start.updateDrawList` → `start.f_updateDrawList`
 
 Removed functions:
+* `main.f_attractStart`: use `main.f_startScreen`.
 * `getCharPreloadStatus`, `getStagePreloadStatus`, `preloading`, `queueCharPreload`, `queueStagePreload`: removed with background preloading. Characters and stages are fully preloaded at boot.
 * `main.f_materializeCharByRef`, `main.f_preloadBoostChar`, `main.f_preloadBoostStage`, `main.f_preloadSetCharHighlight`, `main.f_preloadTick`, `main.f_queueAllPreloadsLow`, `main.f_syncCharPaletteData`, `main.f_waitForPreloads`: removed with background preloading.

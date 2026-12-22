@@ -53,6 +53,7 @@ Ikemen GO is an open source fighting game engine written in Go, with menus, mode
 
 - User-facing changes update the existing pages in `docs/pages/` in the same PR. Follow [docs/EDITING.md](docs/EDITING.md), including the `(nightly build only)` markers.
 - New Lua functions get an entry in `docs/pages/Lua.md`. New screenpack parameters are documented by comments in `src/resources/defaultMotif.ini`.
+- Breaking changes also go in `docs/pages/Updating-to-X.Y.md` for the version `develop` is heading to, e.g. `Updating-to-1.1.md` before 1.1. Keep them short.
 - Don't create new docs pages, READMEs, summaries or reports unless asked.
 
 ## Commits and pull requests

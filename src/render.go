@@ -140,6 +140,29 @@ type mipmapUploader interface {
 	SetMipmapRows(level, y, rows int32, px []byte)
 }
 
+// The first glGenTextures after a swap can take the entire upload budget.
+// Reserve names in batches so the next frame can keep uploading sprites.
+type glTextureNames struct {
+	names [256]uint32
+	left  int32
+}
+
+func (n *glTextureNames) next(genTextures func(int32, *uint32)) uint32 {
+	if n.left == 0 {
+		n.left = int32(len(n.names))
+		genTextures(n.left, &n.names[0])
+	}
+	n.left--
+	return n.names[n.left]
+}
+
+func (n *glTextureNames) release(deleteTextures func(int32, *uint32)) {
+	if n.left > 0 {
+		deleteTextures(n.left, &n.names[0])
+		n.left = 0
+	}
+}
+
 //go:embed shaders/sprite.vert.glsl
 var vertShader string
 

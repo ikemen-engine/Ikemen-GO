@@ -242,11 +242,7 @@ func (t *Texture_GL33) owner() *Texture_GL33 {
 	return t
 }
 
-// Helper that wraps the actual GL call to generate a texture
 func (r *Renderer_GL33) generateTexture(width, height, depth int32, filter bool) *Texture_GL33 {
-	var h uint32
-	gl.GenTextures(1, &h)
-
 	tex := &Texture_GL33{
 		width:  width,
 		height: height,
@@ -254,7 +250,7 @@ func (r *Renderer_GL33) generateTexture(width, height, depth int32, filter bool)
 		offset: [2]int32{0, 0},
 		uvst:   [4]float32{0, 0, 1, 1},
 		filter: filter,
-		handle: h,
+		handle: r.textureNames.next(gl.GenTextures),
 	}
 
 	runtime.SetFinalizer(tex, func(t *Texture_GL33) {
@@ -595,6 +591,8 @@ func (t *Texture_GL33) MapTextureSamplingParam(i TextureSamplingParam) int32 {
 type Renderer_GL33 struct {
 	textureStorage int8   // glTexStorage2D support: 0 unknown, 1 available, -1 not
 	uploadBuffer   uint32 // Pixel buffer for model texture uploads
+
+	textureNames glTextureNames
 
 	fbo         uint32
 	fbo_texture uint32
@@ -1057,6 +1055,7 @@ func (r *Renderer_GL33) Init() {
 }
 
 func (r *Renderer_GL33) Close() {
+	r.textureNames.release(gl.DeleteTextures)
 }
 
 func (r *Renderer_GL33) InitStateCache() {
