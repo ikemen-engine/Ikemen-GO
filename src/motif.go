@@ -576,7 +576,7 @@ type TeamModesProperties struct {
 }
 
 type ValueIconVsProperties struct {
-	AnimationProperties
+	AnimationTextProperties
 	Spacing [2]float32 `ini:"spacing"` // not used by value.empty.icon, only used by P1-P2
 }
 
@@ -591,8 +591,8 @@ type PlayerVsProperties struct {
 		Spacing [2]float32 `ini:"spacing"` // only used by P1-P2
 	} `ini:"name"`
 	Icon struct {
-		AnimationProperties
-		Done AnimationProperties `ini:"done"`
+		AnimationTextProperties
+		Done AnimationTextProperties `ini:"done"`
 	} `ini:"icon"`
 	Value struct {
 		Icon  ValueIconVsProperties `ini:"icon"`

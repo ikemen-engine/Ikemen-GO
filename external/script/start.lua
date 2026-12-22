@@ -920,6 +920,14 @@ local function drawPortraitLayer(t_portraits, side, t, subname, last, dataField)
 	end
 end
 
+local function f_drawOrderIcon(icon, x, y, num)
+	main.f_animPosDraw(icon.AnimData, x, y)
+	textImgReset(icon.TextSpriteData)
+	textImgAddPos(icon.TextSpriteData, x, y)
+	textImgSetText(icon.TextSpriteData, main.f_formatBySpec(icon.text, {i = num}))
+	textImgDraw(icon.TextSpriteData)
+end
+
 -- draw portraits
 function start.f_drawPortraits(t_portraits, side, t, subname, last, iconDone)
 	if #t_portraits == 0 then
@@ -988,14 +996,15 @@ function start.f_drawPortraits(t_portraits, side, t, subname, last, iconDone)
 		if member > paramsSide.num then
 			break
 		end
-		local animData = params.icon.AnimData
+		local icon = params.icon
 		if iconDone then
-			animData = params.icon.done.AnimData
+			icon = params.icon.done
 		end
-		main.f_animPosDraw(
-			animData,
+		f_drawOrderIcon(
+			icon,
 			f_portraitsXCalc(side, member, paramsSide, params.offset[1]),
-			paramsSide.pos[2] + params.offset[2] + (member - 1) * paramsSide.spacing[2]
+			paramsSide.pos[2] + params.offset[2] + (member - 1) * paramsSide.spacing[2],
+			member
 		)
 	end
 end
@@ -4523,19 +4532,16 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 				for i = 1, math.min(#start.p[side].t_selected, motif.vs_screen['p' .. side].num) do
 					local pn = 2 * (i - 1) + side
 					local pCfg = f_getMotifP(motif.vs_screen, pn, side)
+					local icon = pCfg.value.icon
 					if i > #t_order[side] and #start.p[side].t_selected > #t_order[side] then
-						main.f_animPosDraw(
-							pCfg.value.empty.icon.AnimData,
-							(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[1],
-							(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[2]
-						)
-					else
-						main.f_animPosDraw(
-							pCfg.value.icon.AnimData,
-							(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[1],
-							(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[2]
-						)
+						icon = pCfg.value.empty.icon
 					end
+					f_drawOrderIcon(
+						icon,
+						(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[1],
+						(i - 1) * motif.vs_screen['p' .. side].value.icon.spacing[2],
+						i
+					)
 				end
 			end
 		end
