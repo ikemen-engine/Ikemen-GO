@@ -703,6 +703,9 @@ type StartScreenProperties struct {
 	Enabled bool           `ini:"enabled"`
 	FadeIn  FadeProperties `ini:"fadein"`
 	FadeOut FadeProperties `ini:"fadeout"`
+	Menu    struct {
+		Seamless bool `ini:"seamless"`
+	} `ini:"menu"`
 	Time    int32          `ini:"time"`
 	Done    struct {
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
