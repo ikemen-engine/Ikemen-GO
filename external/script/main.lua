@@ -2636,58 +2636,6 @@ local function playIntro()
 	end
 end
 
--- A demo can return here repeatedly without nesting screen loops
-local function showStartScreen()
-	local screen = motif.start_screen
-	local bg = motif.startbgdef
-	local press = screen.press
-	local demo = motif.demo_mode
-	demoFrameCounter = 0
-	while true do
-		bgReset(bg.BGDef)
-		playBgm({source = "motif.title", interrupt = true})
-		fadeInInit(screen.fadein.FadeData)
-		local frames = 0
-		local waiting = 0
-		local confirmed = false
-		local fading = false
-		while true do
-			clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
-			bgDraw(bg.BGDef, 0)
-			if press.blinktime <= 0 or frames % (2 * press.blinktime) < press.blinktime then
-				textImgDraw(press.TextSpriteData)
-			end
-			bgDraw(bg.BGDef, 1)
-			if esc() then
-				esc(false)
-				return false
-			end
-			if not fading and not fadeActive() then
-				waiting = waiting + 1
-				confirmed = getInput(-1, press.key)
-				if confirmed or (demo.enabled and #main.t_randomChars > 0 and waiting >= demo.start.waittime) then
-					if confirmed then
-						sndPlay(motif.Snd, screen.done.snd[1], screen.done.snd[2])
-					end
-					fadeOutInit(screen.fadeout.FadeData)
-					fading = true
-				end
-			end
-			if fading and not fadeActive() then
-				if confirmed then
-					return true
-				end
-				break
-			end
-			refresh()
-			frames = frames + 1
-		end
-		local runDemo = main.t_itemname.demo()
-		runDemo()
-		main.f_default()
-	end
-end
-
 -- Shared menu loop logic
 function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 	return function()
@@ -2706,7 +2654,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 		local single_f, single_t = main.f_getSingleMenuAction(tbl)
 		if bool_main and motif.start_screen.enabled then
 			playIntro()
-			if not showStartScreen() then
+			if not main.f_startScreen() then
 				return
 			end
 		end
@@ -2727,7 +2675,7 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				return
 			end
 		end
-		-- Single-item menus normally skip the intro unless new items were unlocked
+		-- more than 1 item (or newly unlocked ones), continue loop
 		if bool_main and not motif.start_screen.enabled then
 			playIntro()
 		end
@@ -2761,11 +2709,11 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				t = main.f_hiddenItems(tbl.items)
 				main.menu.f = nil
 				if returnToStart then
-					if not showStartScreen() then
+					if not main.f_startScreen() then
 						return
 					end
-					bgReset(motif.titlebgdef.BGDef)
-					fadeInInit(motif.title_info.fadein.FadeData)
+					bgReset(motif[main.background].BGDef)
+					fadeInInit(motif[main.group].fadein.FadeData)
 				end
 			else
 				if bool_main then
@@ -3331,107 +3279,98 @@ function main.f_hiscoreDisplay(itemname)
 	return true
 end
 
--- attract mode start screen
-function main.f_attractStart()
-	local timerActive = getCredits() ~= 0
-	local timer = 0
-	local counter = 0 - motif.attract_mode.fadein.time
-	local press_blinktime, insert_blinktime = 0, 0
-	local press_switched, insert_switched = false, false
-	local drawPress, drawInsert = true, true
-	clearColor(motif.attractbgdef.bgclearcolor[1], motif.attractbgdef.bgclearcolor[2], motif.attractbgdef.bgclearcolor[3])
-	bgReset(motif.attractbgdef.BGDef)
-	fadeInInit(motif.attract_mode.fadein.FadeData)
-	local fadeOutStarted = false
-	playBgm({source = "motif.title", interrupt = true})
-	local creditsCnt = getCredits()
+-- Press Start screen, returns true when Start is pressed.
+-- Outside Attract Mode a timeout plays a demo and the screen comes back.
+function main.f_startScreen()
+	local screen = motif.start_screen
+	local bg = motif.startbgdef
+	local attract = motif.attract_mode.enabled
+	local canTimeout = attract or (motif.demo_mode.enabled and #main.t_randomChars > 0)
+	demoFrameCounter = 0
 	while true do
-		counter = counter + 1
-		-- draw layerno = 0 backgrounds
-		bgDraw(motif.attractbgdef.BGDef, 0)
-		-- draw text
-		if getCredits() ~= 0 then
-			if motif.attract_mode.start.press.blinktime > 0 and not fadeOutStarted then
-				if press_blinktime < motif.attract_mode.start.press.blinktime then
-					press_blinktime = press_blinktime + 1
-				elseif press_switched then
-					drawPress = true
-					press_switched = false
-					press_blinktime = 0
-				else
-					drawPress = false
-					press_switched = true
-					press_blinktime = 0
+		local timerActive = attract and getCredits() ~= 0
+		local timer = 0
+		local frame = 0
+		local creditsCnt = getCredits()
+		local confirmed = false
+		local fadeOutStarted = false
+		bgReset(bg.BGDef)
+		fadeInInit(screen.fadein.FadeData)
+		playBgm({source = "motif.title", interrupt = true})
+		while true do
+			clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
+			-- draw layerno = 0 backgrounds
+			bgDraw(bg.BGDef, 0)
+			-- draw text
+			local text = screen.press
+			if attract and getCredits() == 0 then
+				text = screen.insert
+			end
+			if text.blinktime <= 0 or frame % (2 * text.blinktime) < text.blinktime then
+				textImgDraw(text.TextSpriteData)
+			end
+			if attract then
+				-- draw timer
+				if screen.timer.count ~= -1 and timerActive and not fadeOutStarted then
+					timer, timerActive = main.f_drawTimer(timer, screen.timer)
+				end
+				-- draw credits text
+				if getCredits() ~= -1 then
+					textImgReset(motif.attract_mode.credits.TextSpriteData)
+					textImgSetText(motif.attract_mode.credits.TextSpriteData, string.format(motif.attract_mode.credits.text, getCredits()))
+					textImgDraw(motif.attract_mode.credits.TextSpriteData)
+				end
+				-- credits
+				if creditsCnt ~= getCredits() then
+					timerActive = true
+					timer = screen.timer.displaytime
+					creditsCnt = getCredits()
+				end
+				-- options
+				if getKey(motif.attract_mode.options.keycode) then
+					main.f_default()
+					main.menu.f = main.t_itemname.options()
+					local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
+					sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
+					fadeOutInit(motif[main.group].fadeout.FadeData)
+					fadeOutStarted = true
+					resetKey()
+					main.menu.f()
+					return false
 				end
 			end
-			if drawPress then
-				textImgDraw(motif.attract_mode.start.press.TextSpriteData)
-			end
-		else
-			if motif.attract_mode.start.insert.blinktime > 0 and not fadeOutStarted then
-				if insert_blinktime < motif.attract_mode.start.insert.blinktime then
-					insert_blinktime = insert_blinktime + 1
-				elseif insert_switched then
-					drawInsert = true
-					insert_switched = false
-					insert_blinktime = 0
-				else
-					drawInsert = false
-					insert_switched = true
-					insert_blinktime = 0
+			-- draw layerno = 1 backgrounds
+			bgDraw(bg.BGDef, 1)
+			-- draw fadein / fadeout
+			if not fadeOutStarted and not fadeActive() then
+				local pressed = (not attract or getCredits() ~= 0) and getInput(-1, screen.press.key)
+				if pressed or (canTimeout and not timerActive and frame >= screen.fadein.time + screen.time) then
+					confirmed = pressed or (attract and getCredits() ~= 0)
+					if confirmed then
+						sndPlay(motif.Snd, screen.done.snd[1], screen.done.snd[2])
+					end
+					fadeOutInit(screen.fadeout.FadeData)
+					fadeOutStarted = true
 				end
 			end
-			if drawInsert then
-				textImgDraw(motif.attract_mode.start.insert.TextSpriteData)
+			-- frame transition
+			if esc() then
+				esc(false)
+				return false
 			end
-		end
-		-- draw timer
-		if motif.attract_mode.start.timer.count ~= -1 and timerActive then
-			timer, timerActive = main.f_drawTimer(timer, motif.attract_mode.start.timer)
-		end
-		-- draw credits text
-		if getCredits() ~= -1 then
-			textImgReset(motif.attract_mode.credits.TextSpriteData)
-			textImgSetText(motif.attract_mode.credits.TextSpriteData, string.format(motif.attract_mode.credits.text, getCredits()))
-			textImgDraw(motif.attract_mode.credits.TextSpriteData)
-		end
-		-- credits
-		if creditsCnt ~= getCredits() then
-			timerActive = true
-			timer = motif.attract_mode.start.timer.displaytime
-			creditsCnt = getCredits()
-		end
-		-- options
-		if motif.attract_mode.enabled and getKey(motif.attract_mode.options.keycode) then
-			main.f_default()
-			main.menu.f = main.t_itemname.options()
-			local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
-			sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
-			fadeOutInit(motif[main.group].fadeout.FadeData)
-			fadeOutStarted = true
-			resetKey()
-			main.menu.f()
-			return false
-		end
-		-- draw layerno = 1 backgrounds
-		bgDraw(motif.attractbgdef.BGDef, 1)
-		-- draw fadein / fadeout
-		if not fadeOutStarted and not fadeActive() and ((getCredits() ~= 0 and getInput(-1, motif.attract_mode.start.press.key)) or (not timerActive and counter >= motif.attract_mode.start.time)) then
-			if getCredits() ~= 0 then
-				sndPlay(motif.Snd, motif.attract_mode.start.done.snd[1], motif.attract_mode.start.done.snd[2])
+			if fadeOutStarted and not fadeActive() then
+				if attract then
+					return getCredits() ~= 0
+				elseif confirmed then
+					return true
+				end
+				break
 			end
-			fadeOutInit(motif.attract_mode.fadeout.FadeData)
-			fadeOutStarted = true
+			refresh()
+			frame = frame + 1
 		end
-		-- frame transition
-		if esc() --[[or getInput(-1, motif.attract_mode.menu.cancel.key)]] then
-			esc(false)
-			return false
-		end
-		if fadeOutStarted and not fadeActive() then
-			return getCredits() ~= 0
-		end
-		refresh()
+		main.t_itemname.demo()()
+		main.f_default()
 	end
 end
 
@@ -3456,7 +3395,7 @@ function main.f_attractMode()
 			main.f_hiscore("arcade", -1)
 			if getCredits() > 0 then break end
 			-- start
-			if main.f_attractStart() then
+			if main.f_startScreen() then
 				startScreen = true
 				break
 			end
@@ -3467,10 +3406,10 @@ function main.f_attractMode()
 			main.f_hiscore("arcade", -1)
 			if getCredits() > 0 then break end
 		end
-		if startScreen or main.f_attractStart() then
+		if startScreen or main.f_startScreen() then
 			-- attract storyboard
-			if motif.attract_mode.start.storyboard ~= '' then
-				main.f_storyboard(motif.attract_mode.start.storyboard)
+			if motif.attract_mode.storyboard ~= '' then
+				main.f_storyboard(motif.attract_mode.storyboard)
 			end
 			-- eat credit
 			if getCredits() > 0 then
