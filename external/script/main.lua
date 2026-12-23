@@ -3357,11 +3357,12 @@ function main.f_startScreen(seamless)
 				drawFooter(motif.title_info.footer)
 			end
 			-- draw fadein / fadeout
+			local openInfoBox = false
 			if not fadeOutStarted and not fadeActive() then
 				local pressed = (not attract or getCredits() ~= 0) and getInput(-1, screen.press.key)
 				if not attract and not netPlay() and (gameOption('Config.FirstRun') or getKey(motif.infobox.keycode)
 						or getInputTime(-1, motif.title_info.menu.cancel.key) == 31) then
-					showInfoBox(motif.title_info, bg)
+					openInfoBox = true
 					frame = screen.fadein.time
 				elseif pressed or (canTimeout and not timerActive and frame >= screen.fadein.time + screen.time) then
 					confirmed = pressed or (attract and getCredits() ~= 0)
@@ -3390,6 +3391,10 @@ function main.f_startScreen(seamless)
 				break
 			end
 			refresh()
+			-- The infobox runs its own refresh loop. Finish this frame before opening it
+			if openInfoBox then
+				showInfoBox(motif.title_info, bg)
+			end
 			frame = frame + 1
 		end
 		main.t_itemname.demo()()
