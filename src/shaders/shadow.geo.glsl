@@ -32,6 +32,11 @@ struct Light
 
 	float shadowBias;
 	float shadowMapFar;
+
+	float shadowPCFStrength;
+	float _pad0;
+	float _pad1;
+	float _pad2;
 };
 uniform Light lights[4];
 
@@ -45,9 +50,9 @@ void main() {
 	if(lights[lightIndex].type == LightType_Point){
 		for(int face = 0; face < 6; ++face)
 		{
-			gl_Layer = LAYER_OFFSET+face; // built-in variable that specifies to which face we render.
 			for(int i = 0; i < 3; ++i) // for each triangle vertex
 			{
+				gl_Layer = LAYER_OFFSET+face; // built-in variable that specifies to which face we render.
 				FragPos = FragPosIn[i];
 				texcoord = texcoordIn[i];
 				vColor = vColorIn[i];
@@ -57,9 +62,9 @@ void main() {
 			EndPrimitive();
 		}
 	}else if(lights[lightIndex].type != LightType_None){
-		gl_Layer = LAYER_OFFSET;
 		for(int i = 0; i < 3; ++i) // for each triangle vertex
 		{
+			gl_Layer = LAYER_OFFSET;
 			FragPos = FragPosIn[i];
 			texcoord = texcoordIn[i];
 			vColor = vColorIn[i];

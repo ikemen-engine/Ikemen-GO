@@ -18,6 +18,11 @@ struct Light
 
 	float shadowBias;
 	float shadowMapFar;
+
+	float shadowPCFStrength;
+	float _pad0;
+	float _pad1;
+	float _pad2;
 };
 
 #if __VERSION__ >= 450

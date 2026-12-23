@@ -1806,15 +1806,16 @@ type VulkanShadowMapProgramUniformBufferObject0 struct {
 type VulkanShadowMapProgramUniformBufferObject1 struct {
 	texTransform    [12]float32 //[9]float32
 	baseColorFactor [4]float32
+	_pad0           float32 // ambientOcclusionStrength in shadow.frag (unused)
 	alphaThreshold  float32
 	enableAlpha     bool
 }
 type VulkanShadowMapProgramUniformBufferObject2 struct {
+	morphTargetWeight           [2][4]float32
+	morphTargetOffset           [4]float32
 	numJoints                   int32
 	numTargets                  int32
 	morphTargetTextureDimension int32
-	morphTargetWeight           [2][4]float32
-	morphTargetOffset           [4]float32
 }
 
 type VulkanShadowMapProgramPushConstant struct {
@@ -1979,6 +1980,11 @@ type VulkanLightUniform struct {
 
 	shadowBias   float32
 	shadowMapFar float32
+
+	shadowPCFStrength float32
+	_pad0             float32
+	_pad1             float32
+	_pad2             float32
 }
 
 var appInfo = &vk.ApplicationInfo{
@@ -7781,6 +7787,9 @@ func (r *Renderer_VK) SetModelUniformF(name string, values ...float32) {
 		case "direction":
 			copy(r.VKState.VulkanModelProgramUniformBufferObject0.lights[lightIndex].direction[:], values)
 			break
+		case "shadowPCFStrength":
+			r.VKState.VulkanModelProgramUniformBufferObject0.lights[lightIndex].shadowPCFStrength = values[0]
+			break
 		}
 	} else {
 		switch name {
@@ -7929,6 +7938,9 @@ func (r *Renderer_VK) SetShadowMapUniformF(name string, values ...float32) {
 			break
 		case "shadowMapFar":
 			r.VKState.VulkanShadowMapProgramUniformBufferObject0.lights[lightIndex].shadowMapFar = values[0]
+			break
+		case "shadowPCFStrength":
+			r.VKState.VulkanShadowMapProgramUniformBufferObject0.lights[lightIndex].shadowPCFStrength = values[0]
 			break
 		}
 	} else {

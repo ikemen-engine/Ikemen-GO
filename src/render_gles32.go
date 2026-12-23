@@ -760,10 +760,10 @@ func (r *Renderer_GLES32) InitModelShader() error {
 		"metallicRoughness", "ambientOcclusionStrength", "emission", "environmentIntensity", "mipCount", "meshOutline",
 		"cameraPosition", "environmentRotation", "texTransform", "normalMapTransform", "metallicRoughnessMapTransform", "ambientOcclusionMapTransform", "emissionMapTransform",
 		"lightMatrices[0]", "lightMatrices[1]", "lightMatrices[2]", "lightMatrices[3]",
-		"lights[0].direction", "lights[0].range", "lights[0].color", "lights[0].intensity", "lights[0].position", "lights[0].innerConeCos", "lights[0].outerConeCos", "lights[0].type", "lights[0].shadowBias", "lights[0].shadowMapFar",
-		"lights[1].direction", "lights[1].range", "lights[1].color", "lights[1].intensity", "lights[1].position", "lights[1].innerConeCos", "lights[1].outerConeCos", "lights[1].type", "lights[1].shadowBias", "lights[1].shadowMapFar",
-		"lights[2].direction", "lights[2].range", "lights[2].color", "lights[2].intensity", "lights[2].position", "lights[2].innerConeCos", "lights[2].outerConeCos", "lights[2].type", "lights[2].shadowBias", "lights[2].shadowMapFar",
-		"lights[3].direction", "lights[3].range", "lights[3].color", "lights[3].intensity", "lights[3].position", "lights[3].innerConeCos", "lights[3].outerConeCos", "lights[3].type", "lights[3].shadowBias", "lights[3].shadowMapFar",
+		"lights[0].direction", "lights[0].range", "lights[0].color", "lights[0].intensity", "lights[0].position", "lights[0].innerConeCos", "lights[0].outerConeCos", "lights[0].type", "lights[0].shadowBias", "lights[0].shadowMapFar", "lights[0].shadowPCFStrength",
+		"lights[1].direction", "lights[1].range", "lights[1].color", "lights[1].intensity", "lights[1].position", "lights[1].innerConeCos", "lights[1].outerConeCos", "lights[1].type", "lights[1].shadowBias", "lights[1].shadowMapFar", "lights[1].shadowPCFStrength",
+		"lights[2].direction", "lights[2].range", "lights[2].color", "lights[2].intensity", "lights[2].position", "lights[2].innerConeCos", "lights[2].outerConeCos", "lights[2].type", "lights[2].shadowBias", "lights[2].shadowMapFar", "lights[2].shadowPCFStrength",
+		"lights[3].direction", "lights[3].range", "lights[3].color", "lights[3].intensity", "lights[3].position", "lights[3].innerConeCos", "lights[3].outerConeCos", "lights[3].type", "lights[3].shadowBias", "lights[3].shadowMapFar", "lights[3].shadowPCFStrength",
 	)
 	r.modelShader.RegisterTextures(
 		"tex", "morphTargetValues", "jointMatrices",
@@ -782,7 +782,8 @@ func (r *Renderer_GLES32) InitModelShader() error {
 
 		r.shadowMapShader.RegisterUniforms("model", "lightMatrix",
 			"lights[0].type", "lights[1].type", "lights[2].type", "lights[3].type", "lights[0].position", "lights[1].position", "lights[2].position", "lights[3].position",
-			"lights[0].shadowMapFar", "lights[1].shadowMapFar", "lights[2].shadowMapFar", "lights[3].shadowMapFar", "numJoints", "morphTargetWeight", "morphTargetOffset", "morphTargetTextureDimension",
+			"lights[0].shadowMapFar", "lights[1].shadowMapFar", "lights[2].shadowMapFar", "lights[3].shadowMapFar", "lights[0].shadowPCFStrength", "lights[1].shadowPCFStrength",
+			"lights[2].shadowPCFStrength", "lights[3].shadowPCFStrength", "numJoints", "morphTargetWeight", "morphTargetOffset", "morphTargetTextureDimension",
 			"numTargets", "numVertices", "enableAlpha", "alphaThreshold", "baseColorFactor", "useTexture", "texTransform", "layerOffset", "lightIndex")
 		// model.go sends these on every backend, but GLES uses lightMatrix instead
 		// Registering them lets the setters skip them instead of crashing on an unknown name
@@ -1095,12 +1096,19 @@ func (r *Renderer_GLES32) Init() {
 			gl.TexParameteri(gl.TEXTURE_CUBE_MAP_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 			gl.TexParameteri(gl.TEXTURE_CUBE_MAP_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
 			gl.TexParameteri(gl.TEXTURE_CUBE_MAP_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+			gl.TexParameteri(gl.TEXTURE_CUBE_MAP_ARRAY, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+
+			// Unbind so it isn't bound as a texture while attached to the FBO
+			r.bindTextureToUnitForced(0, gl.TEXTURE_CUBE_MAP_ARRAY, nil, 0)
 
 			gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo_shadow)
 			gl.FramebufferTexture(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, r.fbo_shadow_cube_texture, 0)
 			bufs := []uint32{gl.NONE}
 			gl.DrawBuffers(1, &bufs[0])
 			gl.ReadBuffer(gl.NONE)
+			if status := gl.CheckFramebufferStatus(gl.FRAMEBUFFER); status != gl.FRAMEBUFFER_COMPLETE {
+				Logcat(fmt.Sprintf("GLES shadow FBO init incomplete: 0x%X", status))
+			}
 
 			// Allocate depth storage for each face
 			// for face := 0; face < 6; face++ {
@@ -1457,16 +1465,47 @@ func (r *Renderer_GLES32) ReleasePipeline() {
 }
 
 func (r *Renderer_GLES32) prepareShadowMapPipeline(bufferIndex uint32) {
+	// Unbind shadowCubeMap from modelShader's texture unit before rendering into it
+	if unit, ok := r.modelShader.textures["shadowCubeMap"]; ok {
+		r.bindTextureToUnitForced(int32(unit), gl.TEXTURE_CUBE_MAP_ARRAY, nil, 0)
+	}
 	r.ChangeProgram(r.shadowMapShader.program)
 
 	r.bindVertexArray(r.modelVAO)
+	// Reset optional vertex attributes so ReleaseModelPipeline() cannot leak
+	// vertColor (1,1,1,1) into weights_0 / weights_1 when attribute indices collide
+	if loc := r.shadowMapShader.attributes["uv"]; loc >= 0 {
+		gl.DisableVertexAttribArray(uint32(loc))
+		gl.VertexAttrib2f(uint32(loc), 0, 0)
+	}
+	if loc := r.shadowMapShader.attributes["vertColor"]; loc >= 0 {
+		gl.DisableVertexAttribArray(uint32(loc))
+		gl.VertexAttrib4f(uint32(loc), 1, 1, 1, 1)
+	}
+	for _, name := range []string{"joints_0", "weights_0", "joints_1", "weights_1"} {
+		if loc := r.shadowMapShader.attributes[name]; loc >= 0 {
+			gl.DisableVertexAttribArray(uint32(loc))
+			gl.VertexAttrib4f(uint32(loc), 0, 0, 0, 0)
+		}
+	}
+	r.useUV = false
+	r.useJoint0 = false
+	r.useJoint1 = false
 	gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo_shadow)
+	r.DisableScissor()
 	gl.Viewport(0, 0, 1024, 1024)
 	// Removed gl.Enable(gl.TEXTURE_2D) — not needed / invalid in GLES3 core
 
 	// Set global state
 	r.SetDepthTest(true)
 	r.SetDepthMask(true)
+	gl.ClearDepthf(1.0)
+	if status := gl.CheckFramebufferStatus(gl.FRAMEBUFFER); status != gl.FRAMEBUFFER_COMPLETE {
+		glErr := gl.GetError()
+		Logcat(fmt.Sprintf("GLES shadow FBO: status=0x%X err=0x%X", status, glErr))
+		return
+	}
+	gl.Clear(gl.DEPTH_BUFFER_BIT)
 	r.DisableBlending()
 	r.SetFrontFace(r.invertFrontFace)
 	r.SetCullFace(r.doubleSided)
@@ -1572,6 +1611,9 @@ func (r *Renderer_GLES32) setShadowMapPipeline(doubleSided, invertFrontFace, use
 }
 
 func (r *Renderer_GLES32) ReleaseShadowPipeline() {
+	if e := gl.GetError(); e != gl.NO_ERROR {
+		Logcat(fmt.Sprintf("GLES shadow pass error: 0x%X", e))
+	}
 	loc := r.shadowMapShader.attributes["vertexId"]
 	gl.DisableVertexAttribArray(uint32(loc))
 	loc = r.shadowMapShader.attributes["position"]
@@ -1615,7 +1657,7 @@ func (r *Renderer_GLES32) prepareModelPipeline(bufferIndex uint32, env *Environm
 	r.SetDepthMask(true)
 	gl.Clear(gl.DEPTH_BUFFER_BIT)
 	//gl.Enable(gl.TEXTURE_2D)
-	gl.Enable(gl.TEXTURE_CUBE_MAP)
+	// gl.Enable(gl.TEXTURE_CUBE_MAP) // not valid in GLES
 	// Set global state
 	r.EnableBlending(r.blendEquation, r.blendSrc, r.blendDst)
 	r.SetDepthTest(true)
@@ -2196,6 +2238,11 @@ func (r *Renderer_GLES32) SetTextureSub(uMap map[string]int32, tMap map[string]i
 	// Fixed unit (model, shadow map)
 	// No LRU needed, but still skip a redundant rebind
 	fixedUnit := uint32(tMap[name])
+	if name == "shadowCubeMap" {
+		r.bindTextureToUnit(int32(fixedUnit), gl.TEXTURE_CUBE_MAP_ARRAY, nil, r.fbo_shadow_cube_texture)
+		r.SetUniformISub(loc, int32(fixedUnit))
+		return
+	}
 	r.bindTextureToUnit(int32(fixedUnit), gl.TEXTURE_2D, t, 0)
 	r.SetUniformISub(loc, int32(fixedUnit))
 }
@@ -2214,11 +2261,13 @@ func (r *Renderer_GLES32) SetShadowMapTexture(name string, tex Texture) {
 
 func (r *Renderer_GLES32) SetShadowFrameTexture(i uint32) {
 	// Backwards-compatible alias: treat i as combined index (light*6 + face)
-	gl.FramebufferTexture(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, r.fbo_shadow_cube_texture, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo_shadow)
+	gl.FramebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, r.fbo_shadow_cube_texture, 0, int32(i))
 }
 
 func (r *Renderer_GLES32) SetShadowFrameCubeTexture(i uint32) {
-	gl.FramebufferTexture(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, r.fbo_shadow_cube_texture, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, r.fbo_shadow)
+	gl.FramebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, r.fbo_shadow_cube_texture, 0, int32(i))
 	// 	// Interpret i as a combined index: lightIndex = i / 6, faceIndex = i % 6
 	// 	lightIndex := int(i / 6)
 	// 	faceIndex := int(i % 6)
