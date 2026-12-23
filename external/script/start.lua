@@ -811,16 +811,21 @@ function start.f_animGet(ref, side, member, params, velParams, loop, srcAnim, ro
 	return nil, assetParams.anim
 end
 
+local function memberSpacingX(side, member, params)
+	if params.padding then
+		local count = math.min(params.num, math.max(start.p[side].numChars, #start.p[side].t_selected))
+		return (2 * member - 1) * params.spacing[1] * params.num / (2 * count)
+	end
+	return (member - 1) * params.spacing[1]
+end
+
 -- calculate portraits x pos
 local function f_portraitsXCalc(side, member, paramsSide, offsetX, offsetKey)
 	local x = paramsSide.pos[1] + (offsetX or 0)
-	if paramsSide.padding then
-		return x + (2 * member - 1) * paramsSide.spacing[1] * paramsSide.num / (2 * math.min(paramsSide.num, math.max(start.p[side].numChars, #start.p[side].t_selected)))
-	end
-	if offsetKey and not motifIsInherited(offsetKey) then
+	if not paramsSide.padding and offsetKey and not motifIsInherited(offsetKey) then
 		return x
 	end
-	return x + (member - 1) * paramsSide.spacing[1]
+	return x + memberSpacingX(side, member, paramsSide)
 end
 
 local function getParams(side, member, t, subname)
@@ -4547,16 +4552,13 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		end
 		-- draw names
 		for side = 1, 2 do
+			local name = motif.vs_screen['p' .. side].name
 			for k, v in ipairs(main.f_remapTable(start.p[side].t_selTemp, start.t_orderRemap[side])) do
-				if k <= motif.vs_screen['p' .. side].name.num then
-					textImgReset(motif.vs_screen['p' .. side].name.TextSpriteData)
-					textImgAddPos(
-						motif.vs_screen['p' .. side].name.TextSpriteData,
-						(k - 1) * motif.vs_screen['p' .. side].name.spacing[1],
-						(k - 1) * motif.vs_screen['p' .. side].name.spacing[2]
-					)
-					textImgSetText(motif.vs_screen['p' .. side].name.TextSpriteData, start.f_getName(v.ref, side))
-					textImgDraw(motif.vs_screen['p' .. side].name.TextSpriteData)
+				if k <= name.num then
+					textImgReset(name.TextSpriteData)
+					textImgAddPos(name.TextSpriteData, memberSpacingX(side, k, name), (k - 1) * name.spacing[2])
+					textImgSetText(name.TextSpriteData, start.f_getName(v.ref, side))
+					textImgDraw(name.TextSpriteData)
 				end
 			end
 		end
