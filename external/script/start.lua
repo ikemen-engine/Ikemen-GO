@@ -1777,8 +1777,8 @@ function start.f_game(common)
 	if gameMode('training') then
 		menu.f_trainingReset()
 	end
-	local winner = -1
-	winner, start.challenger = game()
+	local winner
+	winner, start.challenger = main.f_runMatch()
 	if gameOption('Debug.DumpLuaTables') then
 		main.f_printTable(getGameStats(), 'debug/t_gameStats.txt')
 	end
@@ -1799,9 +1799,7 @@ function start.f_selectMode()
 	while true do
 		-- select screen
 		if not start.f_selectScreen() then
-			bgReset(motif[main.background].BGDef)
-			fadeInInit(motif[main.group].fadein.FadeData)
-			playBgm({source = "motif.title", interrupt = true})
+			main.f_returnToMenu()
 			return
 		end
 		-- lua file with custom arcade path detection
@@ -1882,9 +1880,7 @@ function start.f_selectMode()
 				start.exit = start.exit or main.exitSelect or not main.selectMenu[1]
 			end
 			if start.exit then
-				bgReset(motif[main.background].BGDef)
-				fadeInInit(motif[main.group].fadein.FadeData)
-				playBgm({source = "motif.title", interrupt = true})
+				main.f_returnToMenu()
 				start.exit = false
 				return
 			end
@@ -2816,9 +2812,10 @@ local function stepDemoCursor(demo, player, frame)
 	return choice
 end
 
-local function exitSelectScreen()
+-- Leaving outside a demo goes back to the menu
+local function exitSelectScreen(demo)
 	sndPlay(motif.Snd, motif.select_info.cancel.snd[1], motif.select_info.cancel.snd[2])
-	fadeOutInit(motif.select_info.fadeout.FadeData)
+	main.f_screenClose('select_info', not demo and main.group or nil)
 	start.escFlag = true
 end
 
@@ -2826,8 +2823,8 @@ function start.f_selectScreen(demo)
 	if (not main.selectMenu[1] and not main.selectMenu[2]) or selScreenEnd then
 		return true
 	end
-	bgReset(motif.selectbgdef.BGDef)
-	fadeInInit(motif.select_info.fadein.FadeData)
+	local _, fadeInTime = main.f_screenOpen('select_info', motif.selectbgdef)
+	local counter = -fadeInTime
 	local fadeOutStarted = false
 	playBgm({source = "motif.select", interrupt = true})
 	sndPlay(motif.Snd, motif.select_info.enter.snd[1], motif.select_info.enter.snd[2])
@@ -2839,7 +2836,6 @@ function start.f_selectScreen(demo)
 	start.escFlag = false
 	local t_teamMenu = {{}, {}}
 	local blinkCount = 0
-	local counter = 0 - motif.select_info.fadein.time
 	local timerReset = false
 	local stageTextData = motif.select_info.stage.active.TextSpriteData
 	if stageListNo > #main.t_selectableStageSlots then
@@ -3062,7 +3058,7 @@ function start.f_selectScreen(demo)
 		-- Going back would restart the countdown, so cancel exits timed selection.
 		local timedCancel = timed and not demo and getInput(-1, motif.select_info.cancel.key)
 		if not start.escFlag and (esc() or timedCancel or (demo and main.f_demoCancelled())) then
-			exitSelectScreen()
+			exitSelectScreen(demo)
 		elseif not demo and not timed and not start.escFlag and not fadeOutStarted
 			and not (start.p[1].selEnd and start.p[2].selEnd and start.p[1].teamEnd and start.p[2].teamEnd) then
 			for side = 2, 1, -1 do
@@ -3145,7 +3141,8 @@ function start.f_selectScreen(demo)
 					timerReset = true
 				end
 			elseif start.p[1].screenDelay <= 0 and start.p[2].screenDelay <= 0 and not fadeOutStarted and not start.escFlag then
-				fadeOutInit(motif.select_info.fadeout.FadeData)
+				-- The mode script chooses the next screen after selection returns.
+				main.f_screenClose('select_info')
 				fadeOutStarted = true
 			end
 			-- draw stage portrait
@@ -3769,7 +3766,7 @@ function start.f_palMenu(side, cmd, player, member, selectState, demo)
 	-- cancel
 	elseif not demo and not start.escFlag and getInput(cmd, menu.cancel.key) then
 		if motif.select_info.timer.count ~= -1 then
-			exitSelectScreen()
+			exitSelectScreen(demo)
 			return selectState
 		end
 		resetSelectMember(side, member, charRef)
@@ -4329,13 +4326,12 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 	end
 	textImgReset(motif.vs_screen.match.TextSpriteData)
 	textImgSetText(motif.vs_screen.match.TextSpriteData, string.format(motif.vs_screen.match.text, matchNo()))
-	bgReset(motif.versusbgdef.BGDef)
-	fadeInInit(motif.vs_screen.fadein.FadeData)
+	local _, fadeInTime = main.f_screenOpen('vs_screen', motif.versusbgdef)
+	local counter = -fadeInTime
 	local fadeOutStarted = false
 	playBgm({source = "motif.vs"})
 	start.f_resetTempData(motif.vs_screen, '')
 	start.f_playWave(getStageNo(), 'stage', motif.vs_screen.stage.snd[1], motif.vs_screen.stage.snd[2])
-	local counter = 0 - motif.vs_screen.fadein.time
 	local bgLoading = gameOption('Config.VsScreenLoading')
 	local done = (not t_orderSelect[1] and not t_orderSelect[2]) -- both sides having order disabled
 	local timerActive = not done
@@ -4632,7 +4628,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					(counter >= motif.vs_screen.time and (not (t_orderSelect[1] or t_orderSelect[2]) or done) and readyToLeave)
 					or (not demoCancelled and readyToLeave and (not main.cpuSide[side] and (getInput(side, motif.vs_screen.skip.key) or wantSkip)))
 					or (not demoCancelled and readyToLeave and (done and doneKeyReady and (getInput(side, motif.vs_screen.done.key) or wantDone)))) then
-				fadeOutInit(motif.vs_screen.fadeout.FadeData)
+				main.f_screenClose('vs_screen', 'fight')
 				fadeOutStarted = true
 				wantSkip = false
 				wantDone = false
@@ -4654,7 +4650,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 			if main.replayActive then
 				start.exit = true
 			end
-			fadeOutInit(motif.vs_screen.fadeout.FadeData)
+			main.f_screenClose('vs_screen')
 			fadeOutStarted = true
 			escFlag = true
 		end

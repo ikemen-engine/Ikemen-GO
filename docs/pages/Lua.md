@@ -2201,6 +2201,12 @@ Initialize a `Fade` object using motif fade-in settings.
 | --- | --- | --- | --- |
 | 1 | `fade` | `Fade` | Fade userdata to initialize. |
 
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `duration` | `int` | Fade duration in ticks, using the animation length when one plays. (nightly build only) |
+
 ### `fadeNew`
 
 ```lua
@@ -3585,6 +3591,26 @@ Returns whether a motif value was inherited from another motif parameter.
 | Name | Type | Description |
 | --- | --- | --- |
 |  | `boolean` |  |
+
+### `motifScreen` (nightly build only)
+
+```lua
+motifScreen(name)
+```
+
+Records the screen being opened and returns the previous screen name. Call it once when a screen actually opens. Section names are lowercased and spaces become underscores.
+
+**Parameters**
+
+| # | Name | Type | Description |
+| --- | --- | --- | --- |
+| 1 | `name` | `string` | Screen being opened. |
+
+**Returns**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `previous` | `string` | Screen it was opened from, empty at boot. |
 
 ### `netLoadingReady`
 

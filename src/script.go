@@ -2300,8 +2300,9 @@ func systemScriptInit(l *lua.LState) {
 			userDataError(l, 1, f)
 		}
 		sys.motif.fadeOut.reset()
-		f.init(sys.motif.fadeIn, true)
-		return 0
+		duration := f.init(sys.motif.fadeIn, true)
+		l.Push(lua.LNumber(duration))
+		return 1
 	})
 	luaRegister(l, "fadeNew", func(*lua.LState) int {
 		f := newFade()
@@ -2623,6 +2624,7 @@ func systemScriptInit(l *lua.LState) {
 		sys.luaDiscardDrawQueue()
 		sys.gameRunning = true
 		sys.escPending = false
+		sys.motif.openScreen("fight", nil, nil)
 		sys.motif.fadeIn.reset()
 		sys.motif.fadeOut.reset()
 		sys.endMatch = false
@@ -4511,6 +4513,10 @@ func systemScriptInit(l *lua.LState) {
 	luaRegister(l, "motifIsInherited", func(l *lua.LState) int {
 		key := strings.ToLower(l.CheckString(1))
 		l.Push(lua.LBool(sys.motif.inheritedKeys[key]))
+		return 1
+	})
+	luaRegister(l, "motifScreen", func(l *lua.LState) int {
+		l.Push(lua.LString(sys.motif.openScreen(normalizeSectionName(strArg(l, 1)), nil, nil)))
 		return 1
 	})
 	luaRegister(l, "netLoadingReady", func(l *lua.LState) int {

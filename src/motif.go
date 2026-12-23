@@ -108,6 +108,14 @@ type FadeProperties struct {
 	AnimData   *Anim
 	Snd        [2]int32 `ini:"snd" default:"-1,0"`
 	FadeData   *Fade
+	Screen     map[string]*FadeProperties `ini:"map:^(?i)[a-z0-9_]+$" lua:""`
+}
+
+func (f *FadeProperties) forScreen(screen string) *Fade {
+	if v := f.Screen[screen]; v != nil && v.FadeData != nil {
+		return v.FadeData
+	}
+	return f.FadeData
 }
 
 type AnimationProperties struct {
@@ -309,6 +317,7 @@ type BgDefProperties struct {
 	StartLayer     int32    `ini:"startlayer" default:"0"`
 	Localcoord     [2]int32 `ini:"localcoord"`
 	RectData       *Rect
+	ResetBg        map[string]bool `ini:"resetbg"`
 }
 
 type GlyphProperties struct {
@@ -720,9 +729,6 @@ type StartScreenProperties struct {
 	Enabled bool           `ini:"enabled"`
 	FadeIn  FadeProperties `ini:"fadein"`
 	FadeOut FadeProperties `ini:"fadeout"`
-	Menu    struct {
-		Seamless bool `ini:"seamless"`
-	} `ini:"menu"`
 	Footer struct {
 		Enabled bool `ini:"enabled"`
 	} `ini:"footer"`
@@ -1457,6 +1463,27 @@ type Motif struct {
 	fadeIn          *Fade
 	fadeOut         *Fade
 	fadePolicy      FadeStartPolicy
+	screen          string
+	prevScreen      string
+}
+
+// Only record screens that actually open. A skipped screen must not affect the next transition.
+func (m *Motif) openScreen(name string, bg *BgDefProperties, fadeIn *FadeProperties) string {
+	m.prevScreen, m.screen = m.screen, name
+	if bg != nil && bg.BGDef != nil {
+		reset, ok := bg.ResetBg[m.prevScreen]
+		if !ok {
+			reset, ok = bg.ResetBg["default"]
+		}
+		if !ok || reset {
+			bg.BGDef.Reset()
+		}
+	}
+	if fadeIn != nil {
+		m.fadeOut.reset()
+		fadeIn.forScreen(m.prevScreen).init(m.fadeIn, true)
+	}
+	return m.prevScreen
 }
 
 // Returns true if the given key exists in `section` of the INI.
@@ -1487,7 +1514,9 @@ func preprocessINIContent(input string) string {
 		replacement := fmt.Sprintf("[%sInfoBox]\n\ttext.text = %s\n", langPrefix, processedText)
 		input = input[:match[0]] + replacement + input[match[6]:]
 	}
-	return input
+	// Inheritance looks up fade keys by name. Other keys, such as glyphs, can be case-sensitive.
+	fadeKey := regexp.MustCompile(`(?im)^[ \t]*fade(in|out)\.[a-z0-9_.]+[ \t]*=`)
+	return fadeKey.ReplaceAllStringFunc(input, strings.ToLower)
 }
 
 // Injects custom defaults.
@@ -1739,7 +1768,7 @@ func loadMotif(def string) (*Motif, error) {
 				if name == ini.DEFAULT_SECTION {
 					return "", false
 				}
-				lang, base, _ := splitLangPrefix(name)
+				_, base, _ := splitLangPrefix(name)
 				base = strings.TrimSpace(base)
 				lower := strings.ToLower(base)
 				if !strings.HasSuffix(lower, " pause menu") {
@@ -1749,9 +1778,7 @@ func loadMotif(def string) (*Motif, error) {
 				if lower == "pause menu" {
 					return "", false
 				}
-				if lang != "" {
-					return lang + "." + base, true
-				}
+				// Seeding a language override would hide values from the base section.
 				return base, true
 			}
 			seedSection := func(dst *ini.File, secName string) {
@@ -2218,16 +2245,22 @@ func (m *Motif) mergeWithInheritance(specs []InheritSpec) {
 				}
 			}
 		}
-		if sp.SrcPrefix != "" && !strings.HasSuffix(sp.SrcPrefix, ".") {
-			suffixes[""] = struct{}{}
+		exact := sp.SrcPrefix != "" && !strings.HasSuffix(sp.SrcPrefix, ".")
+		if exact || sp.SrcPrefix == "" {
 			lookup = func(f *ini.File, sec, key string) (string, bool) {
 				if value, ok := get(f, lang+"."+sec, key); ok {
 					return value, true
 				}
 				return get(f, sec, key)
 			}
+		}
+		if exact {
+			suffixes[""] = struct{}{}
 		} else {
 			collect(user, sp.SrcSec, sp.SrcPrefix)
+			if sp.SrcPrefix == "" {
+				collect(user, lang+"."+sp.SrcSec, "")
+			}
 			collect(user, sp.DstSec, sp.DstPrefix)
 			collect(defs, sp.SrcSec, sp.SrcPrefix)
 			collect(defs, sp.DstSec, sp.DstPrefix)
@@ -2344,6 +2377,37 @@ func (m *Motif) customResultsScreenSections() []string {
 	return out
 }
 
+// fadein.<screen>.* and fadeout.<screen>.* default to the plain fadein.* and fadeout.*
+func (m *Motif) screenFadeSpecs() []InheritSpec {
+	if m.IniFile == nil {
+		return nil
+	}
+	var specs []InheritSpec
+	seen := map[string]bool{}
+	lang := SelectedLanguage()
+	for _, s := range m.IniFile.Sections() {
+		sectionLang, sec, localized := splitLangPrefix(s.Name())
+		if localized && sectionLang != lang {
+			continue
+		}
+		for _, k := range s.Keys() {
+			parts := strings.Split(strings.ToLower(k.Name()), ".")
+			if len(parts) != 3 || (parts[0] != "fadein" && parts[0] != "fadeout") {
+				continue
+			}
+			prefix := parts[0] + "." + parts[1] + "."
+			if seen[sec+"|"+prefix] {
+				continue
+			}
+			seen[sec+"|"+prefix] = true
+			for _, key := range []string{"time", "col", "anim", "snd", "localcoord"} {
+				specs = append(specs, InheritSpec{SrcSec: sec, SrcPrefix: parts[0] + "." + key, DstSec: sec, DstPrefix: prefix + key})
+			}
+		}
+	}
+	return specs
+}
+
 func (m *Motif) overrideParams() {
 	// Define inheritance rules (section/prefix based).
 	specs := []InheritSpec{
@@ -2443,6 +2507,8 @@ func (m *Motif) overrideParams() {
 	}
 
 	m.mergeWithInheritance(specs)
+	// A mode-specific pause menu can inherit the per-screen keys themselves.
+	m.mergeWithInheritance(m.screenFadeSpecs())
 }
 
 func (m *Motif) inheritFace2ApplyPal() {
@@ -2588,6 +2654,44 @@ func (m *Motif) initStruct() {
 	m.inheritedKeys = make(map[string]bool)
 }
 
+// Screens can share a running background, but each keeps its own resetbg settings.
+func (m *Motif) loadOrBorrowBgDef(bg *BgDefProperties, sec, bgname string, src *BgDefProperties) {
+	defined := make(map[string]bool)
+	if s := pickLangSectionMerged(m.UserIniFile, sec); s != nil {
+		for _, key := range s.KeyStrings() {
+			defined[strings.ToLower(key)] = true
+		}
+	}
+	if bg.Spr != "" || defined["scenenumber"] {
+		m.loadBgDefProperties(bg, bgname, m.Files.Spr)
+		return
+	}
+	for _, other := range m.UserIniFile.Sections() {
+		name := other.Name()
+		if i := strings.IndexAny(name, " \t"); i >= 0 && strings.EqualFold(name[:i], bgname) {
+			m.loadBgDefProperties(bg, bgname, m.Files.Spr)
+			return
+		}
+	}
+	bg.BGDef, bg.Sff = src.BGDef, src.Sff
+	bg.Spr, bg.StartLayer = src.Spr, src.StartLayer
+	if !defined["bgclearcolor"] {
+		bg.BgClearColor = src.BgClearColor
+	}
+	if !defined["bgcleartrans"] {
+		bg.BgClearTrans = src.BgClearTrans
+	}
+	if !defined["bgclearalpha"] {
+		bg.BgClearAlpha = src.BgClearAlpha
+	}
+	if !defined["bgclearlayerno"] {
+		bg.BgClearLayerno = src.BgClearLayerno
+	}
+	if !defined["localcoord"] {
+		bg.Localcoord = src.Localcoord
+	}
+}
+
 func (m *Motif) loadBgDefProperties(bgDef *BgDefProperties, bgname, spr string) {
 	if bgDef.Spr == "" || bgDef.Spr == spr || bgDef.Spr == m.Files.Spr {
 		bgDef.Sff = m.Sff
@@ -2682,15 +2786,11 @@ func (m *Motif) loadFiles() {
 		key := strings.ToLower(secKey)
 		// "survivalresultsbgdef" -> "survivalresultsbg"
 		bgName := strings.TrimSuffix(key, "def")
-		m.loadBgDefProperties(bg, bgName, m.Files.Spr)
+		m.loadOrBorrowBgDef(bg, secKey, bgName, &m.WinBgDef)
 	}
 
 	m.loadBgDefProperties(&m.OptionBgDef, "optionbg", m.Files.Spr)
-	if _, err := m.UserIniFile.GetSection("ReplayBgDef"); err == nil {
-		m.loadBgDefProperties(&m.ReplayBgDef, "replaybg", m.Files.Spr)
-	} else {
-		m.ReplayBgDef = m.TitleBgDef
-	}
+	m.loadOrBorrowBgDef(&m.ReplayBgDef, "ReplayBgDef", "replaybg", &m.TitleBgDef)
 
 	basePause := m.PauseBgDef["pausebgdef"]
 	m.loadBgDefProperties(basePause, "pausebg", m.Files.Spr)
@@ -2703,32 +2803,17 @@ func (m *Motif) loadFiles() {
 		if key == "pausebgdef" {
 			continue
 		}
-		// If the user did not declare this section, fall back to [PauseBGdef].
-		if _, err := m.UserIniFile.GetSection(secKey); err != nil {
-			*bg = *basePause
-			continue
-		}
 		bgName := strings.TrimSuffix(key, "def") // e.g. "pausebgdef" -> "pausebg"
-		m.loadBgDefProperties(bg, bgName, m.Files.Spr)
+		m.loadOrBorrowBgDef(bg, secKey, bgName, basePause)
 	}
-	if _, err := m.UserIniFile.GetSection("AttractBgDef"); err == nil {
-		m.loadBgDefProperties(&m.AttractBgDef, "attractbg", m.Files.Spr)
+	m.loadOrBorrowBgDef(&m.AttractBgDef, "AttractBgDef", "attractbg", &m.TitleBgDef)
+	if m.AttractMode.Enabled {
+		m.loadOrBorrowBgDef(&m.StartBgDef, "StartBgDef", "startbg", &m.AttractBgDef)
 	} else {
-		m.AttractBgDef = m.TitleBgDef
-	}
-	if _, err := m.UserIniFile.GetSection("StartBgDef"); err == nil {
-		m.loadBgDefProperties(&m.StartBgDef, "startbg", m.Files.Spr)
-	} else if m.AttractMode.Enabled {
-		m.StartBgDef = m.AttractBgDef
-	} else {
-		m.StartBgDef = m.TitleBgDef
+		m.loadOrBorrowBgDef(&m.StartBgDef, "StartBgDef", "startbg", &m.TitleBgDef)
 	}
 	m.loadBgDefProperties(&m.ChallengerBgDef, "challengerbg", m.Files.Spr)
-	if _, err := m.UserIniFile.GetSection("HiscoreBgDef"); err == nil {
-		m.loadBgDefProperties(&m.HiscoreBgDef, "hiscorebg", m.Files.Spr)
-	} else {
-		m.HiscoreBgDef = m.TitleBgDef
-	}
+	m.loadOrBorrowBgDef(&m.HiscoreBgDef, "HiscoreBgDef", "hiscorebg", &m.TitleBgDef)
 
 	LoadFile(&m.Files.Snd, []string{m.Files.Snd}, "", func(filename string) error {
 		if filename != "" {
@@ -3565,7 +3650,7 @@ func (me *MotifMenu) requestClose(m *Motif) {
 		return
 	}
 	if pm := me.pauseMenu(m); pm != nil {
-		pm.FadeOut.FadeData.init(m.fadeOut, false)
+		pm.FadeOut.forScreen("fight").init(m.fadeOut, false)
 	}
 	me.state = ME_ClosingOut
 }
@@ -3638,7 +3723,7 @@ func (me *MotifMenu) step(m *Motif) {
 			sys.luaLState.RaiseError("Error executing Lua code: %v\n", err.Error())
 		}
 		if pm != nil {
-			pm.FadeIn.FadeData.init(m.fadeIn, true)
+			pm.FadeIn.forScreen("fight").init(m.fadeIn, true)
 		}
 		me.state = ME_OpeningIn
 	case ME_OpeningIn:
@@ -3739,10 +3824,9 @@ func (ch *MotifChallenger) init(m *Motif) {
 	ch.lifebarActive = sys.fightScreen.active
 	sys.fightScreen.active = false
 
-	m.ChallengerBgDef.BGDef.Reset()
+	m.openScreen("challenger_info", &m.ChallengerBgDef, &m.ChallengerInfo.FadeIn)
 	m.ChallengerInfo.Bg.AnimData.Reset()
 
-	m.ChallengerInfo.FadeIn.FadeData.init(m.fadeIn, true)
 	ch.counter = 0
 	ch.active = true
 	ch.initialized = true
@@ -3756,7 +3840,7 @@ func (ch *MotifChallenger) step(m *Motif) {
 		}
 	}
 	if ch.endTimer == -1 && ch.counter == m.ChallengerInfo.Time {
-		startFadeOut(m.ChallengerInfo.FadeOut.FadeData, m.fadeOut, false, m.fadePolicy)
+		startFadeOut(m.ChallengerInfo.FadeOut.forScreen("select_info"), m.fadeOut, false, m.fadePolicy)
 		ch.endTimer = ch.counter + m.fadeOut.timeRemaining
 	}
 
@@ -3862,11 +3946,13 @@ func (co *MotifContinue) updateCreditsText(m *Motif) {
 	co.credits = sys.credits
 }
 
-func (co *MotifContinue) isEnabled() bool {
+func (co *MotifContinue) shouldShow(m *Motif) bool {
+	enabled := co.enabled
 	if sys.sel.gameParams != nil {
-		return sys.sel.gameParams.Continue
+		enabled = sys.sel.gameParams.Continue
 	}
-	return co.enabled
+	return enabled && m.ContinueScreen.Enabled &&
+		(sys.winnerTeam() == 0 || sys.winnerTeam() == int32(sys.home)+1)
 }
 
 func (co *MotifContinue) canContinue() bool {
@@ -3874,8 +3960,7 @@ func (co *MotifContinue) canContinue() bool {
 }
 
 func (co *MotifContinue) init(m *Motif) {
-	if !m.ContinueScreen.Enabled || !co.isEnabled() ||
-		(sys.winnerTeam() != 0 && sys.winnerTeam() != int32(sys.home)+1) {
+	if !co.shouldShow(m) {
 		co.initialized = true
 		return
 	}
@@ -3887,8 +3972,6 @@ func (co *MotifContinue) init(m *Motif) {
 
 	// Extract and sort keys in descending order
 	co.counts = co.extractAndSortKeysDescending(m)
-
-	m.ContinueBgDef.BGDef.Reset()
 
 	m.ContinueScreen.Continue.TextSpriteData.Reset()
 	m.ContinueScreen.Continue.TextSpriteData.AddPos(m.ContinueScreen.Pos[0], m.ContinueScreen.Pos[1])
@@ -3925,7 +4008,7 @@ func (co *MotifContinue) init(m *Motif) {
 
 	m.Music.Play("continue", sys.motif.Def)
 
-	m.ContinueScreen.FadeIn.FadeData.init(m.fadeIn, true)
+	m.openScreen("continue_screen", &m.ContinueBgDef, &m.ContinueScreen.FadeIn)
 	co.counter = 0
 	co.active = true
 	co.initialized = true
@@ -4151,7 +4234,7 @@ func (de *MotifDemo) init(m *Motif) {
 
 	sys.fightScreen.round.fadeIn.reset()
 	sys.fightScreen.round.fadeOut.reset()
-	m.DemoMode.FadeIn.FadeData.init(m.fadeIn, true)
+	m.DemoMode.FadeIn.forScreen(m.prevScreen).init(m.fadeIn, true)
 
 	de.active = true
 	de.initialized = true
@@ -5462,10 +5545,11 @@ func (hi *MotifHiscore) init(m *Motif, mode string, place, endTime int32, noFade
 		}
 	}
 
-	m.HiscoreBgDef.BGDef.Reset()
+	var fadeIn *FadeProperties
 	if !hi.noFade {
-		m.HiscoreInfo.FadeIn.FadeData.init(m.fadeIn, true)
+		fadeIn = &m.HiscoreInfo.FadeIn
 	}
+	m.openScreen("hiscore_info", &m.HiscoreBgDef, fadeIn)
 
 	m.HiscoreInfo.Title.TextSpriteData.Reset()
 	m.HiscoreInfo.Title.TextSpriteData.AddPos(m.HiscoreInfo.Pos[0], m.HiscoreInfo.Pos[1])
@@ -6349,7 +6433,6 @@ func (vi *MotifVictory) init(m *Motif) {
 	// Displays only the speaking winner's name regardless of team side or player number
 	m.VictoryScreen.WinName.TextSpriteData.text = ""
 	vi.setSpeaker(m, leaderPn)
-	m.VictoryBgDef.BGDef.Reset()
 
 	if sys.winnerTeam() == 1 {
 		m.processStateTransitions(
@@ -6402,7 +6485,7 @@ func (vi *MotifVictory) init(m *Motif) {
 		}
 	}
 
-	m.VictoryScreen.FadeIn.FadeData.init(m.fadeIn, true)
+	m.openScreen("victory_screen", &m.VictoryBgDef, &m.VictoryScreen.FadeIn)
 	vi.counter = 0
 	vi.active = true
 	vi.initialized = true
@@ -6470,7 +6553,7 @@ func (vi *MotifVictory) step(m *Motif) {
 		timeUp := vi.speech.onLastLine() && vi.speech.fullyRendered && vi.counter >= m.VictoryScreen.Time
 
 		if userInterrupt || timeUp {
-			startFadeOut(m.VictoryScreen.FadeOut.FadeData, m.fadeOut, false, m.fadePolicy)
+			startFadeOut(m.VictoryScreen.FadeOut.forScreen(m.nextPostMatchScreen()), m.fadeOut, false, m.fadePolicy)
 			vi.endTimer = vi.counter + m.fadeOut.timeRemaining
 		}
 	}
@@ -6739,11 +6822,8 @@ type MotifWin struct {
 	initialized   bool
 	counter       int32
 	endTimer      int32
-	fadeIn        *Fade
-	fadeOut       *Fade
 	stateDone     bool
 	soundsEnabled bool
-	fadeOutTime   int32
 	time          int32
 	keyCancel     []string
 	p1States      [4][]int32
@@ -6774,41 +6854,57 @@ func (wi *MotifWin) reset(m *Motif) {
 	wi.resultsKey = ""
 }
 
-func (wi *MotifWin) isEnabled() bool {
-	if sys.sel.gameParams != nil {
-		return sys.sel.gameParams.WinScreen
+// Use the same checks for the outgoing fade and for opening the next screen.
+func (m *Motif) nextPostMatchScreen() string {
+	if !m.wi.initialized && m.wi.shouldShow() {
+		if name := m.winScreenName(); name != "" {
+			return name
+		}
 	}
-	return wi.winEnabled
+	if !m.co.initialized && m.co.shouldShow(m) {
+		return "continue_screen"
+	}
+	return ""
 }
 
-// Initialize the MotifWin based on the current game mode
-func (wi *MotifWin) init(m *Motif) {
-	won := sys.winnerTeam() != 0 && sys.winnerTeam() != int32(sys.home)+1
-	lostOrDraw := sys.winnerTeam() == 0 || sys.winnerTeam() == int32(sys.home)+1
-	hasModeResults := wi.isEnabled() && resultsScreenForMode(sys.gameMode) != nil
+func (wi *MotifWin) shouldShow() bool {
+	enabled := wi.winEnabled
+	if sys.sel.gameParams != nil {
+		enabled = sys.sel.gameParams.WinScreen
+	}
+	if sys.winnerTeam() != 0 && sys.winnerTeam() != int32(sys.home)+1 {
+		return enabled
+	}
+	_, results := resultsScreenForMode(sys.gameMode)
+	return wi.loseEnabled || (enabled && results != nil)
+}
 
-	if (wi.isEnabled() && won) || ((wi.loseEnabled || hasModeResults) && lostOrDraw) {
-		if err := sys.luaLState.DoString("hook.run('game.result_init')"); err != nil {
-			sys.luaLState.RaiseError("Error executing Lua hook: %s\n%v", "game.result_init", err.Error())
-		}
-		// Variant selection: [Win Screen] results.<gamemode> = <section name>
-		// If not defined, fall back to standard Win Screen.
-		variant := strings.TrimSpace(m.WinScreen.Results[sys.gameMode])
-		if variant == "" || strings.EqualFold(variant, "win screen") {
-			if !wi.initWinScreen(m) {
-				wi.initialized = true
-				return
-			}
-		} else if !wi.initResultsVariant(m, variant) {
-			// If the configured variant doesn't exist/disabled, fall back to Win Screen.
-			if !wi.initWinScreen(m) {
-				wi.initialized = true
-				return
-			}
-		}
-	} else {
-		wi.initialized = true
+func (m *Motif) winScreenName() string {
+	if name, _ := resultsScreenForMode(sys.gameMode); name != "" {
+		return name
+	}
+	if sys.home == 1 && m.WinScreen.Enabled {
+		return "win_screen"
+	}
+	return ""
+}
+
+func (wi *MotifWin) init(m *Motif) {
+	wi.initialized = true
+	if !wi.shouldShow() {
 		return
+	}
+	if err := sys.luaLState.DoString("hook.run('game.result_init')"); err != nil {
+		sys.luaLState.RaiseError("Error executing Lua hook: %s\n%v", "game.result_init", err.Error())
+	}
+	// The hook can change which results section the mode uses.
+	switch name := m.winScreenName(); name {
+	case "":
+		return
+	case "win_screen":
+		wi.initWinScreen(m)
+	default:
+		wi.initResultsVariant(m, name)
 	}
 
 	if !wi.soundsEnabled {
@@ -6818,39 +6914,19 @@ func (wi *MotifWin) init(m *Motif) {
 
 	m.Music.Play("results", sys.motif.Def)
 
-	wi.fadeIn.init(m.fadeIn, true)
 	wi.counter = 0
 	wi.active = true
-	wi.initialized = true
 }
 
-func (wi *MotifWin) initResultsVariant(m *Motif, sectionName string) bool {
-	// sectionName is something like "X Results Screen".
-	// Parsed section keys are lowercased, and spaces become underscores in the map key.
-	name := strings.TrimSpace(sectionName)
-	if m == nil || name == "" || len(m.ResultsScreen) == 0 {
-		return false
-	}
-
-	rsKey := strings.ToLower(strings.ReplaceAll(name, " ", "_"))
+func (wi *MotifWin) initResultsVariant(m *Motif, rsKey string) {
 	rs := m.ResultsScreen[rsKey]
-	if rs == nil || !rs.Enabled {
-		return false
-	}
-
-	// BgDef key: "<base>resultsbgdef" where base is section name without " Results Screen".
-	base := strings.ToLower(name)
-	if strings.HasSuffix(base, " results screen") {
-		base = strings.TrimSuffix(base, " results screen")
-	}
-	base = strings.TrimSpace(base)
-	base = strings.ReplaceAll(base, " ", "")
-	bgKey := base + "resultsbgdef"
+	// [<Name> Results Screen] uses [<Name>ResultsBgDef].
+	name := strings.ToLower(strings.TrimSpace(m.WinScreen.Results[sys.gameMode]))
+	base := strings.TrimSuffix(name, " results screen")
+	bgKey := strings.ReplaceAll(base, " ", "") + "resultsbgdef"
 	bg := m.ResultsBgDef[bgKey]
 
-	if bg != nil && bg.BGDef != nil {
-		bg.BGDef.Reset()
-	}
+	m.openScreen(rsKey, bg, &rs.FadeIn)
 
 	wi.resultsScreen = rs
 	wi.resultsBgDef = bg
@@ -6935,19 +7011,11 @@ func (wi *MotifWin) initResultsVariant(m *Motif, sectionName string) bool {
 	wi.soundsEnabled = rs.Sounds.Enabled
 	wi.keyCancel = rs.Cancel.Key
 	wi.time = rs.Show.Time
-	wi.fadeOutTime = rs.FadeOut.FadeData.duration()
-	wi.fadeIn = rs.FadeIn.FadeData
-	wi.fadeOut = rs.FadeOut.FadeData
-	return true
 }
 
 // Handle win screen mode initialization
-func (wi *MotifWin) initWinScreen(m *Motif) bool {
-	if sys.home != 1 || !m.WinScreen.Enabled {
-		return false
-	}
-
-	m.WinBgDef.BGDef.Reset()
+func (wi *MotifWin) initWinScreen(m *Motif) {
+	m.openScreen("win_screen", &m.WinBgDef, &m.WinScreen.FadeIn)
 
 	wi.resultsScreen = nil
 	wi.resultsBgDef = nil
@@ -6962,15 +7030,13 @@ func (wi *MotifWin) initWinScreen(m *Motif) bool {
 
 	wi.keyCancel = m.WinScreen.Cancel.Key
 	wi.time = m.WinScreen.Pose.Time
-	wi.fadeOutTime = m.WinScreen.FadeOut.FadeData.duration()
-	wi.fadeIn = m.WinScreen.FadeIn.FadeData
-	wi.fadeOut = m.WinScreen.FadeOut.FadeData
-	return true
 }
 
 // Process the step logic for MotifWin
 func (wi *MotifWin) step(m *Motif) {
+	fadeOut := &m.WinScreen.FadeOut
 	if wi.resultsScreen != nil {
+		fadeOut = &wi.resultsScreen.FadeOut
 		if wi.resultsBgDef != nil && wi.resultsBgDef.BGDef != nil {
 			wi.resultsBgDef.BGDef.step()
 		}
@@ -6985,7 +7051,7 @@ func (wi *MotifWin) step(m *Motif) {
 	if wi.endTimer == -1 {
 		cancel := sys.esc || sys.uiRawInput(wi.keyCancel, -1)
 		if cancel || wi.counter == wi.time {
-			startFadeOut(wi.fadeOut, m.fadeOut, false, m.fadePolicy)
+			startFadeOut(fadeOut.forScreen(m.nextPostMatchScreen()), m.fadeOut, false, m.fadePolicy)
 			wi.endTimer = wi.counter + m.fadeOut.timeRemaining
 		}
 	}

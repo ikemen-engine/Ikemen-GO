@@ -569,7 +569,7 @@ menu.movelistChar = 1
 function menu.f_init()
 	esc(false)
 	main.pauseMenuActive = true
-	bgReset(motif.optionbgdef.BGDef)
+	main.f_bgReset(motif.optionbgdef, 'fight')
 	local id = f_pauseMenuIdFromKey(f_pauseMenuKey(gameMode()))
 	if id == '' or menu.t_menuIndex == nil or menu.t_menuIndex[id] == nil then
 		id = 'menu'
@@ -577,7 +577,7 @@ function menu.f_init()
 	if menu.t_menuIndex ~= nil and menu.t_menuIndex[id] ~= nil then
 		local entry = menu.t_menuIndex[id]
 		sndPlay(motif.Snd, entry.sec.enter.snd[1], entry.sec.enter.snd[2])
-		bgReset(entry.bg.BGDef)
+		main.f_bgReset(entry.bg, 'fight')
 		if menu[id] ~= nil and menu[id].loop ~= nil then
 			menu.currentMenu = {menu[id].loop, menu[id].loop}
 			menu.currentMenuId = id
@@ -587,7 +587,7 @@ function menu.f_init()
 		end
 	else
 		sndPlay(motif.Snd, motif.pause_menu.pause_menu.enter.snd[1], motif.pause_menu.pause_menu.enter.snd[2])
-		bgReset(motif.pausebgdef.pausebgdef.BGDef)
+		main.f_bgReset(motif.pausebgdef.pausebgdef, 'fight')
 		menu.currentMenu = {menu.menu.loop, menu.menu.loop}
 		menu.currentMenuId = 'menu'
 	end
