@@ -589,6 +589,7 @@ type PlayerVsProperties struct {
 		Pos     [2]float32 `ini:"pos"`
 		Num     int32      `ini:"num"`     // only used by P1-P2
 		Spacing [2]float32 `ini:"spacing"` // only used by P1-P2
+		Padding bool       `ini:"padding"` // only used by P1-P2
 	} `ini:"name"`
 	Icon struct {
 		AnimationTextProperties
