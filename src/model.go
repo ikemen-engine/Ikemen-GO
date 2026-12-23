@@ -63,21 +63,22 @@ const (
 )
 
 type GLTFLight struct {
-	direction       [3]float32
-	position        [3]float32
-	lightRange      GLTFAnimatableProperty // float32
-	color           GLTFAnimatableProperty // [3]float32
-	intensity       GLTFAnimatableProperty // float32
-	innerConeAngle  GLTFAnimatableProperty // float32
-	outerConeAngle  GLTFAnimatableProperty // float32
-	lightType       LightType
-	shadowMapNear   GLTFAnimatableProperty // float32
-	shadowMapFar    GLTFAnimatableProperty // float32
-	shadowMapBottom GLTFAnimatableProperty // float32
-	shadowMapTop    GLTFAnimatableProperty // float32
-	shadowMapLeft   GLTFAnimatableProperty // float32
-	shadowMapRight  GLTFAnimatableProperty // float32
-	shadowMapBias   GLTFAnimatableProperty // float32
+	direction         [3]float32
+	position          [3]float32
+	lightRange        GLTFAnimatableProperty // float32
+	color             GLTFAnimatableProperty // [3]float32
+	intensity         GLTFAnimatableProperty // float32
+	innerConeAngle    GLTFAnimatableProperty // float32
+	outerConeAngle    GLTFAnimatableProperty // float32
+	lightType         LightType
+	shadowMapNear     GLTFAnimatableProperty // float32
+	shadowMapFar      GLTFAnimatableProperty // float32
+	shadowMapBottom   GLTFAnimatableProperty // float32
+	shadowMapTop      GLTFAnimatableProperty // float32
+	shadowMapLeft     GLTFAnimatableProperty // float32
+	shadowMapRight    GLTFAnimatableProperty // float32
+	shadowMapBias     GLTFAnimatableProperty // float32
+	shadowPCFStrength GLTFAnimatableProperty // float32
 }
 
 type GLTFAnimationType byte
@@ -243,6 +244,7 @@ type Node struct {
 	shadowMapLeft      GLTFAnimatableProperty // float32
 	shadowMapRight     GLTFAnimatableProperty // float32
 	shadowMapBias      GLTFAnimatableProperty // float32
+	shadowPCFStrength  GLTFAnimatableProperty // float32
 	skin               *uint32
 	morphTargetWeights GLTFAnimatableProperty // []float32
 	activeMorphTargets []uint32
@@ -1004,18 +1006,19 @@ func loadglTFModel(filepath string) (*Model, error) {
 			for _, light := range ext.(map[string]interface{})["lights"].([]interface{}) {
 				params := light.(map[string]interface{})
 				newLight := GLTFLight{
-					intensity:       GLTFAnimatableProperty{isAnimated: false, restValue: float32(1.0)},
-					color:           GLTFAnimatableProperty{restValue: [3]float32{1, 1, 1}},
-					lightRange:      GLTFAnimatableProperty{isAnimated: false, restValue: float32(-1.0)},
-					innerConeAngle:  GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					outerConeAngle:  GLTFAnimatableProperty{isAnimated: false, restValue: float32(math.Pi / 4)},
-					shadowMapNear:   GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapFar:    GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapBottom: GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapTop:    GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapLeft:   GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapRight:  GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
-					shadowMapBias:   GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					intensity:         GLTFAnimatableProperty{isAnimated: false, restValue: float32(1.0)},
+					color:             GLTFAnimatableProperty{restValue: [3]float32{1, 1, 1}},
+					lightRange:        GLTFAnimatableProperty{isAnimated: false, restValue: float32(-1.0)},
+					innerConeAngle:    GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					outerConeAngle:    GLTFAnimatableProperty{isAnimated: false, restValue: float32(math.Pi / 4)},
+					shadowMapNear:     GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapFar:      GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapBottom:   GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapTop:      GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapLeft:     GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapRight:    GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowMapBias:     GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
+					shadowPCFStrength: GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)},
 				}
 				lightType := params["type"].(string)
 				switch lightType {
@@ -1069,6 +1072,9 @@ func loadglTFModel(filepath string) (*Model, error) {
 						}
 						if v["shadowMapBias"] != nil {
 							newLight.shadowMapBias.restAt((float32)(v["shadowMapBias"].(float64)))
+						}
+						if v["shadowPCFStrength"] != nil {
+							newLight.shadowPCFStrength.restAt((float32)(v["shadowPCFStrength"].(float64)))
 						}
 					}
 				}
@@ -1493,6 +1499,7 @@ func loadglTFModel(filepath string) (*Model, error) {
 				node.shadowMapLeft = GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)}
 				node.shadowMapRight = GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)}
 				node.shadowMapBias = GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)}
+				node.shadowPCFStrength = GLTFAnimatableProperty{isAnimated: false, restValue: float32(0.0)}
 			}
 		}
 		if n.Extras != nil {
@@ -1516,6 +1523,9 @@ func loadglTFModel(filepath string) (*Model, error) {
 				}
 				if v["castShadow"] != nil && (v["castShadow"] == "0" || v["castShadow"] == "false") {
 					node.castShadow = false
+				}
+				if v["shadowPCFStrength"] != nil {
+					node.shadowPCFStrength.restAt((float32)(v["shadowPCFStrength"].(float64)))
 				}
 				if v["shadowMapNear"] != nil {
 					node.shadowMapNear.restAt((float32)(v["shadowMapNear"].(float64)))
@@ -2376,6 +2386,7 @@ func (model *Model) drawShadow(bufferIndex uint32, sceneNumber int, offset [3]fl
 		shadowMapTop := float32(20)
 		shadowMapLeft := float32(-20)
 		shadowMapRight := float32(20)
+		shadowPCFStrength := float32(0)
 
 		if light.lightType == DirectionalLight {
 			shadowMapNear = -20
@@ -2398,6 +2409,9 @@ func (model *Model) drawShadow(bufferIndex uint32, sceneNumber int, offset [3]fl
 		if v := light.shadowMapRight.getValue().(float32); v != 0 {
 			shadowMapRight = v
 		}
+		if v := light.shadowPCFStrength.getValue().(float32); v != 0 {
+			shadowPCFStrength = v
+		}
 		if v := lightNode.shadowMapNear.getValue().(float32); v != 0 {
 			shadowMapNear = v
 		}
@@ -2415,6 +2429,9 @@ func (model *Model) drawShadow(bufferIndex uint32, sceneNumber int, offset [3]fl
 		}
 		if v := lightNode.shadowMapRight.getValue().(float32); v != 0 {
 			shadowMapRight = v
+		}
+		if v := lightNode.shadowPCFStrength.getValue().(float32); v != 0 {
+			shadowPCFStrength = v
 		}
 
 		lightProj := gfx.PerspectiveProjectionMatrix(mgl.DegToRad(90), 1, shadowMapNear, shadowMapFar)
@@ -2449,6 +2466,7 @@ func (model *Model) drawShadow(bufferIndex uint32, sceneNumber int, offset [3]fl
 		}
 		gfx.SetShadowMapUniformF("lights["+strconv.Itoa(i)+"].shadowMapFar", shadowMapFar)
 		gfx.SetShadowMapUniformF("lights["+strconv.Itoa(i)+"].position", lightNode.worldTransform[12], lightNode.worldTransform[13], lightNode.worldTransform[14])
+		gfx.SetShadowMapUniformF("lights["+strconv.Itoa(i)+"].shadowPCFStrength", shadowPCFStrength)
 	}
 	for _, index := range scene.nodes {
 		drawNodeShadow(model, scene, model.nodes[index], offset, false, 0, numLights, lightMatrices[:], lightTypes[:])
@@ -2510,6 +2528,7 @@ func (model *Model) draw(bufferIndex uint32, sceneNumber int, layerNumber int, d
 			shadowMapLeft := float32(-20)
 			shadowMapRight := float32(20)
 			shadowMapBias := float32(0.02)
+			shadowPCFStrength := float32(0)
 
 			if light.lightType == DirectionalLight {
 				shadowMapNear = -20
@@ -2535,6 +2554,9 @@ func (model *Model) draw(bufferIndex uint32, sceneNumber int, layerNumber int, d
 			if v := light.shadowMapBias.getValue().(float32); v != 0 {
 				shadowMapBias = v
 			}
+			if v := light.shadowPCFStrength.getValue().(float32); v != 0 {
+				shadowPCFStrength = v
+			}
 			if v := lightNode.shadowMapNear.getValue().(float32); v != 0 {
 				shadowMapNear = v
 			}
@@ -2556,6 +2578,10 @@ func (model *Model) draw(bufferIndex uint32, sceneNumber int, layerNumber int, d
 			if v := lightNode.shadowMapBias.getValue().(float32); v != 0 {
 				shadowMapBias = v
 			}
+			if v := lightNode.shadowPCFStrength.getValue().(float32); v != 0 {
+				shadowPCFStrength = v
+			}
+
 			gfx.SetModelUniformI("lights["+strconv.Itoa(idx)+"].type", int(light.lightType))
 			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].intensity", light.intensity.getValue().(float32))
 			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].innerConeCos", float32(math.Cos(float64(light.innerConeAngle.getValue().(float32)))))
@@ -2566,6 +2592,7 @@ func (model *Model) draw(bufferIndex uint32, sceneNumber int, layerNumber int, d
 			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].position", lightNode.worldTransform[12], lightNode.worldTransform[13], lightNode.worldTransform[14])
 			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].shadowMapFar", shadowMapFar)
 			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].shadowBias", shadowMapBias)
+			gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].shadowPCFStrength", shadowPCFStrength)
 			if light.lightType != PointLight {
 				gfx.SetModelUniformF("lights["+strconv.Itoa(idx)+"].direction", lightNode.lightDirection[0], lightNode.lightDirection[1], lightNode.lightDirection[2])
 			}

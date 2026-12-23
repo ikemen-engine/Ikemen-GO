@@ -12,13 +12,14 @@
 		vec3 position; float innerConeCos;
 		float outerConeCos; int type;
 		float shadowBias; float shadowMapFar;
+		float shadowPCFStrength; float _pad0; float _pad1; float _pad2;
 	};
 	layout(binding = 0) uniform EnvironmentUniform {
 		layout(offset = 384) Light lights[4];
-		layout(offset = 640) mat3 environmentRotation;
-		layout(offset = 688) vec3 cameraPosition;
-		layout(offset = 700) float environmentIntensity;
-		layout(offset = 704) int mipCount;
+		layout(offset = 704) mat3 environmentRotation;
+		layout(offset = 752) vec3 cameraPosition;
+		layout(offset = 764) float environmentIntensity;
+		layout(offset = 768) int mipCount;
 	};
 	layout(binding = 1) uniform MaterialUniform {
 		mat3 texTransform,normalMapTransform,metallicRoughnessMapTransform,ambientOcclusionMapTransform,emissionMapTransform;
@@ -95,6 +96,7 @@
 		vec3 position; float innerConeCos;
 		float outerConeCos; int type;
 		float shadowBias; float shadowMapFar;
+		float shadowPCFStrength; float _pad0; float _pad1; float _pad2;
 	};
 
 	uniform sampler2D tex, normalMap, metallicRoughnessMap, ambientOcclusionMap, emissionMap, GGXLUT;
@@ -126,7 +128,20 @@ float clampedDot(vec3 x, vec3 y)
 	return clamp(dot(x, y), 0.0, 1.0);
 }
 
-float DirectionalLightShadowCalculation(int index, vec4 lightSpacePos,float NdotL,float shadowBias)
+float SampleSpotDirLightShadowDepth(int index, vec2 xy)
+{
+	#ifdef ENABLE_SHADOW
+	#ifdef GL_ES
+		return COMPAT_SHADOW_MAP_TEXTURE(vec4(1.0, -(xy.y*2.0-1.0),-(xy.x*2.0-1.0),float(index)));
+	#else
+		return COMPAT_SHADOW_MAP_TEXTURE();
+	#endif
+	#else
+		return 1.0;
+	#endif
+}
+
+float DirectionalLightShadowCalculation(int index, vec4 lightSpacePos,float NdotL,float shadowBias,float pcfStrength)
 {
 	#ifdef ENABLE_SHADOW
 	if(!useShadowMap){
@@ -140,93 +155,123 @@ float DirectionalLightShadowCalculation(int index, vec4 lightSpacePos,float Ndot
 	float epsilon = 1.0 / 1024.0;
 	vec2 xy = vec2(clamp(projCoords.x,epsilon,1.0-epsilon),clamp(projCoords.y,epsilon,1.0-epsilon));
 
-	#ifdef GL_ES
-		float closestDepth = COMPAT_SHADOW_MAP_TEXTURE(vec4(1.0, -(xy.y*2.0-1.0),-(xy.x*2.0-1.0),float(index)));
-	#else
-		float closestDepth = COMPAT_SHADOW_MAP_TEXTURE();
-	#endif
 	// get depth of current fragment from light's perspective
 	float currentDepth = projCoords.z;
 	
 	// check whether current frag pos is in shadow
-	#ifdef GL_ES
-		// https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping
-		float bias = max(0.0005 * (1.0 - NdotL), shadowBias) * 1024.0; // and scale back on shadow map texture size
-	#else
-		float slope = sqrt(1.0 - (NdotL * NdotL)) / max(NdotL, 0.0001); // avoid DIVIDE BY 0 caused by trig
-		float bias = max(shadowBias, 0.0005) * clamp(slope, 0.0, 5.0);
-	#endif
-	float shadow = closestDepth-currentDepth > -bias  ? 1.0 : 0.0;
+	float cosT = clamp(NdotL, 0.0, 1.0);
+	float slope = sqrt(1.0 - (cosT * cosT)) / max(cosT, 0.0001);  // avoid DIVIDE BY 0 caused by trig
+	float bias = max(shadowBias, 0.0005) * clamp(slope, 0.0, 5.0);
+
+	float shadow = 0.0;
+	if (pcfStrength <= 0.0) {
+		float closestDepth = SampleSpotDirLightShadowDepth(index, xy);
+		shadow = closestDepth-currentDepth > -bias  ? 1.0 : 0.0;
+	} else {
+		float texelSize = pcfStrength * epsilon;
+		for (int x=-1; x <= 1; x++) {
+			for (int y=-1; y <= 1; y++) {
+				vec2 sampleXY = clamp(xy + vec2(float(x), float(y)) * texelSize, vec2(epsilon), vec2(1.0 - epsilon));
+				float closestDepth = SampleSpotDirLightShadowDepth(index, sampleXY);
+				shadow += closestDepth-currentDepth > -bias  ? 1.0 : 0.0;
+			}
+		}
+		shadow /= 9.0;
+	}
 	#else
 	float shadow = 1.0;
 	#endif
 	return shadow;
 }
 
-float SpotLightShadowCalculation(int index, vec3 pointToLight, vec4 lightSpacePos,float NdotL,float farPlane,float shadowBias)
+float SpotLightShadowCalculation(int index, vec3 pointToLight, vec4 lightSpacePos,float NdotL,float farPlane,float shadowBias,float pcfStrength)
 {
 	#ifdef ENABLE_SHADOW
 	if(!useShadowMap){
 		return 1.0;
 	}
 	float epsilon = 1.0 / 1024.0;
-	vec2 xy = vec2(clamp(lightSpacePos.x,epsilon,1.0-epsilon),clamp(lightSpacePos.y,epsilon,1.0-epsilon));
+	vec2 xy = clamp(lightSpacePos.xy, vec2(epsilon), vec2(1.0 - epsilon));
 
-	#ifdef GL_ES
-		float closestDepth = COMPAT_SHADOW_MAP_TEXTURE(vec4(1.0, -(xy.y*2.0-1.0),-(xy.x*2.0-1.0),float(index)));
-	#else
-		float closestDepth = COMPAT_SHADOW_MAP_TEXTURE();
-	#endif
-	// it is currently in linear range between [0,1]. Re-transform back to original value
-	closestDepth *= farPlane;
 	// get depth of current fragment from light's perspective
 	float currentDepth = length(pointToLight);
-	#ifdef GL_ES
-		// https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping
-		float bias = max(0.05 * (1.0 - NdotL), shadowBias);
-		// Scale back based on far plane, texture size
-		bias = bias * (farPlane * 1024.0);
-	#else
-		float slope = sqrt(1.0 - (NdotL * NdotL)) / max(NdotL, 0.0001); // avoid DIVIDE BY 0 caused by trig
-		float bias = shadowBias * clamp(slope, 0.0, 5.0);
-	#endif
-	float shadow = currentDepth-closestDepth < bias  ? 1.0 : 0.0;
+	float slope = sqrt(1.0 - (NdotL * NdotL)) / max(NdotL, 0.0001); // avoid DIVIDE BY 0 caused by trig
+	float bias = shadowBias * clamp(slope, 0.0, 5.0);
+
+	float shadow = 0.0;
+	if (pcfStrength <= 0.0) {
+		// the value returned is currently in linear range between [0,1]. Re-transform back to original value
+		float closestDepth = SampleSpotDirLightShadowDepth(index, xy) * farPlane;
+		shadow = currentDepth-closestDepth < bias  ? 1.0 : 0.0;
+	} else {
+		float texelSize = pcfStrength * epsilon;
+		for (int x=-1; x <= 1; x++) {
+			for (int y=-1; y <= 1; y++) {
+				vec2 sampleXY = clamp(xy + vec2(float(x), float(y)) * texelSize, vec2(epsilon), vec2(1.0 - epsilon));
+				float closestDepth = SampleSpotDirLightShadowDepth(index, sampleXY) * farPlane;
+				shadow += (currentDepth - closestDepth < bias) ? 1.0 : 0.0;
+			}
+		}
+		shadow /= 9.0;
+	}
 	#else
 	float shadow = 1.0;
 	#endif
 	return shadow;
 }
 
-float PointLightShadowCalculation(int index, vec3 pointToLight,float NdotL,float farPlane,float shadowBias)
+float SamplePointLightShadowDepth(int index, vec3 xyz)
+{
+	#ifdef ENABLE_SHADOW
+	#ifdef GL_ES
+		return COMPAT_SHADOW_CUBE_MAP_TEXTURE(vec4(xyz, float(index)));
+	#else
+		return COMPAT_SHADOW_CUBE_MAP_TEXTURE();
+	#endif
+	#else
+		return 1.0;
+	#endif
+}
+
+float PointLightShadowCalculation(int index, vec3 pointToLight,float NdotL,float farPlane,float shadowBias,float pcfStrength)
 {
 	#ifdef ENABLE_SHADOW
 	if(!useShadowMap){
 		return 1.0;
 	}
 	vec3 xyz = -pointToLight;
+	float epsilon = 1.0 / 1024.0;
 
-	#ifdef GL_ES
-		float closestDepth = COMPAT_SHADOW_CUBE_MAP_TEXTURE(vec4(xyz, float(index)));
-	#else
-		float closestDepth = COMPAT_SHADOW_CUBE_MAP_TEXTURE();
-	#endif
-	// it is currently in linear range between [0,1]. Re-transform back to original value
-	closestDepth *= farPlane;
 	// now get current linear depth as the length between the fragment and light position
 	float currentDepth = length(pointToLight);
+	if (currentDepth >= farPlane || currentDepth < 0.000001) return 1.0;
 
-	#ifdef GL_ES
-		// https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping
-		float bias = max(0.05 * (1.0 - NdotL), shadowBias);
-		// Scale back based on far plane, texture size
-		bias = bias * (farPlane * 1024.0);
-	#else
-		float slope = sqrt(1.0 - (NdotL * NdotL)) / max(NdotL, 0.0001); // avoid DIVIDE BY 0 caused by trig
-		float bias = shadowBias * clamp(slope, 0.0, 5.0);
-	#endif
+	float cosT = clamp(NdotL, 0.0, 1.0);
+	float slope = sqrt(1.0 - (cosT * cosT)) / max(cosT, 0.0001); // avoid DIVIDE BY 0 caused by trig
+	float bias = max(shadowBias, 0.0005) * clamp(slope, 0.0, 5.0);
 
-	float shadow = currentDepth-closestDepth < bias  ? 1.0 : 0.0;
-	
+	vec3 dir = xyz / currentDepth;
+	float shadow = 0.0;
+	if (pcfStrength <= 0.0) {
+		// it is currently in linear range between [0,1]. Re-transform back to original value
+		float closestDepth = SamplePointLightShadowDepth(index, xyz) * farPlane;
+		shadow = currentDepth-closestDepth < bias  ? 1.0 : 0.0;
+	} else {
+		// 3x3 PCF
+		// Pick a non-parallel reference axis near +/-Y to avoid a zero cross product (NaN)
+		vec3 refUp = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+		vec3 right = normalize(cross(refUp, dir));
+		vec3 up = cross(dir, right);
+		float stepSize = pcfStrength * epsilon;
+		for (int x=-1; x <= 1; x++) {
+			for (int y=-1; y <= 1; y++) {
+				vec3 sampleDir = dir + (right * float(x) + up * float(y)) * stepSize;
+				float closestDepth = SamplePointLightShadowDepth(index, sampleDir) * farPlane;
+				shadow += currentDepth-closestDepth < bias  ? 1.0 : 0.0;
+			}
+		}
+		shadow /= 9.0;
+	}
 	#else
 	float shadow = 1.0;
 	#endif
@@ -452,11 +497,11 @@ vec3 pbr(vec3 worldSpacePos,vec3 v,vec3 n,vec3 albedo,float metallic,float rough
 				l_specular += intensity * NdotL * BRDF_specularGGX(f0, f90, roughness*roughness, specularWeight, VdotH, NdotL, NdotV, NdotH);
 				float shadow = 1.0;
 				if(lights[i].type == LightType_Point){
-					shadow = PointLightShadowCalculation(i,pointToLight,NdotL,lights[i].shadowMapFar,lights[i].shadowBias);
+					shadow = PointLightShadowCalculation(i,pointToLight,NdotL,lights[i].shadowMapFar,lights[i].shadowBias,lights[i].shadowPCFStrength);
 				}else if(lights[i].type == LightType_Directional){
-					shadow = DirectionalLightShadowCalculation(i,lightSpacePos[i],NdotL,lights[i].shadowBias);
+					shadow = DirectionalLightShadowCalculation(i,lightSpacePos[i],NdotL,lights[i].shadowBias,lights[i].shadowPCFStrength);
 				}else{
-					shadow = SpotLightShadowCalculation(i,pointToLight,lightSpacePos[i],NdotL,lights[i].shadowMapFar,lights[i].shadowBias);
+					shadow = SpotLightShadowCalculation(i,pointToLight,lightSpacePos[i],NdotL,lights[i].shadowMapFar,lights[i].shadowBias,lights[i].shadowPCFStrength);
 				}
 				f_diffuse += l_diffuse * shadow;
 				f_specular += l_specular * shadow;

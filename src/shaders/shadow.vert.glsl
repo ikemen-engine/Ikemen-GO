@@ -23,6 +23,11 @@
 
 		float shadowBias;
 		float shadowMapFar;
+
+		float shadowPCFStrength;
+		float _pad0;
+		float _pad1;
+		float _pad2;
 	};
 	layout(binding = 0) uniform UniformBufferObject0 {
 		mat4 lightMatrices[24];
@@ -98,7 +103,7 @@
 
 // Helper function to calculate skinning requirement
 bool checkSkinning() {
-	return (weights_0.x + weights_0.y + weights_0.z + weights_0.w + weights_1.x + weights_1.y + weights_1.z + weights_1.w) > 0.0;
+	return numJoints > 0 && (weights_0.x + weights_0.y + weights_0.z + weights_0.w + weights_1.x + weights_1.y + weights_1.z + weights_1.w) > 0.0;
 }
 
 mat4 getMatrixFromTexture(float index){

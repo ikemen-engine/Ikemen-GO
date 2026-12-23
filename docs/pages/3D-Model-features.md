@@ -64,6 +64,12 @@ Applies to lights, define the shadow map bias of the light. Increase this value 
 
 Applies to lights, define the shadow mapping frustum. The frustum should cover all the visible objects in order to produce correct result.
 
+## shadowPCFStrength (nightly build only)
+>Values: float
+>Default: 0.0 (disabled)
+
+Applies to lights, defines the strength to apply to PCF antialiasing for shadows. Set to 0.0 or leave unset to disable shadow antialiasing (default).
+
 ## disableZTest
 >Values: boolean
 >Default: false
