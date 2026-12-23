@@ -2628,11 +2628,19 @@ func SetRect(obj interface{}, fVal, structVal, parent reflect.Value) {
 	rect.SetWindow(window)
 	// rectSetColor
 	rect.SetColor(col)
-	// rectSetAlpha / rectSetAlphaPulse
+	// A disabled pulse leaves the static fill alpha in effect.
+	rect.SetAlpha(alpha)
 	if usePulse {
 		rect.SetAlphaPulse(pulse[0], pulse[1], pulse[2])
-	} else {
-		rect.SetAlpha(alpha)
+	}
+	if fv, ok := get("Border"); ok {
+		switch border := fv.Interface().(type) {
+		case BorderProperties:
+			rect.SetBorder(border.Width, border.Col, border.Alpha)
+		case BoxCursorBorderProperties:
+			rect.SetBorder(border.Width, border.Col, border.Alpha)
+			rect.borderPulse.set(border.Pulse[0], border.Pulse[1], border.Pulse[2])
+		}
 	}
 	// rectSetTrans
 	tt, _ := transBlend(trans, nil)
