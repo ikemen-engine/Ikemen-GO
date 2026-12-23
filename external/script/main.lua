@@ -2646,6 +2646,26 @@ local function menuFadeIn(seamless)
 	fadeInInit(motif[main.group].fadein.FadeData)
 end
 
+local function drawFooter(footer)
+	rectDraw(footer.overlay.RectData)
+	textImgDraw(footer.title.TextSpriteData)
+	textImgDraw(footer.info.TextSpriteData)
+	textImgDraw(footer.version.TextSpriteData)
+end
+
+local function showInfoBox(sec, bg)
+	if gameOption('Config.FirstRun') and not netPlay() then
+		modifyGameOption('Config.FirstRun', false)
+		options.f_saveCfg(false)
+	end
+	main.f_warning(
+		motif.infobox.text.text, sec, bg,
+		motif.infobox.overlay.RectData,
+		motif.infobox.title.TextSpriteData,
+		motif.infobox.text.TextSpriteData
+	)
+end
+
 -- Shared menu loop logic
 function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 	return function(seamless)
@@ -2760,31 +2780,13 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					end
 					-- If held for 30 frames or longer, show info text
 					if cancelInputTime > 30 then
-						main.f_warning(
-							motif.infobox.text.text,
-							motif[main.group],
-							motif[main.background],
-							motif.infobox.overlay.RectData,
-							motif.infobox.title.TextSpriteData,
-							motif.infobox.text.TextSpriteData
-						)
+						showInfoBox(motif[main.group], motif[main.background])
 					end
 					if fresh and (not bool_main or esc()) then
 						break
 					end
 				elseif not netPlay() and bool_f1 and (getKey(motif.infobox.keycode) or gameOption('Config.FirstRun')) then
-					if gameOption('Config.FirstRun') then
-						modifyGameOption('Config.FirstRun', false)
-						options.f_saveCfg(false)
-					end
-					main.f_warning(
-						motif.infobox.text.text,
-						motif[main.group],
-						motif[main.background],
-						motif.infobox.overlay.RectData,
-						motif.infobox.title.TextSpriteData,
-						motif.infobox.text.TextSpriteData
-					)
+					showInfoBox(motif[main.group], motif[main.background])
 				elseif not netPlay() and motif.attract_mode.enabled and getKey(motif.attract_mode.options.keycode) then
 					main.f_default()
 					main.menu.f = main.t_itemname.options()
@@ -3351,10 +3353,17 @@ function main.f_startScreen(seamless)
 			end
 			-- draw layerno = 1 backgrounds
 			bgDraw(bg.BGDef, 1)
+			if not attract and screen.footer.enabled then
+				drawFooter(motif.title_info.footer)
+			end
 			-- draw fadein / fadeout
 			if not fadeOutStarted and not fadeActive() then
 				local pressed = (not attract or getCredits() ~= 0) and getInput(-1, screen.press.key)
-				if pressed or (canTimeout and not timerActive and frame >= screen.fadein.time + screen.time) then
+				if not attract and not netPlay() and (gameOption('Config.FirstRun') or getKey(motif.infobox.keycode)
+						or getInputTime(-1, motif.title_info.menu.cancel.key) == 31) then
+					showInfoBox(motif.title_info, bg)
+					frame = screen.fadein.time
+				elseif pressed or (canTimeout and not timerActive and frame >= screen.fadein.time + screen.time) then
 					confirmed = pressed or (attract and getCredits() ~= 0)
 					if confirmed then
 						sndPlay(motif.Snd, screen.done.snd[1], screen.done.snd[2])
@@ -3996,10 +4005,7 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	end
 	-- draw footer
 	if sec.footer ~= nil then
-		rectDraw(sec.footer.overlay.RectData)
-		textImgDraw(sec.footer.title.TextSpriteData)
-		textImgDraw(sec.footer.info.TextSpriteData)
-		textImgDraw(sec.footer.version.TextSpriteData)
+		drawFooter(sec.footer)
 	end
 	-- frame transition
 	if not skipClear then

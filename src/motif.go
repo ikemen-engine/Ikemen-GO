@@ -706,6 +706,9 @@ type StartScreenProperties struct {
 	Menu    struct {
 		Seamless bool `ini:"seamless"`
 	} `ini:"menu"`
+	Footer struct {
+		Enabled bool `ini:"enabled"`
+	} `ini:"footer"`
 	Time int32 `ini:"time"`
 	Done struct {
 		Snd [2]int32 `ini:"snd" default:"-1,0"`
