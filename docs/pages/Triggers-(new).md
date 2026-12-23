@@ -1720,6 +1720,8 @@ Returns the value of a player's map with the specified name. Returns 0 if that m
 
 Note: In the nightly build, maps are now auto-typed instead of locked to float type. They become the same type of whatever they were assigned.
 
+Note: A string counts as false in a CNS trigger. To assign a string as part of a trigger expression and keep the trigger true, add `|| 1`.
+
 **Format:**
 Map(name)
 Map(name, index) (nightly build only)
@@ -1739,7 +1741,9 @@ int, float or string (nightly build)
 **Example:**
 ```ini
 trigger1 = Map(age) >= 18
-trigger1 = Map(ifelse(random < 500, "foo", "bar")) := "word"; nightly build only
+trigger1 = 1 + (Map(hits) := Map(hits) + 1)
+trigger1 = (Map(ifelse(random < 500, "foo", "bar")) := "word") || 1; nightly build only
+trigger1 = (Map(speed) := "Speed: " + String(vel x, "%.2f")) || 1; nightly build only
 trigger1 = Map(inventory, 2) = 5; nightly build only
 ```
 
