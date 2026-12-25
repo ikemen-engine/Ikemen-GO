@@ -254,12 +254,12 @@ type BoxCursorBorderProperties struct {
 }
 
 type BoxBgProperties struct {
-	Visible    bool     `ini:"visible"`
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Alpha      [2]int32 `ini:"alpha" default:"0,255"`
-	Layerno    int16    `ini:"layerno"`
-	Localcoord [2]int32 `ini:"localcoord"`
+	Visible    bool             `ini:"visible"`
+	Col        [3]int32         `ini:"col"`
+	Trans      string           `ini:"trans" default:"default"`
+	Alpha      [2]int32         `ini:"alpha" default:"0,255"`
+	Layerno    int16            `ini:"layerno"`
+	Localcoord [2]int32         `ini:"localcoord"`
 	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }
@@ -273,14 +273,14 @@ type TweenProperties struct {
 }
 
 type BoxCursorProperties struct {
-	Visible    bool     `ini:"visible"`
-	Coords     [4]int32 `ini:"coords"`
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Layerno    int16    `ini:"layerno"`
-	Localcoord [2]int32 `ini:"localcoord"`
-	Pulse      [3]int32 `ini:"pulse"`
-	Alpha      [2]int32 `ini:"alpha" default:"255,0"`
+	Visible    bool                      `ini:"visible"`
+	Coords     [4]int32                  `ini:"coords"`
+	Col        [3]int32                  `ini:"col"`
+	Trans      string                    `ini:"trans" default:"default"`
+	Layerno    int16                     `ini:"layerno"`
+	Localcoord [2]int32                  `ini:"localcoord"`
+	Pulse      [3]int32                  `ini:"pulse"`
+	Alpha      [2]int32                  `ini:"alpha" default:"255,0"`
 	Border     BoxCursorBorderProperties `ini:"border"`
 	//Palfx      PalFxProperties `ini:"palfx"`
 	RectData *Rect
@@ -288,12 +288,12 @@ type BoxCursorProperties struct {
 }
 
 type OverlayProperties struct {
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Alpha      [2]int32 `ini:"alpha" default:"0,255"`
-	Layerno    int16    `ini:"layerno"`
-	Window     [4]int32 `ini:"window"`
-	Localcoord [2]int32 `ini:"localcoord"`
+	Col        [3]int32         `ini:"col"`
+	Trans      string           `ini:"trans" default:"default"`
+	Alpha      [2]int32         `ini:"alpha" default:"0,255"`
+	Layerno    int16            `ini:"layerno"`
+	Window     [4]int32         `ini:"window"`
+	Localcoord [2]int32         `ini:"localcoord"`
 	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }

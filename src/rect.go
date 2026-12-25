@@ -254,14 +254,14 @@ type rectPulse struct {
 }
 
 type Rect struct {
-	window     [4]int32
-	col        uint32
-	trans      TransType
-	alpha      [2]int32
-	time       int32
-	layerno    int16
-	localScale float32
-	offsetX    float32
+	window      [4]int32
+	col         uint32
+	trans       TransType
+	alpha       [2]int32
+	time        int32
+	layerno     int16
+	localScale  float32
+	offsetX     float32
 	borderWidth [4]int32
 	borderCol   uint32
 	borderAlpha [2]int32
