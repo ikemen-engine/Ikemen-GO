@@ -242,6 +242,17 @@ type TextMapProperties struct {
 	TextSpriteData *TextSprite
 }
 
+type BorderProperties struct {
+	Width [4]int32 `ini:"width"`
+	Col   [3]int32 `ini:"col" default:"255,255,255"`
+	Alpha [2]int32 `ini:"alpha" default:"255,0"`
+}
+
+type BoxCursorBorderProperties struct {
+	BorderProperties
+	Pulse [3]int32 `ini:"pulse"`
+}
+
 type BoxBgProperties struct {
 	Visible    bool     `ini:"visible"`
 	Col        [3]int32 `ini:"col"`
@@ -249,6 +260,7 @@ type BoxBgProperties struct {
 	Alpha      [2]int32 `ini:"alpha" default:"0,255"`
 	Layerno    int16    `ini:"layerno"`
 	Localcoord [2]int32 `ini:"localcoord"`
+	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }
 
@@ -268,7 +280,8 @@ type BoxCursorProperties struct {
 	Layerno    int16    `ini:"layerno"`
 	Localcoord [2]int32 `ini:"localcoord"`
 	Pulse      [3]int32 `ini:"pulse"`
-	//Alpha      [2]int32 `ini:"alpha" default:"0,255"`
+	Alpha      [2]int32 `ini:"alpha" default:"255,0"`
+	Border     BoxCursorBorderProperties `ini:"border"`
 	//Palfx      PalFxProperties `ini:"palfx"`
 	RectData *Rect
 	Tween    TweenProperties `ini:"tween"`
@@ -281,6 +294,7 @@ type OverlayProperties struct {
 	Layerno    int16    `ini:"layerno"`
 	Window     [4]int32 `ini:"window"`
 	Localcoord [2]int32 `ini:"localcoord"`
+	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }
 
