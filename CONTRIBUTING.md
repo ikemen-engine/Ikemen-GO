@@ -127,13 +127,15 @@ Before you submit your Pull Request (PR), please follow these guidelines:
 
 #### Contributor Responsibilities
 
-Regardless of whether a contribution is self-written or AI-assisted, contributors must understand the code they submit and ensure it is testable and maintainable.
+AI tools are allowed. The same rules apply to every PR, however it was written:
 
-Contributors are also expected to help investigate and resolve bugs or regressions introduced by their changes, including those discovered after the PR has been merged. Changes that introduce unresolved bugs or regressions may be reverted to preserve the stability of the codebase.
+- Understand the code you submit, follow the [Code Style Guidelines](#style), and be able to explain it in review.
+- Build the engine and test the change yourself before opening the PR.
+- Help fix bugs and regressions your change causes, including ones found after merge.
 
 #### Pull Request Review
 
-All PRs are subject to review by the Ikemen GO dev team, which retains the right to decline any contributions.
+All PRs are subject to review by the Ikemen GO dev team, which retains the right to decline any contributions. Merged changes may also be reverted later, for example when they cause regressions that aren't fixed, hurt the stability or quality of the codebase, or no longer fit the project's direction.
 
 ##### Documentation
 
