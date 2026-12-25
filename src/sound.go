@@ -14,6 +14,7 @@ import (
 
 	"github.com/ikemen-engine/beep/v2"
 	"github.com/ikemen-engine/beep/v2/effects"
+	"github.com/ikemen-engine/beep/v2/generators"
 
 	"github.com/ikemen-engine/beep/v2/flac"
 	"github.com/ikemen-engine/beep/v2/midi"
@@ -1042,78 +1043,12 @@ func (s *SoundEffect) updatePan(view soundPanView) {
 }
 
 // ------------------------------------------------------------------
-// TimedStreamer
-
-type TimedStreamer struct {
-	streamer     beep.Streamer
-	delaySamples int64
-	stopAfter    int64 // < 0 means play until streamer drains
-}
-
-// and the streamer wrappers keep comin' and they don't stop comin'
-func (t *TimedStreamer) Stream(samples [][2]float64) (n int, ok bool) {
-	if t.streamer == nil {
-		return 0, false
-	}
-	limit := len(samples)
-	stop := false
-	if t.stopAfter >= 0 {
-		if t.stopAfter == 0 {
-			return 0, false
-		}
-		if int64(limit) >= t.stopAfter {
-			limit = int(t.stopAfter)
-			stop = true
-		}
-	}
-	samples = samples[:limit]
-
-	if t.delaySamples > 0 {
-		silence := limit
-		if int64(silence) > t.delaySamples {
-			silence = int(t.delaySamples)
-		}
-		clear(samples[:silence])
-		t.delaySamples -= int64(silence)
-		if t.stopAfter >= 0 {
-			t.stopAfter -= int64(silence)
-		}
-		n += silence
-		samples = samples[silence:]
-		if len(samples) == 0 {
-			return n, !stop
-		}
-	}
-
-	sn, sok := t.streamer.Stream(samples)
-	n += sn
-	if t.stopAfter >= 0 {
-		t.stopAfter -= int64(sn)
-		if t.stopAfter <= 0 {
-			return n, false
-		}
-	}
-	if stop {
-		return n, false
-	}
-	return n, sok
-}
-
-func (t *TimedStreamer) Err() error {
-	if t.streamer == nil {
-		return nil
-	}
-	return t.streamer.Err()
-}
-
-// ------------------------------------------------------------------
 // SoundChannel
 
 type SoundChannel struct {
 	streamer          beep.StreamSeeker
 	sfx               *SoundEffect
 	resampler         *beep.Resampler
-	timedStreamer     *TimedStreamer
 	ctrl              *beep.Ctrl
 	started           bool
 	sound             *Sound
@@ -1148,8 +1083,10 @@ func (s *SoundChannel) Reset() {
 			// the stream is delayed so killing it outright will leave gaps now.
 			// this makes the sound stops (StopSnd, stopOnGetHit, etc.) consistent
 			// with PlaySnd timing
-			if s.timedStreamer != nil && !s.ctrl.Paused {
-				s.timedStreamer.stopAfter = speaker.SampleDelayLocked(now)
+			if !s.ctrl.Paused && s.streamer != nil {
+				if delay := int(speaker.SampleDelayLocked(now)); delay > 0 {
+					s.ctrl.Streamer = beep.Take(delay, s.ctrl.Streamer)
+				}
 			} else {
 				s.ctrl.Streamer = nil
 			}
@@ -1159,7 +1096,6 @@ func (s *SoundChannel) Reset() {
 	s.streamer = nil
 	s.sfx = nil
 	s.resampler = nil
-	s.timedStreamer = nil
 	s.ctrl = nil
 	s.sound = nil
 	s.storyboardOwner = nil
@@ -1202,9 +1138,8 @@ func (s *SoundChannel) Play(sound *Sound, group, number, loop int32, freqmul flo
 	dstRate := beep.SampleRate(float32(sys.cfg.Sound.SampleRate) / s.sfx.freqmul)
 	resampler := beep.Resample(Clamp(sys.cfg.Sound.AudioResampleQuality, 1, 16), srcRate, dstRate, s.sfx)
 	s.resampler = resampler
-	s.timedStreamer = &TimedStreamer{streamer: resampler, stopAfter: -1}
 	// Start paused so callers can configure volume and pan before playback begins.
-	s.ctrl = &beep.Ctrl{Streamer: s.timedStreamer, Paused: true}
+	s.ctrl = &beep.Ctrl{Streamer: resampler, Paused: true}
 	s.started = false
 	s.streamer.Seek(startPosition)
 
@@ -1226,8 +1161,10 @@ func (s *SoundChannel) SetPaused(pause bool) {
 	if !pause && !s.started {
 		now := soundEventTime()
 		WithSpeakerLock(func() {
-			if s.timedStreamer != nil {
-				s.timedStreamer.delaySamples = speaker.SampleDelayLocked(now)
+			if s.ctrl.Streamer != nil {
+				if delay := int(speaker.SampleDelayLocked(now)); delay > 0 {
+					s.ctrl.Streamer = beep.Seq(generators.Silence(delay), s.ctrl.Streamer)
+				}
 			}
 			s.ctrl.Paused = pause
 		})
