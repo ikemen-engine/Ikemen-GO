@@ -4439,6 +4439,14 @@ func (c *CharCompiler) victoryQuote(is IniSection, sc *StateControllerBase) (Sta
 			victoryQuote_value, VT_Int, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "text",
+			victoryQuote_text, VT_String, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "team",
+			victoryQuote_team, VT_Bool, 1, false); err != nil {
+			return err
+		}
 		return nil
 	})
 	return *ret, err
@@ -4687,20 +4695,39 @@ func (c *CharCompiler) dialogue(is IniSection, sc *StateControllerBase) (StateCo
 			dialogue_force, VT_Bool, 1, false); err != nil {
 			return err
 		}
-		var keys []int
-		r, _ := regexp.Compile("^text[0-9]+$")
-		for k := range is {
-			if r.MatchString(k) {
-				re := regexp.MustCompile("[0-9]+")
-				submatchall := re.FindAllString(k, -1)
-				if len(submatchall) == 1 {
-					keys = append(keys, int(Atoi(submatchall[0])))
+		numbered := func(name string) (keys []int) {
+			r := regexp.MustCompile("^" + name + "([0-9]+)$")
+			for k := range is {
+				if m := r.FindStringSubmatch(k); m != nil {
+					keys = append(keys, int(Atoi(m[1])))
 				}
 			}
+			sort.Ints(keys)
+			return keys
 		}
-		sort.Ints(keys)
-		for _, key := range keys {
-			if err := c.paramValue(is, sc, fmt.Sprintf("text%v", key),
+		// Speakers come first, so they are known when the texts are added
+		speakers := make(map[int32]bool)
+		for _, key := range numbered("speaker") {
+			name := fmt.Sprintf("speaker%v", key)
+			if err := c.stateParam(is, name, false, func(data string) error {
+				speakers[int32(key)] = true
+				return c.scAdd(sc, dialogue_speaker, data, VT_Int, 1, sc.iToExp(int32(key))...)
+			}); err != nil {
+				return err
+			}
+		}
+		for _, key := range numbered("text") {
+			name := fmt.Sprintf("text%v", key)
+			if m := regexp.MustCompile(`^\s*"([^"]*)"\s*$`).FindStringSubmatch(is[name]); m != nil {
+				speaker, _, _, misplaced := dialogueTextHead(m[1])
+				if misplaced != "" {
+					return Error(name + ": invalid text token <" + misplaced + ">. speaker and side go at the start of the text, once each, and side is 1 or 2")
+				}
+				if speaker > 0 && !speakers[speaker] {
+					return Error(fmt.Sprintf("%v: speaker%v not specified", name, speaker))
+				}
+			}
+			if err := c.paramValue(is, sc, name,
 				dialogue_text, VT_String, 1, false); err != nil {
 				return err
 			}

@@ -4059,6 +4059,9 @@ type Char struct {
 	ownpal               bool
 	ownProjectile        bool
 	winquote             int32
+	winquoteText         string
+	winquoteTeam         int32 // -1 when VictoryQuote didn't set team
+	winquoteSet          bool  // VictoryQuote ran during this match
 	movelist             int32
 	memberNo             int
 	selectNo             int
@@ -4068,7 +4071,7 @@ type Char struct {
 	mapDefault           map[string]TypedValue
 	remapSpr             RemapPreset
 	clipboardText        []string
-	dialogue             []string
+	dialogue             []DialogueLine
 	immortal             bool
 	kovelocity           bool
 	preserve             bool
@@ -4164,6 +4167,7 @@ func (c *Char) init(n int, idx int) {
 		facing:      1,
 		minus:       3,
 		winquote:    -1,
+		winquoteTeam: -1,
 		movelist:    0,
 		zScale:      1,
 		//aimg:          *newAfterImage(),
@@ -10267,11 +10271,18 @@ func (c *Char) mapReset(exclude []string) {
 	}
 }
 
-func (c *Char) appendDialogue(s string, reset bool) {
+// One text set by the Dialogue state controller
+type DialogueLine struct {
+	text    string
+	speaker int32 // PlayerID of who says it, -1 for the player who ran the controller
+	side    int32 // Dialogue side, 0 to follow the speaker's team
+}
+
+func (c *Char) appendDialogue(line DialogueLine, reset bool) {
 	if reset {
 		c.dialogue = nil
 	}
-	c.dialogue = append(c.dialogue, s)
+	c.dialogue = append(c.dialogue, line)
 }
 
 func (c *Char) appendToClipboard(format string, a ...interface{}) {
