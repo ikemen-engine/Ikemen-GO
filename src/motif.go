@@ -635,12 +635,12 @@ type PlayerLoseProperties struct {
 
 type PlayerVictoryProperties struct {
 	FaceProperties
-	Lose  PlayerLoseProperties `ini:"lose"`
-	Active FaceProperties `ini:"active"`
-	Face2 struct {
+	Lose   PlayerLoseProperties `ini:"lose"`
+	Active FaceProperties       `ini:"active"`
+	Face2  struct {
 		FaceProperties
-		Lose PlayerLoseProperties `ini:"lose"`
-		Active FaceProperties `ini:"active"`
+		Lose   PlayerLoseProperties `ini:"lose"`
+		Active FaceProperties       `ini:"active"`
 	}
 	Name  TextProperties `ini:"name"`
 	State []int32        `ini:"state"`
@@ -4185,19 +4185,19 @@ func (de *MotifDemo) draw(m *Motif, layerno int16) {
 
 // MotifDialogue is the top-level container for storing parsed dialogue data.
 type MotifDialogue struct {
-	enabled           bool
-	active            bool
-	initialized       bool
-	counter           int32
-	char              *Char
-	faceParams        [2]FaceParams
-	speech            MotifSpeech
-	activeSide        int
-	talkingSide       int
-	endCounter        int
-	atMatchEnd        bool
-	matchEndDone      bool
-	sidePn            [2]int
+	enabled      bool
+	active       bool
+	initialized  bool
+	counter      int32
+	char         *Char
+	faceParams   [2]FaceParams
+	speech       MotifSpeech
+	activeSide   int
+	talkingSide  int
+	endCounter   int
+	atMatchEnd   bool
+	matchEndDone bool
+	sidePn       [2]int
 }
 
 type FaceParams struct {
@@ -4230,9 +4230,9 @@ type SpeechLine struct {
 }
 
 type SpeechToken struct {
-	param       string
-	side        int
-	value       []interface{}
+	param string
+	side  int
+	value []interface{}
 }
 
 // Checks a screen's own token and returns its values. ok is false if the token isn't valid on that screen
@@ -5932,15 +5932,15 @@ func updateRowNameFromLetters(mo *Motif, row *rankingRow, letters []int) {
 }
 
 type MotifVictory struct {
-	enabled           bool
-	active            bool
-	initialized       bool
-	counter           int32
-	endTimer          int32
-	stateDone         bool
-	speech            MotifSpeech
-	speakerPn         int
-	slots             map[int]*PlayerVictoryProperties
+	enabled     bool
+	active      bool
+	initialized bool
+	counter     int32
+	endTimer    int32
+	stateDone   bool
+	speech      MotifSpeech
+	speakerPn   int
+	slots       map[int]*PlayerVictoryProperties
 }
 
 // victoryEntry represents one slot to render on the victory screen
