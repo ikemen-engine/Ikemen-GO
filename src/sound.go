@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ikemen-engine/beep/v2"
 	"github.com/ikemen-engine/beep/v2/effects"
@@ -1041,12 +1042,80 @@ func (s *SoundEffect) updatePan(view soundPanView) {
 }
 
 // ------------------------------------------------------------------
+// TimedStreamer
+
+type TimedStreamer struct {
+	streamer     beep.Streamer
+	delaySamples int64
+	stopAfter    int64 // < 0 means play until streamer drains
+}
+
+// and the streamer wrappers keep comin' and they don't stop comin'
+func (t *TimedStreamer) Stream(samples [][2]float64) (n int, ok bool) {
+	if t.streamer == nil {
+		return 0, false
+	}
+	limit := len(samples)
+	stop := false
+	if t.stopAfter >= 0 {
+		if t.stopAfter == 0 {
+			return 0, false
+		}
+		if int64(limit) >= t.stopAfter {
+			limit = int(t.stopAfter)
+			stop = true
+		}
+	}
+	samples = samples[:limit]
+
+	if t.delaySamples > 0 {
+		silence := limit
+		if int64(silence) > t.delaySamples {
+			silence = int(t.delaySamples)
+		}
+		clear(samples[:silence])
+		t.delaySamples -= int64(silence)
+		if t.stopAfter >= 0 {
+			t.stopAfter -= int64(silence)
+		}
+		n += silence
+		samples = samples[silence:]
+		if len(samples) == 0 {
+			return n, !stop
+		}
+	}
+
+	sn, sok := t.streamer.Stream(samples)
+	n += sn
+	if t.stopAfter >= 0 {
+		t.stopAfter -= int64(sn)
+		if t.stopAfter <= 0 {
+			return n, false
+		}
+	}
+	if stop {
+		return n, false
+	}
+	return n, sok
+}
+
+func (t *TimedStreamer) Err() error {
+	if t.streamer == nil {
+		return nil
+	}
+	return t.streamer.Err()
+}
+
+// ------------------------------------------------------------------
 // SoundChannel
 
 type SoundChannel struct {
 	streamer          beep.StreamSeeker
 	sfx               *SoundEffect
+	resampler         *beep.Resampler
+	timedStreamer     *TimedStreamer
 	ctrl              *beep.Ctrl
+	started           bool
 	sound             *Sound
 	storyboardOwner   *byte
 	playerID          int32
@@ -1059,16 +1128,38 @@ type SoundChannel struct {
 	keepOnMatchEnd    bool
 }
 
+// helper method to stamp sounds with the tick's ideal time
+func soundEventTime() time.Time {
+	now := time.Now()
+	if fps := sys.gameRenderSpeed(); fps > 0 && !sys.redrawWait.nextTime.IsZero() { // this should never happen but we don't want underflow either
+		tickTime := sys.redrawWait.nextTime.Add(-time.Second / time.Duration(fps))
+		if d := now.Sub(tickTime); d > -15*time.Millisecond && d < 30*time.Millisecond {
+			return tickTime
+		}
+	}
+	return now
+}
+
 // The old Stop() plus more
 func (s *SoundChannel) Reset() {
 	if s.ctrl != nil {
+		now := soundEventTime()
 		WithSpeakerLock(func() {
-			s.ctrl.Streamer = nil
+			// the stream is delayed so killing it outright will leave gaps now.
+			// this makes the sound stops (StopSnd, stopOnGetHit, etc.) consistent
+			// with PlaySnd timing
+			if s.timedStreamer != nil && !s.ctrl.Paused {
+				s.timedStreamer.stopAfter = speaker.SampleDelayLocked(now)
+			} else {
+				s.ctrl.Streamer = nil
+			}
 		})
 	}
 
 	s.streamer = nil
 	s.sfx = nil
+	s.resampler = nil
+	s.timedStreamer = nil
 	s.ctrl = nil
 	s.sound = nil
 	s.storyboardOwner = nil
@@ -1081,6 +1172,7 @@ func (s *SoundChannel) Reset() {
 	s.number = -1
 	s.timeStamp = -1
 	s.keepOnMatchEnd = false
+	s.started = false
 }
 
 func (s *SoundChannel) Play(sound *Sound, group, number, loop int32, freqmul float32, loopStart, loopEnd, startPosition int) {
@@ -1109,8 +1201,11 @@ func (s *SoundChannel) Play(sound *Sound, group, number, loop int32, freqmul flo
 	srcRate := s.sound.format.SampleRate
 	dstRate := beep.SampleRate(float32(sys.cfg.Sound.SampleRate) / s.sfx.freqmul)
 	resampler := beep.Resample(Clamp(sys.cfg.Sound.AudioResampleQuality, 1, 16), srcRate, dstRate, s.sfx)
+	s.resampler = resampler
+	s.timedStreamer = &TimedStreamer{streamer: resampler, stopAfter: -1}
 	// Start paused so callers can configure volume and pan before playback begins.
-	s.ctrl = &beep.Ctrl{Streamer: resampler, Paused: true}
+	s.ctrl = &beep.Ctrl{Streamer: s.timedStreamer, Paused: true}
+	s.started = false
 	s.streamer.Seek(startPosition)
 
 	WithSpeakerLock(func() {
@@ -1124,6 +1219,19 @@ func (s *SoundChannel) IsPlaying() bool {
 
 func (s *SoundChannel) SetPaused(pause bool) {
 	if s.ctrl == nil || s.ctrl.Paused == pause {
+		return
+	}
+	// this is the ACTUAL place where delay logic is because this is the last
+	// method called by char.playSound to kick off playback
+	if !pause && !s.started {
+		now := soundEventTime()
+		WithSpeakerLock(func() {
+			if s.timedStreamer != nil {
+				s.timedStreamer.delaySamples = speaker.SampleDelayLocked(now)
+			}
+			s.ctrl.Paused = pause
+		})
+		s.started = true
 		return
 	}
 	WithSpeakerLock(func() {
@@ -1169,9 +1277,9 @@ func (s *SoundChannel) SetFreqMul(freqmul float32) {
 			}
 			srcRate := s.sound.format.SampleRate
 			dstRate := beep.SampleRate(float32(sys.cfg.Sound.SampleRate) / freqmul)
-			if resampler, ok := s.ctrl.Streamer.(*beep.Resampler); ok {
+			if s.resampler != nil {
 				WithSpeakerLock(func() {
-					resampler.SetRatio(float64(srcRate) / float64(dstRate))
+					s.resampler.SetRatio(float64(srcRate) / float64(dstRate))
 					s.sfx.freqmul = freqmul
 				})
 			}
