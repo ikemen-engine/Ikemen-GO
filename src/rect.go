@@ -248,21 +248,25 @@ func startFadeOutFrom(tmpl, dest, fi *Fade, overrideBlack bool, policy FadeStart
 	}
 }
 
+type rectPulse struct {
+	mid, amp    float32
+	phase, step float32
+}
+
 type Rect struct {
-	window     [4]int32
-	col        uint32
-	trans      TransType
-	alpha      [2]int32
-	time       int32
-	layerno    int16
-	localScale float32
-	offsetX    float32
-	// pulse src = clamp(mid + amp * sin(phase))
-	pulseMid       float32
-	pulseAmp       float32
-	pulsePhase     float32
-	pulsePhaseStep float32 // radians per frame = 2π / periodFrames
-	autoAlpha      bool
+	window      [4]int32
+	col         uint32
+	trans       TransType
+	alpha       [2]int32
+	time        int32
+	layerno     int16
+	localScale  float32
+	offsetX     float32
+	borderWidth [4]int32
+	borderCol   uint32
+	borderAlpha [2]int32
+	pulse       rectPulse
+	borderPulse rectPulse
 	//palfx          *PalFX
 	// initial, unscaled values
 	windowInit [4]float32
@@ -276,38 +280,101 @@ func packAlpha(src, dst int32) [2]int32 {
 	return [2]int32{Clamp(src, 0, 255), Clamp(dst, 0, 255)}
 }
 
-func (r *Rect) updateAlpha() {
-	if !r.autoAlpha {
+func (p *rectPulse) set(mid, amp, period int32) {
+	p.mid = float32(Clamp(mid, 0, 255))
+	p.amp = float32(Clamp(amp, 0, 255))
+	p.step = 0
+	if period > 0 && p.amp > 0 {
+		p.step = float32(2 * math.Pi / float64(period))
+	}
+}
+
+func (p *rectPulse) update(alpha *[2]int32) {
+	if p.step == 0 {
 		return
 	}
-	r.pulsePhase += r.pulsePhaseStep
-	v := r.pulseMid + r.pulseAmp*float32(math.Sin(float64(r.pulsePhase)))
+	p.phase += p.step
+	v := p.mid + p.amp*float32(math.Sin(float64(p.phase)))
 	src := Clamp(int32(math.Round(float64(v))), 0, 255)
-	r.alpha = packAlpha(src, 255-src)
+	*alpha = [2]int32{src, 255 - src}
 }
 
 func (r *Rect) Draw(ln int16) {
-	if r != nil && r.layerno == ln {
-		alpha := r.alpha
-		// None is opaque, as in transBlend. Pulse would otherwise override it.
-		if r.trans == TT_none {
-			alpha = [2]int32{255, 0}
-		}
-		FillRectTrans(r.drawWindow(), r.col, r.trans, alpha, nil)
+	if r == nil || r.layerno != ln {
+		return
 	}
+	window := r.drawWindow()
+	if r.borderWidth != [4]int32{} {
+		window = r.drawBorder(window)
+		if window[2] <= 0 || window[3] <= 0 {
+			return
+		}
+	}
+	alpha := r.alpha
+	// None is opaque, as in transBlend. Pulse would otherwise override it.
+	if r.trans == TT_none {
+		alpha = [2]int32{255, 0}
+	}
+	FillRectTrans(window, r.col, r.trans, alpha, nil)
+}
+
+// Draw the border in screen pixels and return the remaining fill area.
+func (r *Rect) drawBorder(window [4]int32) [4]int32 {
+	x, y, w, h := window[0], window[1], window[2], window[3]
+	if w <= 0 || h <= 0 {
+		return window
+	}
+	pixels := func(width int32, scale float32, limit int32) int32 {
+		if width <= 0 || limit <= 0 {
+			return 0
+		}
+		size := math.Round(float64(float32(width) / r.localScale * scale))
+		return int32(Clamp(size, 1, float64(limit)))
+	}
+	left := pixels(r.borderWidth[0], sys.widthScale, w)
+	top := pixels(r.borderWidth[1], sys.heightScale, h)
+	right := pixels(r.borderWidth[2], sys.widthScale, w-left)
+	bottom := pixels(r.borderWidth[3], sys.heightScale, h-top)
+
+	// The horizontal strips own the corners so alpha is applied only once.
+	if top > 0 {
+		FillRect([4]int32{x, y, w, top}, r.borderCol, r.borderAlpha, nil)
+	}
+	if bottom > 0 {
+		FillRect([4]int32{x, y + h - bottom, w, bottom}, r.borderCol, r.borderAlpha, nil)
+	}
+	y += top
+	h -= top + bottom
+	if left > 0 && h > 0 {
+		FillRect([4]int32{x, y, left, h}, r.borderCol, r.borderAlpha, nil)
+	}
+	if right > 0 && h > 0 {
+		FillRect([4]int32{x + w - right, y, right, h}, r.borderCol, r.borderAlpha, nil)
+	}
+	return [4]int32{x + left, y, w - left - right, h}
 }
 
 func (r *Rect) Reset() {
 	r.SetWindow(r.windowInit)
 }
 
+func rectColor(col [3]int32) uint32 {
+	return uint32(col[2]&0xff | col[1]&0xff<<8 | col[0]&0xff<<16)
+}
+
 func (r *Rect) SetColor(col [3]int32) {
-	r.col = uint32(col[2]&0xff | col[1]&0xff<<8 | col[0]&0xff<<16)
+	r.col = rectColor(col)
+}
+
+func (r *Rect) SetBorder(width [4]int32, col [3]int32, alpha [2]int32) {
+	r.borderWidth = width
+	r.borderCol = rectColor(col)
+	r.borderAlpha = packAlpha(alpha[0], alpha[1])
 }
 
 func (r *Rect) SetAlpha(alpha [2]int32) {
 	r.alpha = packAlpha(alpha[0], alpha[1])
-	r.autoAlpha = false
+	r.pulse.step = 0
 }
 
 // Sets the blending type. Alpha keeps supplying the factors, because
@@ -317,17 +384,7 @@ func (r *Rect) SetTrans(tt TransType) {
 }
 
 func (r *Rect) SetAlphaPulse(sMid, sAmp, sPeriod int32) {
-	m := float32(Clamp(sMid, 0, 255))
-	a := float32(Clamp(sAmp, 0, 255))
-	if sPeriod <= 0 || a == 0 {
-		r.pulseMid, r.pulseAmp = m, 0
-		r.pulsePhaseStep = 0
-		r.autoAlpha = false
-		return
-	}
-	r.pulseMid, r.pulseAmp = m, a
-	r.pulsePhaseStep = float32(2 * math.Pi / float64(sPeriod))
-	r.autoAlpha = true
+	r.pulse.set(sMid, sAmp, sPeriod)
 }
 
 func (r *Rect) SetLocalcoord(lx, ly float32) {
@@ -365,7 +422,8 @@ func (r *Rect) drawWindow() [4]int32 {
 
 func (r *Rect) Update() {
 	if r != nil {
-		r.updateAlpha()
+		r.pulse.update(&r.alpha)
+		r.borderPulse.update(&r.borderAlpha)
 		//if r.palfx != nil {
 		//	r.palfx.step()
 		//}

@@ -5850,6 +5850,7 @@ end
 - `decisiveRound`
 - `defence`
 - `defenceMul`
+- `dialogueVar`
 - `displayName`
 - `dizzy`
 - `dizzyPoints`

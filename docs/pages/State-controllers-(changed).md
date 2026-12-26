@@ -2124,6 +2124,29 @@ Selects the system int variable *var_no* (`SysVar`), the same way `v` selects `V
 **sysfv = *var_no* (int)**
 Selects the system float variable *var_no* (`SysFVar`), the same way `fv` selects `FVar`.
 
+## <a name="changed_victoryquote">VictoryQuote parameters</a>
+
+### <a name="changed_victoryquote_text">text</a> (nightly build only)
+
+**text = "*quote*" (string)**
+Sets the victory quote text directly instead of choosing one of the quotes from the character's `[Quotes]` group. Takes priority over `value`.
+
+The text can contain the shared [text tokens](State-controllers-(new).md#new_dialogue_tokens) `<wait:ticks>`, `<clear>` and `<cue:name>`, plus `<winname:text>`, which changes the winner name shown on the victory screen. While a quote is typed, the speaking winner's portrait is replaced by its `pX.active` portrait, if the screenpack defines one.
+
+### <a name="changed_victoryquote_team">team</a> (nightly build only)
+
+**team = *team_flag* (int)**
+Set to 1 to also show the quotes of winning teammates after this player's, if they ran VictoryQuote during the match. Set to 0 to show only the leader's quotes. A teammate's own `team` overrides the leader's, and the leader's overrides the screenpack's `winquote.team.enabled`, which defaults to 0.
+
+**Example:**
+```ini
+[State Test]
+type = VictoryQuote
+trigger1 = RoundState = 4
+text = "You fought well.<wait:30> But not well enough!<cue:laugh>"
+team = 1
+```
+
 ## <a name="changed_zoom">Zoom parameters</a>
 
 Zoom was a beta feature in Mugen 1.1. It is a fully functional state controller in Ikemen GO.

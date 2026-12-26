@@ -4765,6 +4765,10 @@ func (s *System) SetupCharRoundStart() {
 					p[0].redLife = p[0].lifeMax
 				}
 				if s.roundNo == 1 {
+					p[0].winquote = -1
+					p[0].winquoteText = ""
+					p[0].winquoteTeam = -1
+					p[0].winquoteSet = false
 					if s.maxPowerMode {
 						p[0].power = p[0].powerMax
 					} else if p[0].ocd().power != -1 {
@@ -4774,7 +4778,7 @@ func (s *System) SetupCharRoundStart() {
 					}
 				}
 				p[0].power = Clamp(p[0].power, 0, p[0].powerMax) // Because of previous partner in Turns mode
-				p[0].dialogue = []string{}
+				p[0].dialogue = nil
 				p[0].remapSpr = make(RemapPreset)
 			}
 		}
@@ -4940,7 +4944,7 @@ func (bk *RoundStartBackup) Save() {
 			}
 
 			// Deep copy dialogue slice
-			bkup.dialogue = append([]string{}, c.dialogue...)
+			bkup.dialogue = append([]DialogueLine{}, c.dialogue...)
 
 			// Deep copy remap preset
 			bkup.remapSpr = make(RemapPreset)
@@ -5044,7 +5048,7 @@ func (bk *RoundStartBackup) Restore() {
 				c.mapArray[k] = v
 			}
 
-			c.dialogue = append([]string{}, bkup.dialogue...)
+			c.dialogue = append([]DialogueLine{}, bkup.dialogue...)
 
 			c.remapSpr = make(RemapPreset)
 			for k, v := range bkup.remapSpr {

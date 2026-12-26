@@ -7351,6 +7351,23 @@ func triggerFunctions(l *lua.LState) {
 		return 1
 	})
 	// deg (use math.deg)
+	luaRegister(l, "dialogueVar", func(*lua.LState) int {
+		switch strings.ToLower(strArg(l, 1)) {
+		case "cue":
+			l.Push(lua.LString(sys.motif.speech().varCue()))
+		case "line":
+			l.Push(lua.LNumber(sys.motif.speech().varLine()))
+		case "playerid":
+			l.Push(lua.LNumber(sys.motif.speech().varPlayerID()))
+		case "side":
+			l.Push(lua.LNumber(sys.motif.speech().varSide()))
+		case "skipped":
+			l.Push(lua.LBool(sys.motif.speech().varSkipped()))
+		default:
+			l.RaiseError("\nInvalid argument: %v\n", strArg(l, 1))
+		}
+		return 1
+	})
 	luaRegister(l, "displayName", func(*lua.LState) int {
 		l.Push(lua.LString(sys.debugWC.gi().displayname))
 		return 1

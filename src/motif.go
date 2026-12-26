@@ -242,13 +242,25 @@ type TextMapProperties struct {
 	TextSpriteData *TextSprite
 }
 
+type BorderProperties struct {
+	Width [4]int32 `ini:"width"`
+	Col   [3]int32 `ini:"col" default:"255,255,255"`
+	Alpha [2]int32 `ini:"alpha" default:"255,0"`
+}
+
+type BoxCursorBorderProperties struct {
+	BorderProperties
+	Pulse [3]int32 `ini:"pulse"`
+}
+
 type BoxBgProperties struct {
-	Visible    bool     `ini:"visible"`
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Alpha      [2]int32 `ini:"alpha" default:"0,255"`
-	Layerno    int16    `ini:"layerno"`
-	Localcoord [2]int32 `ini:"localcoord"`
+	Visible    bool             `ini:"visible"`
+	Col        [3]int32         `ini:"col"`
+	Trans      string           `ini:"trans" default:"default"`
+	Alpha      [2]int32         `ini:"alpha" default:"0,255"`
+	Layerno    int16            `ini:"layerno"`
+	Localcoord [2]int32         `ini:"localcoord"`
+	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }
 
@@ -261,26 +273,28 @@ type TweenProperties struct {
 }
 
 type BoxCursorProperties struct {
-	Visible    bool     `ini:"visible"`
-	Coords     [4]int32 `ini:"coords"`
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Layerno    int16    `ini:"layerno"`
-	Localcoord [2]int32 `ini:"localcoord"`
-	Pulse      [3]int32 `ini:"pulse"`
-	//Alpha      [2]int32 `ini:"alpha" default:"0,255"`
+	Visible    bool                      `ini:"visible"`
+	Coords     [4]int32                  `ini:"coords"`
+	Col        [3]int32                  `ini:"col"`
+	Trans      string                    `ini:"trans" default:"default"`
+	Layerno    int16                     `ini:"layerno"`
+	Localcoord [2]int32                  `ini:"localcoord"`
+	Pulse      [3]int32                  `ini:"pulse"`
+	Alpha      [2]int32                  `ini:"alpha" default:"255,0"`
+	Border     BoxCursorBorderProperties `ini:"border"`
 	//Palfx      PalFxProperties `ini:"palfx"`
 	RectData *Rect
 	Tween    TweenProperties `ini:"tween"`
 }
 
 type OverlayProperties struct {
-	Col        [3]int32 `ini:"col"`
-	Trans      string   `ini:"trans" default:"default"`
-	Alpha      [2]int32 `ini:"alpha" default:"0,255"`
-	Layerno    int16    `ini:"layerno"`
-	Window     [4]int32 `ini:"window"`
-	Localcoord [2]int32 `ini:"localcoord"`
+	Col        [3]int32         `ini:"col"`
+	Trans      string           `ini:"trans" default:"default"`
+	Alpha      [2]int32         `ini:"alpha" default:"0,255"`
+	Layerno    int16            `ini:"layerno"`
+	Window     [4]int32         `ini:"window"`
+	Localcoord [2]int32         `ini:"localcoord"`
+	Border     BorderProperties `ini:"border"`
 	RectData   *Rect
 }
 
@@ -621,10 +635,12 @@ type PlayerLoseProperties struct {
 
 type PlayerVictoryProperties struct {
 	FaceProperties
-	Lose  PlayerLoseProperties `ini:"lose"`
-	Face2 struct {
+	Lose   PlayerLoseProperties `ini:"lose"`
+	Active FaceProperties       `ini:"active"`
+	Face2  struct {
 		FaceProperties
-		Lose PlayerLoseProperties `ini:"lose"`
+		Lose   PlayerLoseProperties `ini:"lose"`
+		Active FaceProperties       `ini:"active"`
 	}
 	Name  TextProperties `ini:"name"`
 	State []int32        `ini:"state"`
@@ -1030,6 +1046,10 @@ type VictoryScreenProperties struct {
 		TextDelay   int32      `ini:"textdelay"`
 		TextWrap    string     `ini:"textwrap" default:"w"`
 		DisplayTime int32      `ini:"displaytime"`
+		SwitchTime  int32      `ini:"switchtime" default:"30"`
+		Team        struct {
+			Enabled bool `ini:"enabled"`
+		} `ini:"team"`
 	} `ini:"winquote"`
 	Overlay OverlayProperties `ini:"overlay"`
 	Skip    struct {
@@ -3209,9 +3229,11 @@ func (m *Motif) step() {
 	if m.di.active {
 		m.di.step(m)
 	}
+	m.di.speech.report()
 	if m.vi.active {
 		m.vi.step(m)
 	}
+	m.vi.speech.report()
 	if m.wi.active {
 		m.wi.step(m)
 	}
@@ -4163,23 +4185,19 @@ func (de *MotifDemo) draw(m *Motif, layerno int16) {
 
 // MotifDialogue is the top-level container for storing parsed dialogue data.
 type MotifDialogue struct {
-	enabled           bool
-	active            bool
-	initialized       bool
-	counter           int32
-	char              *Char
-	faceParams        [2]FaceParams
-	parsed            []DialogueParsedLine
-	textNum           int
-	lineFullyRendered bool
-	charDelayCounter  int32
-	activeSide        int
-	talkingSide       int
-	wait              int
-	switchCounter     int
-	endCounter        int
-	atMatchEnd        bool
-	matchEndDone      bool
+	enabled      bool
+	active       bool
+	initialized  bool
+	counter      int32
+	char         *Char
+	faceParams   [2]FaceParams
+	speech       MotifSpeech
+	activeSide   int
+	talkingSide  int
+	endCounter   int
+	atMatchEnd   bool
+	matchEndDone bool
+	sidePn       [2]int
 }
 
 type FaceParams struct {
@@ -4188,222 +4206,356 @@ type FaceParams struct {
 	pn  int
 }
 
-type DialogueParsedLine struct {
-	side     int
+// Texts typed out letter by letter, with tokens that take effect when the typing reaches them.
+type MotifSpeech struct {
+	lines            []SpeechLine
+	lineNo           int
+	fullyRendered    bool
+	charDelayCounter int32
+	wait             int
+	switchCounter    int
+	cues             []string // Cues reached by typing, reported one per frame
+	cue              string   // Cue reported this frame
+	skipping         bool     // Skip key revealed the rest of the line this frame
+	skipPending      bool     // A skip happened in the last step
+	skipped          bool     // Skip reported this frame
+}
+
+type SpeechLine struct {
+	side     int // Dialogue side, 0 on the victory screen
+	pn       int
 	text     string
-	tokens   map[int][]DialogueToken
+	tokens   map[int][]SpeechToken
 	typedCnt int
 }
 
-type DialogueToken struct {
-	param       string
-	side        int
-	redirection string
-	pn          int
-	value       []interface{}
+type SpeechToken struct {
+	param string
+	side  int
+	value []interface{}
+}
+
+// Checks a screen's own token and returns its values. ok is false if the token isn't valid on that screen
+type speechTagParser func(key string, side int, val string, hasVal bool) (value []interface{}, ok bool)
+
+// Parses "count" numbers separated by commas
+func speechNums(val string, hasVal bool, count int) []interface{} {
+	parts := strings.Split(val, ",")
+	if !hasVal || len(parts) != count {
+		return nil
+	}
+	values := make([]interface{}, 0, count)
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if !IsNumeric(part) {
+			return nil
+		}
+		values = append(values, float32(Atof(part)))
+	}
+	return values
+}
+
+// Parses the content of a <...> tag, such as "wait:30" or "p2.face.spr:9000,1"
+func parseSpeechTag(tag string, screen speechTagParser) (SpeechToken, bool) {
+	key, val, hasVal := strings.Cut(strings.TrimSpace(tag), ":")
+	key = strings.ToLower(strings.TrimSpace(key))
+	val = strings.TrimSpace(val)
+
+	side := -1
+	if m := regexp.MustCompile(`^p(\d+)(?:\.(.+))?$`).FindStringSubmatch(key); m != nil {
+		side = int(Atoi(m[1]))
+		key = m[2]
+	}
+
+	var value []interface{}
+	ok := true
+	switch key {
+	case "clear":
+		ok = side == -1 && !hasVal
+	case "wait":
+		value = speechNums(val, hasVal, 1)
+		ok = side == -1 && value != nil
+	case "cue":
+		value = []interface{}{val}
+		ok = side == -1 && val != ""
+	default:
+		value, ok = screen(key, side, val, hasVal)
+	}
+	return SpeechToken{param: key, side: side, value: value}, ok
+}
+
+func (sp *MotifSpeech) reset() {
+	*sp = MotifSpeech{}
+}
+
+var speechTagRe = regexp.MustCompile(`<([^>]+)>`)
+
+func (sp *MotifSpeech) add(text string, pn, side int, screen speechTagParser) {
+	line := SpeechLine{side: side, pn: pn, tokens: make(map[int][]SpeechToken)}
+	var b strings.Builder
+	offset, pos := 0, 0
+	for _, match := range speechTagRe.FindAllStringIndex(text, -1) {
+		if match[0] > pos {
+			b.WriteString(text[pos:match[0]])
+			offset += utf8.RuneCountInString(text[pos:match[0]])
+		}
+		content := text[match[0]+1 : match[1]-1]
+		if token, ok := parseSpeechTag(content, screen); !ok {
+			sys.appendToConsole("Invalid text token <" + content + ">")
+		} else {
+			line.tokens[offset] = append(line.tokens[offset], token)
+		}
+		pos = match[1]
+	}
+	b.WriteString(text[pos:])
+	line.text = strings.TrimSpace(b.String())
+	sp.lines = append(sp.lines, line)
+}
+
+// Reads the <speaker:X> and <side:X> tokens at the start of a Dialogue text, which apply to the whole text.
+func dialogueTextHead(text string) (speaker, side int32, rest, misplaced string) {
+	head := func(key string, tagSide int, val string, hasVal bool) ([]interface{}, bool) {
+		v := speechNums(val, hasVal, 1)
+		return v, tagSide == -1 && v != nil && (key == "speaker" || key == "side")
+	}
+	pos, inHead := 0, true
+	for _, match := range speechTagRe.FindAllStringIndex(text, -1) {
+		content := text[match[0]+1 : match[1]-1]
+		token, ok := parseSpeechTag(content, head)
+		if token.param != "speaker" && token.param != "side" {
+			inHead = false
+			continue
+		}
+		inHead = inHead && ok && strings.TrimSpace(text[pos:match[0]]) == ""
+		n := int32(0)
+		if inHead {
+			v, _ := token.value[0].(float32)
+			n = int32(v)
+		}
+		switch {
+		case inHead && token.param == "speaker" && speaker == 0 && n >= 1:
+			speaker = n
+		case inHead && token.param == "side" && side == 0 && (n == 1 || n == 2):
+			side = n
+		default:
+			inHead = false
+			if misplaced == "" {
+				misplaced = content
+			}
+			continue
+		}
+		pos = match[1]
+	}
+	return speaker, side, text[pos:], misplaced
+}
+
+// Returns the line being typed, or nil after the last one
+func (sp *MotifSpeech) line() *SpeechLine {
+	if sp.lineNo >= len(sp.lines) {
+		return nil
+	}
+	return &sp.lines[sp.lineNo]
+}
+
+func (sp *MotifSpeech) done() bool {
+	return sp.lineNo >= len(sp.lines)
+}
+
+func (sp *MotifSpeech) onLastLine() bool {
+	return sp.lineNo == len(sp.lines)-1
+}
+
+// Number of characters typed so far in the current line
+func (sp *MotifSpeech) typedLen() int {
+	line := sp.line()
+	if line == nil {
+		return 0
+	}
+	return Min(line.typedCnt, utf8.RuneCountInString(line.text))
+}
+
+// True while the current line is being typed, used for talking portraits
+func (sp *MotifSpeech) talking() bool {
+	return sp.line() != nil && !sp.fullyRendered && sp.wait == 0
+}
+
+func (sp *MotifSpeech) advance() {
+	sp.lineNo++
+	sp.fullyRendered = false
+	sp.switchCounter = 0
+	sp.wait = 0
+	sp.charDelayCounter = 0
+}
+
+// Types the current line and applies its tokens. screen applies the screen's own tokens.
+// Skip shows the rest of the line, or moves to the next line if it's already fully shown.
+func (sp *MotifSpeech) step(delay float32, switchTime int32, skip bool, screen func(SpeechToken) bool) bool {
+	line := sp.line()
+	if line == nil {
+		return false
+	}
+	prevFullyRendered := sp.fullyRendered
+
+	if skip {
+		if sp.fullyRendered {
+			sp.advance()
+			return true
+		}
+		line.typedCnt = utf8.RuneCountInString(line.text)
+		sp.skipping = true
+		sp.skipPending = true
+		sp.fullyRendered = true
+		sp.switchCounter = 0
+		sp.wait = 0
+	}
+
+	if sp.wait > 0 {
+		sp.wait--
+	} else if !sp.fullyRendered {
+		StepTypewriter(line.text, &line.typedCnt, &sp.charDelayCounter, &sp.fullyRendered, delay)
+	}
+
+	// Apply the tokens of every revealed character. Tokens that return false stay and apply again
+	for i := 0; i <= sp.typedLen(); i++ {
+		tokens := line.tokens[i]
+		for idx := len(tokens) - 1; idx >= 0; idx-- {
+			if sp.applyToken(line, tokens[idx], screen) {
+				tokens = SliceDelete(tokens, idx)
+			}
+		}
+		if len(tokens) > 0 {
+			line.tokens[i] = tokens
+		} else {
+			delete(line.tokens, i)
+		}
+	}
+	sp.skipping = false
+
+	if sp.typedLen() >= utf8.RuneCountInString(line.text) && !prevFullyRendered {
+		sp.fullyRendered = true
+		sp.switchCounter = 0
+	}
+	if sp.fullyRendered && sp.wait <= 0 && switchTime >= 0 {
+		sp.switchCounter++
+		if sp.switchCounter >= int(switchTime) {
+			sp.advance()
+			return true
+		}
+	}
+	return false
+}
+
+// Applies a shared token, or passes it to the screen. Returns true if the token should be removed
+func (sp *MotifSpeech) applyToken(line *SpeechLine, token SpeechToken, screen func(SpeechToken) bool) bool {
+	switch token.param {
+	case "clear":
+		line.text = ""
+		return false
+	case "wait":
+		v, _ := token.value[0].(float32)
+		sp.wait = int(v)
+		return true
+	case "cue":
+		// Skipped text skips its cues too
+		if !sp.skipping {
+			cue, _ := token.value[0].(string)
+			sp.cues = append(sp.cues, cue)
+		}
+		return true
+	}
+	return screen(token)
+}
+
+// Reports the next reached cue and any skip. Runs once per frame after the screen's step,
+// so character code sees each for one frame
+func (sp *MotifSpeech) report() {
+	sp.cue = ""
+	if len(sp.cues) > 0 {
+		sp.cue = sp.cues[0]
+		sp.cues = sp.cues[1:]
+	}
+	sp.skipped = sp.skipPending
+	sp.skipPending = false
+}
+
+// Values for the DialogueVar trigger. A nil speech means no dialogue or victory quote is shown
+func (sp *MotifSpeech) varCue() string {
+	if sp == nil {
+		return ""
+	}
+	return sp.cue
+}
+
+func (sp *MotifSpeech) varLine() int32 {
+	if sp == nil || sp.done() {
+		return 0
+	}
+	return int32(sp.lineNo + 1)
+}
+
+func (sp *MotifSpeech) varSide() int32 {
+	if line := sp.lineOrNil(); line != nil && line.side > 0 {
+		return int32(line.side)
+	}
+	return 0
+}
+
+func (sp *MotifSpeech) varPlayerID() int32 {
+	if line := sp.lineOrNil(); line != nil && validPlayerNo(line.pn) {
+		return sys.chars[line.pn-1][0].id
+	}
+	return -1
+}
+
+func (sp *MotifSpeech) varSkipped() bool {
+	return sp != nil && sp.skipped
+}
+
+func (sp *MotifSpeech) lineOrNil() *SpeechLine {
+	if sp == nil {
+		return nil
+	}
+	return sp.line()
+}
+
+// The speech DialogueVar reads: the dialogue, or the victory quotes
+func (m *Motif) speech() *MotifSpeech {
+	if m.di.active {
+		return &m.di.speech
+	}
+	if m.vi.active {
+		return &m.vi.speech
+	}
+	return nil
 }
 
 // Returns true if pn refers to an existing character entry.
-func (di *MotifDialogue) isValidPlayerNo(pn int) bool {
+func validPlayerNo(pn int) bool {
 	if pn < 1 || pn > len(sys.chars) {
 		return false
 	}
 	return len(sys.chars[pn-1]) > 0
 }
 
-func (di *MotifDialogue) dialogueRedirection(redirect string) int {
-	var redirection, val string
-	if parts := strings.SplitN(redirect, "(", 2); len(parts) == 2 {
-		redirection = strings.ToLower(strings.TrimSpace(parts[0]))
-		val = strings.TrimSpace(strings.TrimSuffix(parts[1], ")"))
-	} else {
-		redirection = strings.ToLower(strings.TrimSpace(redirect))
+// Dialogue tokens, besides the shared ones
+func (di *MotifDialogue) parseTag(key string, side int, val string, hasVal bool) ([]interface{}, bool) {
+	if side != 1 && side != 2 {
+		return nil, false
 	}
-	switch redirection {
-	case "self":
-		return di.char.playerNo + 1
-	case "playerno":
-		pn := int(Atoi(val))
-		if pn >= 1 && pn <= len(sys.chars) && len(sys.chars[pn-1]) > 0 {
-			return pn
-		}
-	case "partner":
-		if val == "" {
-			val = "0"
-		}
-		partnerNum := Atoi(val)
-		if partner := di.char.partner(partnerNum, true); partner != nil {
-			return partner.playerNo + 1
-		}
-	case "enemy":
-		if val == "" {
-			val = "0"
-		}
-		enemyNum := Atoi(val)
-		if enemy := di.char.enemy(enemyNum); enemy != nil {
-			return enemy.playerNo + 1
-		}
-	case "enemyname":
-		for i := int32(0); i < di.char.numEnemy(); i++ {
-			if enemy := di.char.enemy(i); enemy != nil {
-				if strings.EqualFold(enemy.name, val) {
-					return enemy.playerNo + 1
-				}
-			}
-		}
-	case "partnername":
-		for i := int32(0); i < di.char.numPartner(); i++ {
-			if partner := di.char.partner(i, false); partner != nil {
-				if strings.EqualFold(partner.name, val) {
-					return partner.playerNo + 1
-				}
-			}
-		}
-	default:
+	switch key {
+	case "name":
+		return []interface{}{val}, hasVal
+	case "face.anim", "face.active.anim":
+		v := speechNums(val, hasVal, 1)
+		return v, v != nil
+	case "face.spr", "face.active.spr":
+		v := speechNums(val, hasVal, 2)
+		return v, v != nil
 	}
-	return -1
+	return nil, false
 }
 
-func (di *MotifDialogue) parseTag(tag string) []DialogueToken {
-	tag = strings.TrimSpace(tag)
-	pOnlyRe := regexp.MustCompile(`(?i)^p(\d+)$`)
-	if pOnlyRe.MatchString(tag) {
-		matches := pOnlyRe.FindStringSubmatch(tag)
-		if len(matches) == 2 {
-			pnValue := int(Atoi(matches[1]))
-			return []DialogueToken{{
-				param: "p",
-				side:  -1,
-				pn:    pnValue,
-			}}
-		}
-	}
-	equalIndex := strings.Index(tag, "=")
-	if equalIndex == -1 {
-		return nil
-	}
-	paramPart := strings.TrimSpace(tag[:equalIndex])
-	valuePart := strings.TrimSpace(tag[equalIndex+1:])
-	side := -1
-	param := paramPart
-	redirection := ""
-	pn := -1
-	numValues := []interface{}{}
-	pPrefixRe := regexp.MustCompile(`(?i)^p(\d+)([a-zA-Z]+)$`)
-	if pPrefixRe.MatchString(paramPart) {
-		subMatches := pPrefixRe.FindStringSubmatch(paramPart)
-		if len(subMatches) == 3 {
-			side = int(Atoi(subMatches[1]))
-			param = subMatches[2]
-		}
-	}
-	param = strings.ToLower(strings.TrimSpace(param))
-	parts := strings.Split(valuePart, ",")
-	if len(parts) > 0 {
-		head := strings.TrimSpace(parts[0])
-		parts[0] = head
-		if !IsInt(head) {
-			redirection = head
-			parts = parts[1:]
-		}
-		for _, p := range parts {
-			p = strings.TrimSpace(p)
-			if IsNumeric(p) {
-				numValues = append(numValues, float32(Atof(p)))
-			} else {
-				numValues = append(numValues, p)
-			}
-		}
-		pn = di.dialogueRedirection(redirection)
-	}
-	return []DialogueToken{{
-		param:       param,
-		side:        side,
-		redirection: redirection,
-		pn:          pn,
-		value:       numValues,
-	}}
-}
-
-func (di *MotifDialogue) parseLine(line string) DialogueParsedLine {
-	side := 1
-	re := regexp.MustCompile(`<([^>]+)>`)
-	var finalText strings.Builder
-	tokensMap := make(map[int][]DialogueToken)
-	offset := 0
-	pos := 0
-	matches := re.FindAllStringIndex(line, -1)
-	for _, match := range matches {
-		startIdx := match[0]
-		endIdx := match[1]
-		if startIdx > pos {
-			substr := line[pos:startIdx]
-			finalText.WriteString(substr)
-			offset += utf8.RuneCountInString(substr)
-		}
-		tokenContent := line[startIdx+1 : endIdx-1]
-		parsedTokens := di.parseTag(tokenContent)
-		if len(parsedTokens) == 1 && parsedTokens[0].param == "p" && parsedTokens[0].pn != -1 {
-			side = parsedTokens[0].pn
-		} else {
-			for _, tkn := range parsedTokens {
-				tokensMap[offset] = append(tokensMap[offset], tkn)
-			}
-		}
-		pos = endIdx
-	}
-	if pos < len(line) {
-		substr := line[pos:]
-		finalText.WriteString(substr)
-		offset += utf8.RuneCountInString(substr)
-	}
-	return DialogueParsedLine{
-		side:     side,
-		text:     strings.TrimSpace(finalText.String()),
-		tokens:   tokensMap,
-		typedCnt: 0,
-	}
-}
-
-func (di *MotifDialogue) parseAll(lines []string) []DialogueParsedLine {
-	var result []DialogueParsedLine
-	for _, line := range lines {
-		parsedLine := di.parseLine(line)
-		result = append(result, parsedLine)
-	}
-	return result
-}
-
-func (di *MotifDialogue) preprocessNames(lines []string) []string {
-	result := make([]string, len(lines))
-	nameRe := regexp.MustCompile(`(?i)<(displayname|name)=([^>]+)>`)
-	for i, line := range lines {
-		newLine := line
-		for {
-			loc := nameRe.FindStringSubmatchIndex(newLine)
-			if loc == nil {
-				break
-			}
-			fullMatch := newLine[loc[0]:loc[1]]
-			paramType := strings.ToLower(newLine[loc[2]:loc[3]])
-			redirectionValue := newLine[loc[4]:loc[5]]
-			resolvedPn := di.dialogueRedirection(redirectionValue)
-			replacementText := ""
-			if resolvedPn != -1 {
-				if paramType == "displayname" {
-					replacementText = sys.chars[resolvedPn-1][0].gi().displayname
-				} else {
-					replacementText = sys.chars[resolvedPn-1][0].name
-				}
-			}
-			newLine = strings.Replace(newLine, fullMatch, replacementText, 1)
-		}
-		result[i] = newLine
-	}
-	return result
-}
-
-func (di *MotifDialogue) getDialogueLines() ([]string, int, error) {
+func (di *MotifDialogue) getDialogueLines() ([]DialogueLine, int, error) {
 	pn := sys.dialogueForce
 	if pn != 0 && (pn < 1 || pn > MaxSimul*2+MaxAttachedChar) {
 		return nil, 0, fmt.Errorf("invalid player number: %v", pn)
@@ -4420,11 +4572,9 @@ func (di *MotifDialogue) getDialogueLines() ([]string, int, error) {
 			pn = validPlayers[idx]
 		}
 	}
-	lines := []string{}
+	var lines []DialogueLine
 	if pn >= 1 && pn <= len(sys.chars) && len(sys.chars[pn-1]) > 0 {
-		for _, line := range sys.chars[pn-1][0].dialogue {
-			lines = append(lines, line)
-		}
+		lines = append(lines, sys.chars[pn-1][0].dialogue...)
 	}
 	return lines, pn, nil
 }
@@ -4434,17 +4584,13 @@ func (di *MotifDialogue) reset(m *Motif) {
 	di.active = false
 	di.initialized = false
 	di.counter = 0
-	di.textNum = 0
-	di.wait = 0
-	di.lineFullyRendered = false
-	di.charDelayCounter = 0
-	di.switchCounter = 0
+	di.speech.reset()
 	di.endCounter = 0
 	di.activeSide = -1
 	di.talkingSide = 0
-	di.parsed = nil
 	di.atMatchEnd = false
 	di.matchEndDone = false
+	di.sidePn = [2]int{-1, -1}
 
 	m.DialogueInfo.P1.Bg.AnimData.Reset()
 	m.DialogueInfo.P2.Bg.AnimData.Reset()
@@ -4490,69 +4636,77 @@ func (di *MotifDialogue) clear(m *Motif) {
 	}
 }
 
+// Before anyone speaks, side 1 shows the owner and side 2 its first speaker, or else the owner's first enemy
 func (di *MotifDialogue) initDefaults(m *Motif) {
 	if di.char == nil {
 		return
 	}
-
-	selfPn := di.dialogueRedirection("self")
-	enemyPn := di.dialogueRedirection("enemy")
-
-	setSide := func(side int, pn int) {
-		if pn <= 0 || !di.isValidPlayerNo(pn) {
+	di.setSidePlayer(m, 1, di.char.playerNo+1)
+	for _, line := range di.speech.lines {
+		if line.side == 2 {
+			di.setSidePlayer(m, 2, line.pn)
 			return
 		}
+	}
+	if enemy := di.char.enemy(0); enemy != nil {
+		di.setSidePlayer(m, 2, enemy.playerNo+1)
+	}
+}
 
-		// Default face (same as pXface); "side" must be 1 or 2.
-		var faceCfg *struct {
-			AnimationCharProperties
-			Active AnimationCharProperties `ini:"active"`
-		}
-		if side == 1 {
-			faceCfg = &m.DialogueInfo.P1.Face
-		} else if side == 2 {
-			faceCfg = &m.DialogueInfo.P2.Face
-		} else {
-			return
-		}
+// Shows a player on a side, with that player's default face and name
+func (di *MotifDialogue) setSidePlayer(m *Motif, side int, pn int) {
+	if (side != 1 && side != 2) || !validPlayerNo(pn) {
+		return
+	}
+	di.sidePn[side-1] = pn
+	props := di.sideProps(m, side)
+	faceCfg := &props.Face
 
-		// Default face: the first anim or spr found.
-		for _, p := range portraitLookups(faceCfg.Anim, faceCfg.Spr) {
-			grp, idx := int(p[0]), int(p[1])
-			if anim := di.setFace(m, side, pn, grp, idx); anim != nil {
-				if side == 1 {
-					m.DialogueInfo.P1.Face.AnimData = anim
-				} else if side == 2 {
-					m.DialogueInfo.P2.Face.AnimData = anim
-				}
-				di.faceParams[side-1] = FaceParams{grp: grp, idx: idx, pn: pn}
-				break
-			}
-		}
+	// The previous player's faces must not stay if the new one has none
+	di.hideFace(m, side, false)
+	di.hideFace(m, side, true)
 
-		// Default active face (same as <pXfaceactive>)
-		for _, p := range portraitLookups(faceCfg.Active.Anim, faceCfg.Active.Spr) {
-			if anim := di.setFaceActive(m, side, pn, int(p[0]), int(p[1])); anim != nil {
-				if side == 1 {
-					m.DialogueInfo.P1.Face.Active.AnimData = anim
-				} else if side == 2 {
-					m.DialogueInfo.P2.Face.Active.AnimData = anim
-				}
-				break
-			}
-		}
-
-		// Default name (equivalent to <pXname=...>)
-		name := sys.chars[pn-1][0].gi().displayname
-		if side == 1 {
-			m.DialogueInfo.P1.Name.TextSpriteData.text = name
-		} else if side == 2 {
-			m.DialogueInfo.P2.Name.TextSpriteData.text = name
+	// Default face: the first anim or spr found
+	for _, p := range portraitLookups(faceCfg.Anim, faceCfg.Spr) {
+		grp, idx := int(p[0]), int(p[1])
+		if anim := di.setFace(m, side, pn, grp, idx); anim != nil {
+			faceCfg.AnimData = anim
+			di.faceParams[side-1] = FaceParams{grp: grp, idx: idx, pn: pn}
+			break
 		}
 	}
 
-	setSide(1, selfPn)
-	setSide(2, enemyPn)
+	// Default active face
+	for _, p := range portraitLookups(faceCfg.Active.Anim, faceCfg.Active.Spr) {
+		if anim := di.setFaceActive(m, side, pn, int(p[0]), int(p[1])); anim != nil {
+			faceCfg.Active.AnimData = anim
+			break
+		}
+	}
+
+	props.Name.TextSpriteData.text = sys.chars[pn-1][0].gi().displayname
+}
+
+func (di *MotifDialogue) sideProps(m *Motif, side int) *PlayerDialogueProperties {
+	if side == 2 {
+		return &m.DialogueInfo.P2
+	}
+	return &m.DialogueInfo.P1
+}
+
+// Stops drawing a side's face, or its talking variant
+func (di *MotifDialogue) hideFace(m *Motif, side int, active bool) {
+	face := &di.sideProps(m, side).Face
+	if active {
+		if face.Active.AnimData != nil {
+			face.Active.AnimData.anim = nil
+		}
+		return
+	}
+	if face.AnimData != nil {
+		face.AnimData.anim = nil
+	}
+	di.faceParams[side-1] = FaceParams{grp: -1, idx: -1, pn: -1}
 }
 
 func (di *MotifDialogue) init(m *Motif, matchEnd bool) {
@@ -4572,8 +4726,25 @@ func (di *MotifDialogue) init(m *Motif, matchEnd bool) {
 	lines, pn, _ := di.getDialogueLines()
 	di.char = sys.chars[pn-1][0]
 
-	lines = di.preprocessNames(lines)
-	di.parsed = di.parseAll(lines)
+	// Each text goes on its side, or else its speaker's side: 1 for the owner's team, 2 for the other team
+	for _, line := range lines {
+		speaker := di.char
+		if line.speaker >= 0 {
+			if c := sys.playerID(line.speaker); c != nil {
+				speaker = sys.chars[c.playerNo][0]
+			} else {
+				sys.appendToConsole(di.char.warn() + fmt.Sprintf("Dialogue: speaker ID %v not found, using the player who set the dialogue", line.speaker))
+			}
+		}
+		side := int(line.side)
+		if side != 1 && side != 2 {
+			side = 1
+			if speaker.teamside != di.char.teamside {
+				side = 2
+			}
+		}
+		di.speech.add(line.text, speaker.playerNo+1, side, di.parseTag)
+	}
 
 	di.initDefaults(m)
 
@@ -4590,29 +4761,6 @@ func (di *MotifDialogue) finish(m *Motif) {
 		di.atMatchEnd = false
 		if !sys.fightScreen.round.fadeOut.isActive() {
 			sys.fightScreen.round.fadeOut.init(sys.fightScreen.round.fadeOut, false)
-		}
-	}
-}
-
-// Checks and applies tokens at the current typed length in the text.
-func (di *MotifDialogue) applyTokens(m *Motif, line *DialogueParsedLine) {
-	typedLen := int(line.typedCnt)
-	runeCount := utf8.RuneCountInString(line.text)
-	if typedLen > runeCount {
-		typedLen = runeCount
-	}
-
-	for i := 0; i <= typedLen; i++ {
-		if tokenList, exists := line.tokens[i]; exists && len(tokenList) > 0 {
-			for idx := len(tokenList) - 1; idx >= 0; idx-- {
-				token := tokenList[idx]
-				applied := di.applyToken(m, line, token, i)
-				if applied {
-					// remove token
-					tokenList = SliceDelete(tokenList, idx)
-				}
-			}
-			line.tokens[i] = tokenList
 		}
 	}
 }
@@ -4738,213 +4886,53 @@ func (di *MotifDialogue) setFace(m *Motif, side, pn, grp, idx int) *Anim {
 	return di.buildFaceAnim(m, side, pn, grp, idx, faceCfg)
 }
 
-// Handles the application of a single DialogueToken.
-// Returns true if the token should be removed after application.
-func (di *MotifDialogue) applyToken(m *Motif, line *DialogueParsedLine, token DialogueToken, index int) bool {
-	switch token.param {
-	case "clear":
-		line.text = ""
-	case "wait":
-		if len(token.value) > 0 {
-			if waitFrames, ok := token.value[0].(float32); ok {
-				di.wait = int(waitFrames)
-			}
-		}
-		return true
-	case "face":
-		if token.side == 1 || token.side == 2 {
-			if len(token.value) >= 1 {
-				if v1, ok := token.value[0].(float32); ok {
-					grp := int(v1)
-					idx := -1
-					if len(token.value) >= 2 {
-						if v2, ok := token.value[1].(float32); ok {
-							idx = int(v2)
-						}
-					}
-					cur := &di.faceParams[token.side-1]
-					if cur.pn != token.pn || cur.grp != grp || cur.idx != idx {
-						if anim := di.setFace(m, token.side, token.pn, grp, idx); anim != nil {
-							if token.side == 1 {
-								m.DialogueInfo.P1.Face.AnimData = anim
-							} else if token.side == 2 {
-								m.DialogueInfo.P2.Face.AnimData = anim
-							}
-							cur.pn = token.pn
-							cur.grp = grp
-							cur.idx = idx
-						}
-					}
-				}
-			}
-		}
-		return true
-	case "faceactive":
-		if token.side == 1 || token.side == 2 {
-			if len(token.value) >= 1 {
-				if v1, ok := token.value[0].(float32); ok {
-					grp := int(v1)
-					idx := -1
-					if len(token.value) >= 2 {
-						if v2, ok := token.value[1].(float32); ok {
-							idx = int(v2)
-						}
-					}
-					if anim := di.setFaceActive(m, token.side, token.pn, grp, idx); anim != nil {
-						if token.side == 1 {
-							m.DialogueInfo.P1.Face.Active.AnimData = anim
-						} else if token.side == 2 {
-							m.DialogueInfo.P2.Face.Active.AnimData = anim
-						}
-					}
-				}
-			}
-		}
-		return true
-	case "name":
-		// 1) If we have a valid player number, use that character's display name.
-		if token.pn != -1 && di.isValidPlayerNo(token.pn) {
-			name := sys.chars[token.pn-1][0].gi().displayname
-			if token.side == 1 {
-				m.DialogueInfo.P1.Name.TextSpriteData.text = name
-			} else if token.side == 2 {
-				m.DialogueInfo.P2.Name.TextSpriteData.text = name
-			}
-			return true
-		}
-
-		// 2) Otherwise, try to use an explicit string value from the token.
-		var name string
-		if len(token.value) > 0 {
-			if v, ok := token.value[0].(string); ok {
-				name = v
-			}
-		}
-
-		// 3) For tags like <p1name=name> parseTag puts the text into redirection and leaves value empty, so fall back to redirection if needed.
-		if name == "" {
-			name = strings.TrimSpace(token.redirection)
-		}
-		if name == "" {
-			return true
-		}
-		if token.side == 1 {
-			m.DialogueInfo.P1.Name.TextSpriteData.text = name
-		} else if token.side == 2 {
-			m.DialogueInfo.P2.Name.TextSpriteData.text = name
-		}
-		return true
-	case "sound":
-		if len(token.value) >= 2 {
-			if !di.isValidPlayerNo(token.pn) {
-				return true
-			}
-			params := newPlaySndParams()
-			c := sys.chars[token.pn-1][0]
-			params.sourceID = c.id
-			params.localScale = c.localscl
-			params.log = false
-
-			if v1, ok1 := token.value[0].(float32); ok1 {
-				params.group = int32(v1)
-				if v2, ok2 := token.value[1].(float32); ok2 {
-					params.number = int32(v2)
-					if len(token.value) >= 3 {
-						if v3, ok3 := token.value[2].(float32); ok3 {
-							params.volume = int32(v3)
-						}
-					}
-				}
-			}
-
-			// Loop logic (currently unused since all loop variables remain at defaults)
-			// if lc == 0 {
-			// if lp {
-			// params.loopCount = -1
-			// } else {
-			// params.loopCount = 0
-			// }
-			// } else {
-			// params.loopCount = lc
-			// }
-
-			c.playSound(params)
-		}
-		return true
-	case "anim":
-		if len(token.value) >= 1 {
-			if !di.isValidPlayerNo(token.pn) {
-				return true
-			}
-			if v, ok := token.value[0].(float32); ok {
-				animNo := int32(v)
-				if sys.chars[token.pn-1][0].selfAnimExist(BytecodeInt(animNo)) == BytecodeBool(true) {
-					sys.chars[token.pn-1][0].changeAnim(animNo, token.pn-1, -1, "")
-				}
-			}
-		}
-		return true
-	case "state":
-		if len(token.value) >= 1 {
-			if !di.isValidPlayerNo(token.pn) {
-				return true
-			}
-			if v, ok := token.value[0].(float32); ok {
-				stateNo := int32(v)
-				if stateNo == -1 {
-					for _, ch := range sys.chars[token.pn-1] {
-						ch.setSCF(SCF_disabled, true)
-					}
-				} else if sys.chars[token.pn-1][0].selfStatenoExist(BytecodeInt(stateNo)) == BytecodeBool(true) {
-					for _, ch := range sys.chars[token.pn-1] {
-						if ch.scf(SCF_disabled) {
-							ch.setSCF(SCF_disabled, false)
-						}
-					}
-					sys.chars[token.pn-1][0].changeState(int32(stateNo), -1, -1, "")
-				}
-			}
-			return true
-		}
-		return true
-	case "map":
-		if len(token.value) >= 2 {
-			if !di.isValidPlayerNo(token.pn) {
-				return true
-			}
-			mapName, ok1 := token.value[0].(string)
-			if !ok1 {
-				return false
-			}
-			// Typed from the token: numeric values stay numeric, strings are stored as text
-			var mv TypedValue
-			switch v := token.value[1].(type) {
-			case float32:
-				mv = TypedValue{Type: VT_Float, Num: float64(v)}
-			case string:
-				mv = TypedValue{Type: VT_String, Str: v}
-			default:
-				return false
-			}
-			mapOp := int32(0)
-			if len(token.value) >= 3 {
-				if op, ok3 := token.value[2].(string); ok3 && op == "add" {
-					mapOp = 1
-				}
-			}
-			sys.chars[token.pn-1][0].mapSetValue(mapName, mv, mapOp)
-		}
-		return true
-	default:
-		// Unrecognized token parameter.
+// Applies a dialogue token. Returns true if the token should be removed
+func (di *MotifDialogue) applyToken(m *Motif, token SpeechToken) bool {
+	num := func(i int) int {
+		v, _ := token.value[i].(float32)
+		return int(v)
 	}
-	return false
+	switch token.param {
+	case "name":
+		name, _ := token.value[0].(string)
+		di.sideProps(m, token.side).Name.TextSpriteData.text = name
+	case "face.spr", "face.anim":
+		grp, idx := num(0), -1
+		if token.param == "face.spr" {
+			idx = num(1)
+		}
+		pn := di.sidePn[token.side-1]
+		if grp < 0 {
+			di.hideFace(m, token.side, false)
+			return true
+		}
+		cur := &di.faceParams[token.side-1]
+		if cur.pn != pn || cur.grp != grp || cur.idx != idx {
+			if anim := di.setFace(m, token.side, pn, grp, idx); anim != nil {
+				di.sideProps(m, token.side).Face.AnimData = anim
+				*cur = FaceParams{grp: grp, idx: idx, pn: pn}
+			}
+		}
+	case "face.active.spr", "face.active.anim":
+		grp, idx := num(0), -1
+		if token.param == "face.active.spr" {
+			idx = num(1)
+		}
+		if grp < 0 {
+			di.hideFace(m, token.side, true)
+			return true
+		}
+		if anim := di.setFaceActive(m, token.side, di.sidePn[token.side-1], grp, idx); anim != nil {
+			di.sideProps(m, token.side).Face.Active.AnimData = anim
+		}
+	}
+	return true
 }
 
 // Processes dialogue state each frame, handling timing, skipping, cancel, wrapping, etc.
 func (di *MotifDialogue) step(m *Motif) {
 	// If we have no lines, do nothing
-	if len(di.parsed) == 0 {
+	if len(di.speech.lines) == 0 {
 		di.finish(m)
 		return
 	}
@@ -4970,7 +4958,8 @@ func (di *MotifDialogue) step(m *Motif) {
 	}
 
 	// Check if we've gone past all lines
-	if di.textNum >= len(di.parsed) {
+	currentLine := di.speech.line()
+	if currentLine == nil {
 		// If we haven't started EndCounter yet, do so
 		if di.endCounter == 0 {
 			di.endCounter = int(m.DialogueInfo.EndTime)
@@ -4987,97 +4976,33 @@ func (di *MotifDialogue) step(m *Motif) {
 		di.counter++
 		return
 	}
-
-	// We have a valid line to render
-	currentLine := &di.parsed[di.textNum]
 	di.activeSide = currentLine.side
-	prevLineFullyRendered := di.lineFullyRendered
+	// A new speaker on a side brings their own face and name
+	if currentLine.pn != di.sidePn[currentLine.side-1] {
+		di.setSidePlayer(m, currentLine.side, currentLine.pn)
+	}
 
-	// Handle "skip" key (only after SkipTime)
-	if di.counter >= m.DialogueInfo.SkipTime {
-		if sys.uiRawInput(m.DialogueInfo.Skip.Key, -1) {
-			if !di.lineFullyRendered {
-				currentLine.typedCnt = utf8.RuneCountInString(currentLine.text)
-				di.lineFullyRendered = true
-				di.switchCounter = 0
-				di.wait = 0
-			} else {
-				// If line is already fully rendered => move to next line
-				di.advanceLine(m)
-				return
-			}
+	charDelay := float32(di.sideProps(m, currentLine.side).Text.TextDelay)
+	skip := di.counter >= m.DialogueInfo.SkipTime && sys.uiRawInput(m.DialogueInfo.Skip.Key, -1)
+	side := currentLine.side
+	if di.speech.step(charDelay, m.DialogueInfo.SwitchTime, skip, func(t SpeechToken) bool { return di.applyToken(m, t) }) {
+		// The next line replaces the text if it's on the same side. The other side keeps its text
+		if next := di.speech.line(); next != nil && next.side == side {
+			di.sideProps(m, side).Text.TextSpriteData.text = ""
 		}
+		return
 	}
 
-	// Determine the per-character delay for this side
-	var charDelay float32
-	if currentLine.side == 1 {
-		charDelay = float32(m.DialogueInfo.P1.Text.TextDelay)
-	} else if currentLine.side == 2 {
-		charDelay = float32(m.DialogueInfo.P2.Text.TextDelay)
-	} else {
-		charDelay = 1
-	}
+	text := di.sideProps(m, side).Text.TextSpriteData
+	text.wrapText(currentLine.text, di.speech.typedLen())
+	text.Update()
 
-	// Handle any explicit token-based wait
-	if di.wait > 0 {
-		di.wait--
-	} else if !di.lineFullyRendered {
-		// Otherwise, reveal letters one by one
-		StepTypewriter(
-			currentLine.text,
-			&currentLine.typedCnt,
-			&di.charDelayCounter,
-			&di.lineFullyRendered,
-			charDelay,
-		)
-	}
-
-	// Apply any tokens for newly revealed characters
-	di.applyTokens(m, currentLine)
-
-	// Clamp typedLen so it doesn't exceed the line length
-	typedLen := currentLine.typedCnt
-	runeCount := utf8.RuneCountInString(currentLine.text)
-	if typedLen > runeCount {
-		typedLen = runeCount
-	}
-
-	// If we've just finished the line
-	if typedLen >= runeCount && !prevLineFullyRendered {
-		di.lineFullyRendered = true // StepTypewriter already set this, but keep explicit.
-		di.switchCounter = 0
-	}
-
-	// If line is fully rendered, handle auto-switch after SwitchTime
-	if di.lineFullyRendered && di.wait <= 0 {
-		di.switchCounter++
-		if di.switchCounter >= int(m.DialogueInfo.SwitchTime) {
-			di.advanceLine(m)
-			return
-		}
-	}
-
-	if currentLine.side == 1 {
-		m.DialogueInfo.P1.Text.TextSpriteData.wrapText(currentLine.text, typedLen)
-		m.DialogueInfo.P1.Text.TextSpriteData.Update()
-	} else if currentLine.side == 2 {
-		m.DialogueInfo.P2.Text.TextSpriteData.wrapText(currentLine.text, typedLen)
-		m.DialogueInfo.P2.Text.TextSpriteData.Update()
-	}
-
-	// Decide who is "talking" this frame for portrait animation:
-	// - must be the current line's side
-	// - only while characters are still being revealed (line not fully rendered)
-	// - and no explicit <wait> is active.
+	// The current side is "talking" while its line is being typed, for portrait animation
 	prevTalkingSide := di.talkingSide
-	talkingSide := 0
-	if di.wait == 0 && !di.lineFullyRendered {
-		if currentLine.side == 1 || currentLine.side == 2 {
-			talkingSide = currentLine.side
-		}
+	di.talkingSide = 0
+	if di.speech.talking() {
+		di.talkingSide = side
 	}
-	di.talkingSide = talkingSide
 
 	// Update the active highlight for the current active side.
 	if di.activeSide == 1 {
@@ -5143,36 +5068,6 @@ func (di *MotifDialogue) step(m *Motif) {
 	di.counter++
 }
 
-// Moves to the next line, clearing or preserving text depending on side.
-func (di *MotifDialogue) advanceLine(m *Motif) {
-	// Clear text if next line uses the same side; preserve if different side
-	currentSide := -1
-	if di.textNum < len(di.parsed) {
-		currentSide = di.parsed[di.textNum].side
-	}
-
-	di.textNum++
-	if di.textNum < len(di.parsed) {
-		nextSide := di.parsed[di.textNum].side
-		if nextSide == currentSide {
-			// Same side => replace text with the new line, so clear now
-			if currentSide == 1 {
-				m.DialogueInfo.P1.Text.TextSpriteData.text = ""
-			} else if currentSide == 2 {
-				m.DialogueInfo.P2.Text.TextSpriteData.text = ""
-			}
-		}
-	} else {
-		// If we're out of lines, text is presumably done
-	}
-
-	// Reset state
-	di.lineFullyRendered = false
-	di.switchCounter = 0
-	di.wait = 0
-	di.charDelayCounter = 0
-}
-
 // Renders the dialogue on the screen based on the current state.
 func (di *MotifDialogue) draw(m *Motif, layerno int16) {
 	// BG
@@ -5180,7 +5075,7 @@ func (di *MotifDialogue) draw(m *Motif, layerno int16) {
 	m.DialogueInfo.P2.Bg.AnimData.Draw(layerno)
 
 	// If we haven't reached StartTime yet, or no lines, skip drawing text
-	if di.counter < m.DialogueInfo.StartTime || len(di.parsed) == 0 {
+	if di.counter < m.DialogueInfo.StartTime || len(di.speech.lines) == 0 {
 		return
 	}
 
@@ -6037,16 +5932,15 @@ func updateRowNameFromLetters(mo *Motif, row *rankingRow, letters []int) {
 }
 
 type MotifVictory struct {
-	enabled           bool
-	active            bool
-	initialized       bool
-	counter           int32
-	endTimer          int32
-	stateDone         bool
-	text              string
-	lineFullyRendered bool
-	charDelayCounter  int32
-	typedCnt          int
+	enabled     bool
+	active      bool
+	initialized bool
+	counter     int32
+	endTimer    int32
+	stateDone   bool
+	speech      MotifSpeech
+	speakerPn   int
+	slots       map[int]*PlayerVictoryProperties
 }
 
 // victoryEntry represents one slot to render on the victory screen
@@ -6063,9 +5957,9 @@ func (vi *MotifVictory) reset(m *Motif) {
 	vi.active = false
 	vi.initialized = false
 	vi.stateDone = false
-	vi.lineFullyRendered = false
-	vi.charDelayCounter = 0
-	vi.typedCnt = 0
+	vi.speech.reset()
+	vi.speakerPn = -1
+	vi.slots = nil
 	// Victory screen uses its own typewriter logic, so disable the internal TextSprite typing.
 	m.VictoryScreen.WinQuote.TextSpriteData.textDelay = 0
 	vi.endTimer = -1
@@ -6075,6 +5969,8 @@ func (vi *MotifVictory) reset(m *Motif) {
 func (vi *MotifVictory) clearProps(props *PlayerVictoryProperties) {
 	props.AnimData = NewAnim(nil, "")
 	props.Face2.AnimData = NewAnim(nil, "")
+	props.Active.AnimData = nil
+	props.Face2.Active.AnimData = nil
 	props.Name.TextSpriteData.text = ""
 }
 
@@ -6092,6 +5988,9 @@ func (vi *MotifVictory) clear(m *Motif) {
 func (vi *MotifVictory) getVictoryQuote(m *Motif, p *Char) string {
 	if p == nil || p.playerNo < 0 || p.playerNo >= len(sys.cgi) {
 		return m.VictoryScreen.WinQuote.Text
+	}
+	if p.winquoteText != "" {
+		return p.winquoteText
 	}
 	quoteIndex := int(p.winquote)
 	playerQuotes := sys.cgi[p.playerNo].quotes
@@ -6120,6 +6019,42 @@ func (vi *MotifVictory) getVictoryQuote(m *Motif, p *Char) string {
 		return playerQuotes[quoteIndex]
 	}
 	return m.VictoryScreen.WinQuote.Text
+}
+
+// Reports whether a winning teammate also shows their quotes. Their own VictoryQuote team setting wins,
+// then the leader's, then the screenpack's
+func (vi *MotifVictory) teamQuote(m *Motif, member, leader *Char) bool {
+	if member.winquoteTeam >= 0 {
+		return member.winquoteTeam != 0
+	}
+	if leader != nil && leader.winquoteTeam >= 0 {
+		return leader.winquoteTeam != 0
+	}
+	return m.VictoryScreen.WinQuote.Team.Enabled
+}
+
+// Victory screen tokens, besides the shared ones
+func (vi *MotifVictory) parseTag(key string, side int, val string, hasVal bool) ([]interface{}, bool) {
+	if side == -1 && key == "winname" && hasVal {
+		return []interface{}{val}, true
+	}
+	return nil, false
+}
+
+func (vi *MotifVictory) applyToken(m *Motif, token SpeechToken) bool {
+	if token.param == "winname" {
+		name, _ := token.value[0].(string)
+		m.VictoryScreen.WinName.TextSpriteData.text = name
+	}
+	return true
+}
+
+// Shows whose quote is typed: winname switches to their displayname
+func (vi *MotifVictory) setSpeaker(m *Motif, pn int) {
+	vi.speakerPn = pn
+	if validPlayerNo(pn) {
+		m.VictoryScreen.WinName.TextSpriteData.text = sys.chars[pn-1][0].gi().displayname
+	}
 }
 
 // Reconstructs the list of members to render for a side
@@ -6293,34 +6228,52 @@ func (vi *MotifVictory) applyEntry(dst *PlayerVictoryProperties, e victoryEntry,
 	mainSpacingY := float32(dst.Spacing[1]) * memberIdx
 	mainX := dst.Pos[0] + mainOffset[0] + mainSpacingX
 	mainY := dst.Pos[1] + mainOffset[1] + mainSpacingY
-	dst.AnimData = victoryPortraitAnim(
-		sc, e.cn, face,
-		targetAnim, targetSpr,
-		dst.Localcoord, dst.Layerno, dst.Facing,
-		mainScale, dst.Xshear, dst.Angle, dst.XAngle,
-		dst.YAngle, dst.Projection, dst.Focallength,
-		dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
-		dst.Window, mainX, mainY,
-		dst.ApplyPal || e.c == nil,
-		e.pal, faceBrightness, e.c,
-	)
+	mainAnim := func(portrait SelectPortrait, anims, sprs []int32) *Anim {
+		return victoryPortraitAnim(
+			sc, e.cn, portrait,
+			anims, sprs,
+			dst.Localcoord, dst.Layerno, dst.Facing,
+			mainScale, dst.Xshear, dst.Angle, dst.XAngle,
+			dst.YAngle, dst.Projection, dst.Focallength,
+			dst.Velocity, dst.MaxDist, dst.Accel, dst.Friction,
+			dst.Window, mainX, mainY,
+			dst.ApplyPal || e.c == nil,
+			e.pal, faceBrightness, e.c,
+		)
+	}
+	dst.AnimData = mainAnim(face, targetAnim, targetSpr)
 	// Face2
 	face2Offset, face2Scale := face2.transform(dst.Face2.Offset, dst.Face2.Scale)
 	face2SpacingX := float32(dst.Face2.Spacing[0]) * memberIdx
 	face2SpacingY := float32(dst.Face2.Spacing[1]) * memberIdx
 	face2X := dst.Pos[0] + face2Offset[0] + face2SpacingX
 	face2Y := dst.Pos[1] + face2Offset[1] + face2SpacingY
-	dst.Face2.AnimData = victoryPortraitAnim(
-		sc, e.cn, face2,
-		targetFace2Anim, targetFace2Spr,
-		dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
-		face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
-		dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
-		dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
-		dst.Face2.Window, face2X, face2Y,
-		dst.Face2.ApplyPal || e.c == nil,
-		e.pal, face2Brightness, e.c,
-	)
+	face2Anim := func(portrait SelectPortrait, anims, sprs []int32) *Anim {
+		return victoryPortraitAnim(
+			sc, e.cn, portrait,
+			anims, sprs,
+			dst.Face2.Localcoord, dst.Face2.Layerno, dst.Face2.Facing,
+			face2Scale, dst.Face2.Xshear, dst.Face2.Angle, dst.Face2.XAngle,
+			dst.Face2.YAngle, dst.Face2.Projection, dst.Face2.Focallength,
+			dst.Face2.Velocity, dst.Face2.MaxDist, dst.Face2.Accel, dst.Face2.Friction,
+			dst.Face2.Window, face2X, face2Y,
+			dst.Face2.ApplyPal || e.c == nil,
+			e.pal, face2Brightness, e.c,
+		)
+	}
+	dst.Face2.AnimData = face2Anim(face2, targetFace2Anim, targetFace2Spr)
+
+	// Active portraits, placed like the normal ones. Only winners speak
+	dst.Active.AnimData, dst.Face2.Active.AnimData = nil, nil
+	if isLoser || e.c == nil {
+		return
+	}
+	if animListSet(dst.Active.Anim) || len(sprList(dst.Active.Spr)) > 0 {
+		dst.Active.AnimData = mainAnim(SelectPortrait{}, dst.Active.Anim, dst.Active.Spr)
+	}
+	if animListSet(dst.Face2.Active.Anim) || len(sprList(dst.Face2.Active.Spr)) > 0 {
+		dst.Face2.Active.AnimData = face2Anim(SelectPortrait{}, dst.Face2.Active.Anim, dst.Face2.Active.Spr)
+	}
 }
 
 func (vi *MotifVictory) isEnabled() bool {
@@ -6366,8 +6319,12 @@ func (vi *MotifVictory) init(m *Motif) {
 	if m.VictoryScreen.KeepSide.Enabled && sys.winnerTeam() == 2 {
 		wSlots, lSlots = lSlots, wSlots
 	}
+	vi.slots = make(map[int]*PlayerVictoryProperties)
 	for i := 0; i < len(wEntries) && i < len(wSlots); i++ {
 		vi.applyEntry(wSlots[i], wEntries[i], false)
+		if wEntries[i].c != nil {
+			vi.slots[wEntries[i].c.playerNo+1] = wSlots[i]
+		}
 	}
 	for i := 0; i < len(lEntries) && i < len(lSlots); i++ {
 		vi.applyEntry(lSlots[i], lEntries[i], true)
@@ -6377,13 +6334,21 @@ func (vi *MotifVictory) init(m *Motif) {
 	if len(wEntries) > 0 {
 		leader = wEntries[0].c
 	}
-	vi.text = vi.getVictoryQuote(m, leader)
-
-	m.VictoryScreen.WinName.TextSpriteData.text = ""
+	// The leader's quotes first, then those of teammates who ran VictoryQuote, in team order
+	leaderPn := -1
 	if leader != nil {
-		// Displays only the winner’s name regardless of team side or player number
-		m.VictoryScreen.WinName.TextSpriteData.text = leader.gi().displayname
+		leaderPn = leader.playerNo + 1
 	}
+	vi.speech.add(vi.getVictoryQuote(m, leader), leaderPn, 0, vi.parseTag)
+	for _, e := range wEntries[Min(1, len(wEntries)):] {
+		if e.c != nil && e.c.winquoteSet && vi.teamQuote(m, e.c, leader) {
+			vi.speech.add(vi.getVictoryQuote(m, e.c), e.c.playerNo+1, 0, vi.parseTag)
+		}
+	}
+
+	// Displays only the speaking winner's name regardless of team side or player number
+	m.VictoryScreen.WinName.TextSpriteData.text = ""
+	vi.setSpeaker(m, leaderPn)
 	m.VictoryBgDef.BGDef.Reset()
 
 	if sys.winnerTeam() == 1 {
@@ -6452,7 +6417,6 @@ func (vi *MotifVictory) step(m *Motif) {
 	}
 	cancelPressed := sys.esc || sys.uiRawInput(m.VictoryScreen.Cancel.Key, -1)
 	skipPressed := sys.uiRawInput(m.VictoryScreen.Skip.Key, -1)
-	prevLineFullyRendered := vi.lineFullyRendered
 
 	m.VictoryScreen.P1.AnimData.Update(false)
 	m.VictoryScreen.P2.AnimData.Update(false)
@@ -6472,50 +6436,38 @@ func (vi *MotifVictory) step(m *Motif) {
 	m.VictoryScreen.P7.Face2.AnimData.Update(false)
 	m.VictoryScreen.P8.Face2.AnimData.Update(false)
 
-	// don't start processing the winquote until the global timer exceeds winquote.displaytime if it is set
-	// otherwise continue as normal
-	if (m.VictoryScreen.WinQuote.DisplayTime > 0 && vi.counter > m.VictoryScreen.WinQuote.DisplayTime) ||
-		(m.VictoryScreen.WinQuote.DisplayTime <= 0) {
-		// First press of Skip: fast-forward the text, but do NOT start fadeout yet.
-		if skipPressed && !prevLineFullyRendered {
-			totalRunes := utf8.RuneCountInString(vi.text)
-			vi.typedCnt = totalRunes
-			vi.lineFullyRendered = true
-			vi.charDelayCounter = 0
+	if slot := vi.slots[vi.speakerPn]; slot != nil {
+		for _, a := range []*Anim{slot.Active.AnimData, slot.Face2.Active.AnimData} {
+			if a != nil {
+				a.Update(false)
+			}
 		}
-
-		// While we haven't finished typing the quote, keep revealing characters
-		// regardless of the global time limit. Fadeout will only start once the
-		// line is fully rendered (see logic below).
-		if !vi.lineFullyRendered {
-			StepTypewriter(
-				vi.text,
-				&vi.typedCnt,
-				&vi.charDelayCounter,
-				&vi.lineFullyRendered,
-				float32(m.VictoryScreen.WinQuote.TextDelay),
-			)
-		}
-	} else if m.VictoryScreen.WinQuote.DisplayTime > 0 && vi.counter > m.VictoryScreen.WinQuote.DisplayTime {
-		vi.typedCnt = 0
-		vi.charDelayCounter = 0
-		vi.lineFullyRendered = false
 	}
 
-	// Clamp typedLen so it doesn't exceed the line length
-	totalRunes := utf8.RuneCountInString(vi.text)
-	typedLen := vi.typedCnt
-	if typedLen > totalRunes {
-		typedLen = totalRunes
+	// Don't start typing the quotes until the global timer exceeds winquote.displaytime, if it is set.
+	// Every quote but the last moves on by itself after winquote.switchtime
+	if m.VictoryScreen.WinQuote.DisplayTime <= 0 || vi.counter > m.VictoryScreen.WinQuote.DisplayTime {
+		switchTime := m.VictoryScreen.WinQuote.SwitchTime
+		if vi.speech.onLastLine() {
+			switchTime = -1
+		}
+		vi.speech.step(float32(m.VictoryScreen.WinQuote.TextDelay), switchTime, skipPressed,
+			func(t SpeechToken) bool { return vi.applyToken(m, t) })
 	}
 
-	m.VictoryScreen.WinQuote.TextSpriteData.wrapText(vi.text, typedLen)
+	// Keep showing the last quote after it's done
+	if line := vi.speech.line(); line != nil {
+		if line.pn != vi.speakerPn {
+			vi.setSpeaker(m, line.pn)
+		}
+		m.VictoryScreen.WinQuote.TextSpriteData.wrapText(line.text, vi.speech.typedLen())
+	}
 	m.VictoryScreen.WinQuote.TextSpriteData.Update()
 
-	// Decide when to start fadeout: Cancel key / Skip key / Time limit
+	// Decide when to start fadeout: Cancel key, skipping past the last quote, or the time limit once it's fully shown
 	if vi.endTimer == -1 {
-		userInterrupt := cancelPressed || (skipPressed && prevLineFullyRendered)
-		timeUp := vi.lineFullyRendered && vi.counter >= m.VictoryScreen.Time
+		userInterrupt := cancelPressed || vi.speech.done()
+		timeUp := vi.speech.onLastLine() && vi.speech.fullyRendered && vi.counter >= m.VictoryScreen.Time
 
 		if userInterrupt || timeUp {
 			startFadeOut(m.VictoryScreen.FadeOut.FadeData, m.fadeOut, false, m.fadePolicy)
@@ -6571,13 +6523,24 @@ func (vi *MotifVictory) draw(m *Motif, layerno int16) {
 	if layerno <= 1 {
 		m.VictoryBgDef.BGDef.Draw(int32(layerno), 0, 0, 1)
 	}
+	// The speaker's active portraits replace the normal ones while their quote is typed
+	activeSlot := vi.slots[vi.speakerPn]
+	if !vi.speech.talking() {
+		activeSlot = nil
+	}
+	face := func(normal, active *Anim, p *PlayerVictoryProperties) *Anim {
+		if p == activeSlot && active != nil && active.anim != nil {
+			return active
+		}
+		return normal
+	}
 	// Face2 portraits
 	for _, s := range slots {
-		s.p.Face2.AnimData.Draw(layerno)
+		face(s.p.Face2.AnimData, s.p.Face2.Active.AnimData, s.p).Draw(layerno)
 	}
 	// Face portraits
 	for _, s := range slots {
-		s.p.AnimData.Draw(layerno)
+		face(s.p.AnimData, s.p.Active.AnimData, s.p).Draw(layerno)
 	}
 	// Name
 	m.VictoryScreen.P1.Name.TextSpriteData.Draw(layerno)

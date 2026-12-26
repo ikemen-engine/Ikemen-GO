@@ -490,74 +490,223 @@ movecamera = 0
 
 ## <a name="new_dialogue">Dialogue</a>
 
-Assigns dialogue data to be displayed either right before the lifebar calls the fight during first round (last frame of  RoundState = 1) or at the last active frame of the final round (RoundState = 4, right before screen starts fading out). If more than 1 player calls this sctrl, who will end up initiating dialogue is chosen randomly.
+Sets up a dialogue between characters, shown in dialogue boxes defined by the screenpack. The dialogue starts right before the fight is called in round 1 (last frame of RoundState = 1), or after the final round ends (RoundState = 4, before the screen fades out). If more than one player has set up a dialogue, one of them is chosen at random.
+
+Each time the controller runs, it replaces the dialogue set up before by the same player.
 
 **Required parameters:**
 
-**textX = "*dialogue_info*" (string)**
-String containing information needed for displaying dialogue. There can be multiple *text* parameters assigned, each suffixed with numbers in ascending order. The parameter stores both text, as well as optional tokens (enclosed in <> brackets) for controlling other aspects of dialogue (listed below).
+**textX = "*text*" (string)**
+One text of the dialogue, typed out letter by letter. The texts are shown in order of *X*, starting from `text1`. The text can contain [tokens](#new_dialogue_tokens) that control the dialogue boxes. It's a string expression, so names and other values can be joined into it.
 
 **Optional parameters:**
 
+**speakerX = *player_id* (int)** (nightly build only)
+PlayerID of a player who takes part in the dialogue, for example `speaker1 = enemyNear, ID`. A text starting with `<speaker:X>` is said by that player. Texts without it are said by the player who ran the controller.
+
 **hidebars = *bars_flag* (int)**
-Set to nonzero to hide lifebars as soon as the sctrl is called (by default lifebar is hidden only when actual dialogue starts).
+Set to nonzero to hide the lifebars as soon as the controller runs. By default they are hidden only when the dialogue starts.
 
 **force = *force_flag* (int)**
-Set to nonzero to force dialogue start immediately, ignoring normal rules.
+Set to nonzero to start the dialogue right away, instead of waiting for round 1 or the end of the match.
 
-How the rendered dialogue will look like (positioning, default face sprites, background definition, default time between text etc.) is controlled by `[Dialogue Info]` screenpack parameters (refer to system.def distributed with engine for a working example). By default player who called the state controller will use screenpack parameters prefixed with *p1* and his *enemy(0)* will be assigned to use *p2* parameters (this is adjustable via text tokens).
+The look and timing of the dialogue come from the screenpack's `[Dialogue Info]` group. The dialogue has two sides, p1 and p2, using the `p1.` and `p2.` screenpack parameters. A text is shown on the p1 side if its speaker is on the team of the player who ran the controller, and on the p2 side otherwise, unless it starts with `<side:X>`. Each side shows the face and displayname of its latest speaker. Before anyone speaks, the p1 side shows the player who ran the controller, and the p2 side shows its first speaker, or else that player's first enemy. When the next text is on the same side, it replaces the previous text. When it's on the other side, the previous text stays shown.
 
-With appropriate screenpack parameters it's possible to skip to the next *text* parameter during dialogue via button press, without ending it all together. If this screenpack group is missing, dialogue won't be initiated at all (`enabled` parameter defaults to 0).
+### <a name="new_dialogue_tokens">Text tokens</a>
 
-**Optional text tokens**
+**Nightly build only:**
+Tokens use `:` instead of `=`, and the tokens that acted on players were removed. See [Updating to 1.1](Updating-to-1.1.md#char_sctrl_dialogue).
 
-Tokens prefixed with *pX* (where X is 1 or 2) refers to screenpack `[Dialogue Info]` parameters prefixed the same way. Some tokens accepts *redirection* argument that points to which player assets (sprite, sound, anim, state) should be used.
+Tokens go inside the text in `<>` brackets. `<speaker>` and `<side>` apply to the whole text, so they go at the start of it, before any other token or letter, and once each. The other tokens take effect when the typing reaches them. In tokens starting with `pX`, X is the side (1 or 2). They are named after the `[Dialogue Info]` parameters they change. `<wait>`, `<clear>` and `<cue>` also work in [VictoryQuote](State-controllers-(changed).md#changed_victoryquote_text) texts.
 
-Following redirection are supported:
-- `self`: redirects to player that called the sctrl
-- `playerno(X)`: redirects to [playerno](Triggers-(new).md#new_playerno) X
-- `enemy(X)`: redirects to enemy X of the player that called the sctrl (defaults to 0, the first enemy, if bracket is ommiteed)
-- `partner(X)`: redirects to partner X of the player that called the sctrl (defaults to 0, the first partner, if bracket is ommiteed)
-- `enemyname(name)`: redirects to the enemy with matching name (the internal `name` parameter specified in .DEF file)
-- `partnername(name)`: redirects to the partner with matching name (the internal `name` parameter specified in .DEF file)
+| Token | Changes | Example |
+| --- | --- | --- |
+| `<speaker:X>` | The text is said by the player set with `speakerX`. | `<speaker:1>Two of you? Fine.` |
+| `<side:X>` | Shows the text on side 1 or 2, instead of the speaker's team side. For example to put two teammates on opposite sides. | `<speaker:1><side:2>Right behind you.` |
+| `<pX.name:text>` | `pX.name` text. Defaults to the speaker's displayname. | `<p2.name:Mysterious Stranger>` |
+| `<pX.face.spr:group_no,sprite_no>` | `pX.face.spr`, from the side's speaker's sprites. | `<p1.face.spr:9100,1>` |
+| `<pX.face.anim:anim_no>` | `pX.face.anim`, from the side's speaker's animations. -1 hides the face. | `<p1.face.anim:9100>` |
+| `<pX.face.active.spr:group_no,sprite_no>` | `pX.face.active.spr`, the face shown while the side is talking. | `<p1.face.active.spr:9100,2>` |
+| `<pX.face.active.anim:anim_no>` | `pX.face.active.anim`. -1 hides it, so the normal face is shown while talking. | `<p1.face.active.anim:9101>` |
+| `<wait:ticks>` | Pauses the typing for *ticks* game ticks. | `Well...<wait:60> fine.` |
+| `<clear>` | Clears the text typed so far. | `First.<wait:30><clear>Second.` |
+| `<cue:name>` | Nothing on screen. [DialogueVar(cue)](Triggers-(new).md#new_dialoguevar) returns *name* for one frame. | `Have at you!<cue:attack>` |
 
-**Token list:**
-- `<pX>`: changes which dialogue box side (replace X with 1 or 2) should be used to render text. Defaults to p1 side.
-- `<pXname=name>`: changes pX side name displayed during dialogue to the string within quotation marks
-- `<pXname=redirection>`: changes pX side name displayed during dialogue to the redirected player displayname (as specified in displayname parameter within the .DEF file)
-- `<pXface=redirection,group_or_anim,sprite_no>`: changes pX side sprite group and index used to render the face portrait. If only one value is assigned, it is treated as an animation to play while the portrait is active. Defaults to the sprite numbers defined by the screenpack (and falls back to those if the specified sprites are missing), unless *group_or_anim* is set to -1, in which case face rendering is completely disabled.
-- `<sound=redirection,group_no,sound_no,volumescale>`: plays back a sound. *volumescale* argument is optional (defaults to 100).
-- `<anim=redirection,anim_no>`: changes the action number of the player's animation
-- `<state=redirection,state_no>`: changes the state number of the player
-- `<map=redirection,map_name,value,map_type>`: modifies player's map. *map_type* controls what kind of operation on map should be performed (`set`: equivalent of [MapSet](State-controllers-(new).md#new_mapset), `add`: equivalent of [MapAdd](State-controllers-(new).md#new_mapadd)),
-- `<displayname=redirection>`: part of the dialogue text replaced automatically with redirected player displayname (as specified in displayname parameter within the .DEF file)
-- `<wait=ticks>`: amount of ticks delay before sctrl resume further text parameter parsing
+Sounds, animations, state changes and maps belong in the character's code. Mark the moment in the text with `<cue:name>` and check it with [DialogueVar](Triggers-(new).md#new_dialoguevar), as in the examples below.
 
-As an example, below code showcases Symphony of the Night (in)famous cutscene recreated with Dialogue sctrl, using various advanced tokens (keep in mind that in most cases, when you don't have to switch face sprites, play voiceovers or adjust timings, the only commonly used *text* token is `<pX>`)
+Both SotN examples recreate the (in)famous Symphony of the Night cutscene. Click on the image to watch the video.
 
-Click on the image to watch the video corresponding to below code.
+[![Ikemen GO SotN cutscene](http://img.youtube.com/vi/BbUnJT9KnnU/0.jpg)](http://www.youtube.com/watch?v=BbUnJT9KnnU "Ikemen GO SotN cutscene")
 
-[![IMAGE ALT TEXT](http://img.youtube.com/vi/BbUnJT9KnnU/0.jpg)](http://www.youtube.com/watch?v=BbUnJT9KnnU "Ikemen GO SotN cutscene")
-
-**Example:**
+**Example 1:**
+Intro dialogue. `speaker1` is the enemy, and `<speaker:1>` gives them their lines. Faces change with tokens, and each voice line plays when the text reaches its cue.
 ```ini
 [State 191, Dialogue]
 type = Dialogue
 trigger1 = enemy,Name="Demitri Maximoff"
 hidebars = 1
-text1 = "<p1><p1face=self,9100,0><p2face=enemy,9100,4><sound=self,9100,0>Die monster.<wait=60> You don't belong in this world!"
-text2 = "<p2><sound=enemy,9100,0>It was not by my hand that I am once again given flesh.<wait=120> I was called here by humans, who wish to pay me tribute.<wait=170>"
-text3 = "<p1><p1face=self,9100,1><sound=self,9100,1>Tribute!?!<wait=30> You steal men's souls, and make them your slaves!<wait=90>"
-text4 = "<p2><p2face=enemy,9100,2><sound=enemy,9100,1>Perhaps the same could be said of all religions...<wait=30>"
-text5 = "<p1><p1face=self,9100,7><sound=self,9100,2>Your words are as empty as your soul!<wait=80><p1face=self,9100,4> Mankind ill needs a savior such as you!<wait=70>"
-text6 = "<p2><p2face=enemy,9100,5><sound=enemy,9100,2>What is a man?<wait=75><p1face=self,9100,2> A miserable little pile of secrets!<wait=75> But enough talk...<wait=30> Have at you!"
+speaker1 = enemy,ID
+text1 = "<p1.face.spr:9100,0><p2.face.spr:9100,4><cue:voice1>Die monster.<wait:60> You don't belong in this world!"
+text2 = "<speaker:1><cue:enemyvoice1>It was not by my hand that I am once again given flesh.<wait:120> I was called here by humans, who wish to pay me tribute.<wait:170>"
+text3 = "<p1.face.spr:9100,1><cue:voice2>Tribute!?!<wait:30> You steal men's souls, and make them your slaves!<wait:90>"
+text4 = "<speaker:1><p2.face.spr:9100,2><cue:enemyvoice2>Perhaps the same could be said of all religions...<wait:30>"
+text5 = "<p1.face.spr:9100,7><cue:voice3>Your words are as empty as your soul!<wait:80><p1.face.spr:9100,4> Mankind ill needs a savior such as you!<wait:70>"
+text6 = "<speaker:1><p2.face.spr:9100,5><cue:enemyvoice3>What is a man?<wait:75><p1.face.spr:9100,2> A miserable little pile of secrets!<wait:75> But enough talk...<wait:30> Have at you!"
 
+[State 191, Voice 1]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "voice1"
+value = 9100,0
+
+[State 191, Voice 2]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "voice2"
+value = 9100,1
+
+[State 191, Voice 3]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "voice3"
+value = 9100,2
+
+[State 191, Enemy voice 1]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "enemyvoice1"
+value = 9100,0
+redirectid = enemy,ID
+
+[State 191, Enemy voice 2]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "enemyvoice2"
+value = 9100,1
+redirectid = enemy,ID
+
+[State 191, Enemy voice 3]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "enemyvoice3"
+value = 9100,2
+redirectid = enemy,ID
+```
+The same in ZSS:
+```go
+if enemy,Name = "Demitri Maximoff" {
+	dialogue{
+		hideBars: 1;
+		speaker1: enemy,ID;
+		text1: "<p1.face.spr:9100,0><p2.face.spr:9100,4><cue:voice1>Die monster.<wait:60> You don't belong in this world!";
+		text2: "<speaker:1><cue:enemyvoice1>It was not by my hand that I am once again given flesh.<wait:120> I was called here by humans, who wish to pay me tribute.<wait:170>";
+		text3: "<p1.face.spr:9100,1><cue:voice2>Tribute!?!<wait:30> You steal men's souls, and make them your slaves!<wait:90>";
+		text4: "<speaker:1><p2.face.spr:9100,2><cue:enemyvoice2>Perhaps the same could be said of all religions...<wait:30>";
+		text5: "<p1.face.spr:9100,7><cue:voice3>Your words are as empty as your soul!<wait:80><p1.face.spr:9100,4> Mankind ill needs a savior such as you!<wait:70>";
+		text6: "<speaker:1><p2.face.spr:9100,5><cue:enemyvoice3>What is a man?<wait:75><p1.face.spr:9100,2> A miserable little pile of secrets!<wait:75> But enough talk...<wait:30> Have at you!"
+	}
+}
+switch DialogueVar(cue) {
+	case "voice1":
+		playSnd{value: 9100,0}
+	case "voice2":
+		playSnd{value: 9100,1}
+	case "voice3":
+		playSnd{value: 9100,2}
+	case "enemyvoice1":
+		playSnd{value: 9100,0; redirectID: enemy,ID}
+	case "enemyvoice2":
+		playSnd{value: 9100,1; redirectID: enemy,ID}
+	case "enemyvoice3":
+		playSnd{value: 9100,2; redirectID: enemy,ID}
+}
+```
+
+**Example 2:**
+Win dialogue. The enemy's name is joined into the text, and cues change animations and states.
+```ini
 [State 180, Dialogue]
 type = Dialogue
 trigger1 = Win && enemy,Name="Demitri Maximoff"
-text1 = "<p2><p1face=self,9100,6><p2face=enemy,9100,3><sound=enemy,9200,0><anim=self,0><state=enemy,5500>How?<wait=120> How is that I have been so defeated?<wait=120>"
-text2 = "<p1><p1face=self,9100,3><sound=self,9200,0><displayname=enemy>, you have been doomed ever since you lost the ability to love.<wait=20>"
-text3 = "<p2><p2face=enemy,9100,0><sound=enemy,9200,1>Ah...<wait=90> sarcasm.<p1face=self,9100,5><wait=40><state=self,186>"
+speaker1 = enemy,ID
+text1 = "<speaker:1><p1.face.spr:9100,6><p2.face.spr:9100,3><cue:defeated>How?<wait:120> How is that I have been so defeated?<wait:120>"
+text2 = "<p1.face.spr:9100,3><cue:voice>" + (enemy,DisplayName) + ", you have been doomed ever since you lost the ability to love.<wait:20>"
+text3 = "<speaker:1><p2.face.spr:9100,0><cue:enemyvoice>Ah...<wait:90> sarcasm.<p1.face.spr:9100,5><wait:40><cue:leave>"
+
+[State 180, Enemy defeated voice]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "defeated"
+value = 9200,0
+redirectid = enemy,ID
+
+[State 180, Stand]
+type = ChangeAnim
+trigger1 = DialogueVar(cue) = "defeated"
+value = 0
+
+[State 180, Enemy defeated state]
+type = SelfState
+trigger1 = DialogueVar(cue) = "defeated"
+value = 5500
+redirectid = enemy,ID
+
+[State 180, Voice]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "voice"
+value = 9200,0
+
+[State 180, Enemy voice]
+type = PlaySnd
+trigger1 = DialogueVar(cue) = "enemyvoice"
+value = 9200,1
+redirectid = enemy,ID
+
+[State 180, Leave]
+type = ChangeState
+trigger1 = DialogueVar(cue) = "leave"
+value = 186
+```
+The same in ZSS:
+```go
+if win && enemy,Name = "Demitri Maximoff" {
+	dialogue{
+		speaker1: enemy,ID;
+		text1: "<speaker:1><p1.face.spr:9100,6><p2.face.spr:9100,3><cue:defeated>How?<wait:120> How is that I have been so defeated?<wait:120>";
+		text2: "<p1.face.spr:9100,3><cue:voice>" + (enemy,DisplayName) + ", you have been doomed ever since you lost the ability to love.<wait:20>";
+		text3: "<speaker:1><p2.face.spr:9100,0><cue:enemyvoice>Ah...<wait:90> sarcasm.<p1.face.spr:9100,5><wait:40><cue:leave>"
+	}
+}
+switch DialogueVar(cue) {
+	case "defeated":
+		playSnd{value: 9200,0; redirectID: enemy,ID}
+		changeAnim{value: 0}
+		selfState{value: 5500; redirectID: enemy,ID}
+	case "voice":
+		playSnd{value: 9200,0}
+	case "enemyvoice":
+		playSnd{value: 9200,1; redirectID: enemy,ID}
+	case "leave":
+		changeState{value: 186}
+}
+```
+
+**Example 3:**
+Team dialogue. The partner is on the same team, so their text would go on the p1 side. `<side:2>` moves it to the p2 side, so the two teammates face each other.
+```ini
+[State 191, Dialogue]
+type = Dialogue
+trigger1 = NumPartner > 0
+speaker1 = partner,ID
+speaker2 = enemyNear,ID
+text1 = "We fight together."
+text2 = "<speaker:1><side:2>Right behind you."
+text3 = "<speaker:2>Two of you? Fine."
+```
+The same in ZSS:
+```go
+if numPartner > 0 {
+	dialogue{
+		speaker1: partner,ID;
+		speaker2: enemyNear,ID;
+		text1: "We fight together.";
+		text2: "<speaker:1><side:2>Right behind you.";
+		text3: "<speaker:2>Two of you? Fine."
+	}
+}
 ```
 
 ## <a name="new_dizzyset">DizzySet</a>
