@@ -1115,8 +1115,12 @@ func (c *CharCompiler) explodInterpolate(is IniSection,
 		explod_interpolation_scale, VT_Float, 2, false); err != nil {
 		return err
 	}
+	angleArgs := 1
+	if c.codeVersion().ikemenver == [3]uint16{1, 0, 0} {
+		angleArgs = 3
+	}
 	if err := c.paramValue(is, sc, "interpolation.angle",
-		explod_interpolation_angle, VT_Float, 1, false); err != nil {
+		explod_interpolation_angle, VT_Float, angleArgs, false); err != nil {
 		return err
 	}
 	if err := c.paramValue(is, sc, "interpolation.xangle",
@@ -1192,6 +1196,12 @@ func (c *CharCompiler) modifyExplod(is IniSection, sc *StateControllerBase) (Sta
 		}
 		if err := c.explodSub(is, sc); err != nil {
 			return err
+		}
+		if c.codeVersion().ikemenver == [3]uint16{1, 0, 0} {
+			if err := c.paramValue(is, sc, "interpolation",
+				modifyExplod_interpolation, VT_Bool, 1, false); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -1824,8 +1834,8 @@ func (c *CharCompiler) parseHitFlagExpression(sc *StateControllerBase, id byte, 
 var winMugenVelocityLiteral = regexp.MustCompile(`^\s*(-\s*(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\s*(,|$)`)
 
 func (c *CharCompiler) hitVelocityExprs(data string) ([]BytecodeExp, error) {
-	legacy := c.targetGi != nil && c.targetGi.mugenver[0] != 1 &&
-		c.targetGi.ikemenver[0] == 0 && c.targetGi.ikemenver[1] == 0
+	legacy := c.codeVersion().mugenver[0] != 1 &&
+		c.codeVersion().ikemenver[0] == 0 && c.codeVersion().ikemenver[1] == 0
 	var result []BytecodeExp
 	for i := 0; i < 3; i++ {
 		var be BytecodeExp
@@ -4887,7 +4897,7 @@ func (c *CharCompiler) loadState(is IniSection, sc *StateControllerBase) (StateC
 }
 
 // TODO: Remove boilerplate from the Map's Compiler.
-func (c *CharCompiler) mapSetSub(is IniSection, sc *StateControllerBase) error {
+func (c *CharCompiler) mapSetSub(is IniSection, sc *StateControllerBase, add bool) error {
 	err := c.stateSec(is, func() error {
 		assign := false
 		var mapParam, mapName, value string
@@ -5048,9 +5058,15 @@ func (c *CharCompiler) mapSetSub(is IniSection, sc *StateControllerBase) error {
 			}
 			sc.add(mapSet_mapArray, nameExp)
 			// VT_None keeps the value's own type, since maps are auto-typed
-			if err := c.scAdd(sc, mapSet_value, value, VT_None, 1); err != nil {
+			values, err := c.exprs(value, VT_None, 1)
+			if err != nil {
 				return err
 			}
+			// MapAdd in 1.0 performed floating point addition even for two integers
+			if add && c.codeVersion().ikemenver == [3]uint16{1, 0, 0} {
+				values[0].append(OC_mapfloat)
+			}
+			sc.add(mapSet_value, values)
 			if indexExp != nil {
 				sc.add(mapSet_index, indexExp)
 			} else if index != "" {
@@ -5067,7 +5083,7 @@ func (c *CharCompiler) mapSetSub(is IniSection, sc *StateControllerBase) error {
 
 func (c *CharCompiler) mapSet(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, false); err != nil {
 			return err
 		}
 		return nil
@@ -5079,7 +5095,7 @@ func (c *CharCompiler) mapSet(is IniSection, sc *StateControllerBase) (StateCont
 
 func (c *CharCompiler) mapAdd(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, true); err != nil {
 			return err
 		}
 		return nil
@@ -5091,7 +5107,7 @@ func (c *CharCompiler) mapAdd(is IniSection, sc *StateControllerBase) (StateCont
 
 func (c *CharCompiler) parentMapSet(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, false); err != nil {
 			return err
 		}
 		return nil
@@ -5103,7 +5119,7 @@ func (c *CharCompiler) parentMapSet(is IniSection, sc *StateControllerBase) (Sta
 
 func (c *CharCompiler) parentMapAdd(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, true); err != nil {
 			return err
 		}
 		return nil
@@ -5115,7 +5131,7 @@ func (c *CharCompiler) parentMapAdd(is IniSection, sc *StateControllerBase) (Sta
 
 func (c *CharCompiler) rootMapSet(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, false); err != nil {
 			return err
 		}
 		return nil
@@ -5127,7 +5143,7 @@ func (c *CharCompiler) rootMapSet(is IniSection, sc *StateControllerBase) (State
 
 func (c *CharCompiler) rootMapAdd(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, true); err != nil {
 			return err
 		}
 		return nil
@@ -5139,7 +5155,7 @@ func (c *CharCompiler) rootMapAdd(is IniSection, sc *StateControllerBase) (State
 
 func (c *CharCompiler) teamMapSet(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, false); err != nil {
 			return err
 		}
 		return nil
@@ -5151,7 +5167,7 @@ func (c *CharCompiler) teamMapSet(is IniSection, sc *StateControllerBase) (State
 
 func (c *CharCompiler) teamMapAdd(is IniSection, sc *StateControllerBase) (StateController, error) {
 	ret, err := (*mapSet)(sc), c.stateSec(is, func() error {
-		if err := c.mapSetSub(is, sc); err != nil {
+		if err := c.mapSetSub(is, sc, true); err != nil {
 			return err
 		}
 		return nil
@@ -6680,6 +6696,10 @@ func (c *CharCompiler) modifyPlayer(is IniSection, sc *StateControllerBase) (Sta
 			modifyPlayer_ailevel, VT_Float, 1, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "p2id",
+			modifyPlayer_p2id, VT_Int, 1, false); err != nil {
+			return err
+		}
 		return nil
 	})
 	return *ret, err
@@ -7317,7 +7337,34 @@ func (c *CharCompiler) modifyStageBG(is IniSection, sc *StateControllerBase) (St
 	return *ret, err
 }
 
+// Translate 1.0 keys before parsing
+func (is IniSection) shaderAliases10(prefix string) {
+	base := strings.TrimSuffix(prefix, "shader.")
+	alias := func(old, current string) {
+		if value, ok := is[base+old]; ok {
+			if _, exists := is[prefix+current]; !exists {
+				is[prefix+current] = value
+			}
+			delete(is, base+old)
+		}
+	}
+	alias("shader", "name")
+	if prefix != "" {
+		alias("shadertime", "time")
+	}
+	for _, key := range []string{"tex1.anim", "tex1.spr", "tex2.anim", "tex2.spr"} {
+		alias("shader"+key, key)
+	}
+	for i := 0; i < 16; i++ {
+		n := strconv.Itoa(i)
+		alias("shaderparam.p"+n, "param"+n)
+	}
+}
+
 func (c *CharCompiler) shaderSub(is IniSection, sc *StateControllerBase, baseOp byte, prefix string) error {
+	if c.codeVersion().ikemenver == [3]uint16{1, 0, 0} {
+		is.shaderAliases10(prefix)
+	}
 	opShader := baseOp
 	opShaderParam := baseOp + 1
 	opTex1Anim := baseOp + 2

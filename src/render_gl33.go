@@ -19,13 +19,15 @@ import (
 )
 
 type ShaderProgram_GL33 struct {
-	program       uint32           // OpenGL handle
-	attributes    map[string]int32 // Attribute name to location
-	uniforms      map[string]int32 // Uniform name to location
-	textures      map[string]int   // Sampler name to texture unit
-	name          string           // For debugging
-	custom        bool
-	needsGrabPass bool
+	program        uint32           // OpenGL handle
+	attributes     map[string]int32 // Attribute name to location
+	uniforms       map[string]int32 // Uniform name to location
+	textures       map[string]int   // Sampler name to texture unit
+	name           string           // For debugging
+	custom         bool
+	needsGrabPass  bool
+	params10       []shaderParamLocation
+	needsPalette10 bool
 }
 
 func (r *Renderer_GL33) newShaderProgram(vert, frag, geo, name string, crashWhenFail bool) (s *ShaderProgram_GL33, err error) {
@@ -231,7 +233,8 @@ type Texture_GL33 struct {
 	filter bool
 	handle uint32 // GL side handle
 	// Texture that owns the handle, for atlas sub-textures and palette slots. Nil when it owns it
-	root *Texture_GL33
+	root      *Texture_GL33
+	palette10 *Texture_GL33
 }
 
 // Returns the texture that owns the handle. Owners leave root nil, as pointing to themselves blocks the finalizer
@@ -368,6 +371,9 @@ func (t *Texture_GL33) SetData(data []byte) {
 
 func (t *Texture_GL33) SetSubData(data []byte) {
 	t.SetSubData2(data, t.offset[0], t.offset[1], t.width, t.height, t.depth/8)
+	if t.palette10 != nil {
+		t.palette10.SetSubData(data)
+	}
 }
 
 func (t *Texture_GL33) SetSubData2(data []byte, x, y, width, height, stride int32) {
@@ -526,6 +532,8 @@ func (t Texture_GL33) CopyData(src *Texture) {
 
 	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, nil, 0) // Unbind whatever is currently bound
 	srcGL := (*src).(*Texture_GL33)
+	var prev int32
+	gl.GetIntegerv(gl.READ_FRAMEBUFFER_BINDING, &prev)
 	var fbo uint32
 	gl.GenFramebuffers(1, &fbo)
 	gl.BindFramebuffer(gl.READ_FRAMEBUFFER, fbo)
@@ -534,10 +542,10 @@ func (t Texture_GL33) CopyData(src *Texture) {
 	// t is a value receiver here, not the real *Texture_GL33, so track by handle rather than identity
 	r.bindTextureToUnitForced(0, gl.TEXTURE_2D, nil, t.handle)
 
-	// Copy the old texture data into the top-left of the new, larger texture
-	gl.CopyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, srcGL.width, srcGL.height)
+	// A palette slot starts at its offset in the shared texture.
+	gl.CopyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, srcGL.offset[0], srcGL.offset[1], srcGL.width, srcGL.height)
 
-	gl.BindFramebuffer(gl.READ_FRAMEBUFFER, 0)
+	gl.BindFramebuffer(gl.READ_FRAMEBUFFER, uint32(prev))
 	gl.DeleteFramebuffers(1, &fbo)
 }
 
@@ -2299,6 +2307,16 @@ func (r *Renderer_GL33) SetTextureSub(uMap map[string]int32, tMap map[string]int
 }
 
 func (r *Renderer_GL33) SetTexture(name string, tex Texture) {
+	if name == "pal" && r.currentProgram.needsPalette10 {
+		// 1.0 shaders sample the full width of a single palette, without atlas coordinates
+		t := tex.(*Texture_GL33)
+		if t.palette10 == nil {
+			t.palette10 = r.generateTexture(t.width, t.height, t.depth, false)
+			t.palette10.SetData(nil)
+			t.palette10.CopyData(&tex)
+		}
+		tex = t.palette10
+	}
 	r.SetTextureSub(r.currentProgram.uniforms, r.currentProgram.textures, name, tex)
 }
 
@@ -2596,7 +2614,7 @@ func (r *Renderer_GL33) SetVSync(interval int) {
 	sdl.GLSetSwapInterval(interval)
 }
 
-func (r *Renderer_GL33) LoadCustomSpriteShader(shaderName string, shaderData []byte) uint32 {
+func (r *Renderer_GL33) LoadCustomSpriteShader(shaderName string, shaderData []byte, ikemenver [3]uint16) uint32 {
 	if id, ok := r.customShaderMap[shaderName]; ok {
 		return id
 	}
@@ -2617,7 +2635,16 @@ func (r *Renderer_GL33) LoadCustomSpriteShader(shaderName string, shaderData []b
 		"alpha", "tint", "mask", "neg", "gray", "add", "mult", "isFlat", "isRgba", "isTrapez", "hue", "scroll", "supersample",
 		"spriteUV", "palUV", "tex1UV", "tex2UV", "quad", "useQuad",
 		"iTime", "iResolution", "aspectRatio", "sTime", "param")
+	if ikemenver == [3]uint16{1, 0, 0} && shader.uniforms["param"] < 0 {
+		for i := 0; i < 16; i++ {
+			loc := gl.GetUniformLocation(shader.program, shader.glStr(fmt.Sprintf("p%d", i)))
+			if loc >= 0 {
+				shader.params10 = append(shader.params10, shaderParamLocation{i, loc})
+			}
+		}
+	}
 	shader.RegisterTextures("pal", "tex", "tex1", "tex2", "bgl_RenderedTexture")
+	shader.needsPalette10 = needsPalette10(ikemenver, shader.uniforms)
 
 	id := r.nextShaderID
 	r.nextShaderID++
@@ -2666,6 +2693,9 @@ func (r *Renderer_GL33) SetCustomUniforms(params [16]float32) {
 	}
 	if loc, ok := r.currentProgram.uniforms["param"]; ok && loc >= 0 {
 		gl.Uniform1fv(loc, 16, &params[0])
+	}
+	for _, p := range r.currentProgram.params10 {
+		gl.Uniform1f(p.loc, params[p.index])
 	}
 }
 

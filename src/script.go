@@ -8621,8 +8621,14 @@ func triggerFunctions(l *lua.LState) {
 		if !nilArg(l, 1) {
 			n = int32(numArg(l, 1))
 		}
-		if n <= 2 {
+		if n <= 1 {
 			l.Push(lua.LString(sys.debugWC.name))
+		} else if n == 2 {
+			if p := sys.debugWC.p2(); p != nil {
+				l.Push(lua.LString(p.gi().name))
+			} else {
+				l.Push(lua.LString(""))
+			}
 		} else if ^n&1+1 == 1 {
 			if p := sys.debugWC.partner(n/2-1, false); p != nil {
 				l.Push(lua.LString(p.name))

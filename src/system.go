@@ -292,6 +292,7 @@ type System struct {
 	bcVar               []BytecodeValue
 	workingChar         *Char          // Char currently running its states
 	workingState        *StateBytecode // State currently running
+	workingVersion      *EngineVersion // Only set during bytecode execution
 	stage               *Stage
 	stageList           map[int32]*Stage
 	stageModelUploaded  *Model
@@ -2606,6 +2607,7 @@ func (s *System) clearPlayerAssets(pn int, forceDestroy bool) {
 		for _, c := range s.chars[pn] {
 			c.clearTargets()
 			c.bindTo.clear()
+			c.p2Id = -1 // Helper IDs may be reused next round, even with preserved helpers
 		}
 
 		// Destroy helpers
@@ -6527,6 +6529,7 @@ func (s *System) activateNextTurnsFighters() {
 		s.rebindCgiStateOwners(dst)
 		s.workingChar = nil
 		s.workingState = nil
+		s.workingVersion = nil
 		s.activateTurnsSlot(s.chars[dst], dst)
 		s.chars[dst][0].power = outgoingPower
 		if s.chars[dst][0].id < 0 {
@@ -6864,6 +6867,7 @@ func (l *Loader) loadCharacter(pn int, attached bool) int {
 		}
 
 		// Compile character states
+		gi.runStatePS = nil
 		if gi.states, l.err = newCharCompiler().Compile(p, cdef, gi); l.err != nil {
 			if attached {
 				tstr = fmt.Sprintf("WARNING: Failed to compile new attached char states: %v", cdef)
@@ -7714,8 +7718,12 @@ func (s *System) restoreCharVars(c *Char) {
 
 // Loads a shader and maps its name in the asset's shader map (char, stage etc) to an engine-wide key
 // Keys come from the file path, so different assets can reuse names without overriding each other
-func (s *System) loadCustomShader(shaders map[string]string, name, filename string, data []byte) {
+func (s *System) loadCustomShader(shaders map[string]string, name, filename string, data []byte, ikemenver [3]uint16) {
 	key := filepath.ToSlash(filepath.Clean(filename))
+	// The same GLSL file can be shared by characters using different uniform layouts.
+	if ikemenver == [3]uint16{1, 0, 0} {
+		key = "1.0:" + key
+	}
 	// Like SND, reuse the shader if something else is using it. Otherwise recompile so file edits are picked up
 	reuse := s.isCustomShaderActive(key)
 	shaders[name] = key
@@ -7725,12 +7733,12 @@ func (s *System) loadCustomShader(shaders map[string]string, name, filename stri
 	}
 	s.mainThreadTask <- func() {
 		gfx.UnloadCustomSpriteShader(key)
-		gfx.LoadCustomSpriteShader(key, data)
+		gfx.LoadCustomSpriteShader(key, data, ikemenver)
 	}
 }
 
 // Loads a shader file listed in a [Shaders] section (char, common etc)
-func (s *System) loadCustomShaderFile(shaders map[string]string, name, path string, dirs []string) {
+func (s *System) loadCustomShaderFile(shaders map[string]string, name, path string, dirs []string, ikemenver [3]uint16) {
 	if strings.HasPrefix(gfx.GetName(), "Vulkan") && !strings.HasSuffix(strings.ToLower(path), ".spv") {
 		path += ".spv"
 	}
@@ -7746,7 +7754,7 @@ func (s *System) loadCustomShaderFile(shaders map[string]string, name, path stri
 			LogMessage("Failed to read shader file '%s': %v", filename, err)
 			return err
 		}
-		s.loadCustomShader(shaders, name, filename, data)
+		s.loadCustomShader(shaders, name, filename, data, ikemenver)
 		return nil
 	})
 }
@@ -7768,7 +7776,7 @@ func (s *System) loadCommonShaders(shaders map[string]string, dirs []string) err
 					}
 					for sName, path := range is {
 						if _, ok := shaders[sName]; !ok {
-							s.loadCustomShaderFile(shaders, sName, path, []string{filename, "", "data/"})
+							s.loadCustomShaderFile(shaders, sName, path, []string{filename, "", "data/"}, [3]uint16{})
 						}
 					}
 				}

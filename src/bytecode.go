@@ -445,6 +445,7 @@ const (
 	OC_ex_
 	OC_ex2_
 	OC_ex3_
+	OC_mapfloat
 )
 const (
 	OC_const_data_life OpCode = iota
@@ -1774,7 +1775,7 @@ func (BytecodeExp) blnot(v *BytecodeValue) {
 // In WinMugen it's considered infinity if it's called as a float, but result alternates between 0 and 2**31 if called as an int
 // These bugs are not reproduced in Ikemen
 // TODO: Perhaps Ikemen characters should treat 0**-1 the same as 1/0
-func (BytecodeExp) pow(v1 *BytecodeValue, v2 BytecodeValue, pn int) {
+func (BytecodeExp) pow(v1 *BytecodeValue, v2 BytecodeValue, ver EngineVersion) {
 	if stringOperand(v1, v2) {
 		return
 	}
@@ -1793,7 +1794,7 @@ func (BytecodeExp) pow(v1 *BytecodeValue, v2 BytecodeValue, pn int) {
 		}
 		var i, bit, tmp int32 = 1, 0, i1
 
-		oldVersion := sys.cgi[pn].ikemenver[0] == 0 && sys.cgi[pn].ikemenver[1] == 0 && sys.cgi[pn].mugenver[0] != 1
+		oldVersion := ver.ikemenver[0] == 0 && ver.ikemenver[1] == 0 && ver.mugenver[0] != 1
 
 		for ; bit <= hb; bit++ {
 			shift := uint(bit)
@@ -2594,7 +2595,7 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 			be.blnot(sys.bcStack.Top())
 		case OC_pow:
 			v2 := sys.bcStack.Pop()
-			be.pow(sys.bcStack.Top(), v2, sys.workingState.playerNo)
+			be.pow(sys.bcStack.Top(), v2, oc.stVersion())
 		case OC_mul:
 			v2 := sys.bcStack.Pop()
 			be.mul(sys.bcStack.Top(), v2)
@@ -2736,7 +2737,7 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 				// Recovery command is an exception in that its position is always checked in the final char
 				// Note: In Mugen, a character running a negative state will use its own engine version but the localcoord and commands of the state owner
 				// The commands part is not fully recreated at the moment, but no issues have come out of it so far
-				if cmdName.ToS() != "recovery" && oc.stWgi().ikemenver[0] == 0 && oc.stWgi().ikemenver[1] == 0 {
+				if cmdName.ToS() != "recovery" && oc.stVersion().ikemenver[0] == 0 && oc.stVersion().ikemenver[1] == 0 {
 					redir = oc.ss.sb.playerNo
 					pno = c.ss.sb.playerNo
 				}
@@ -2764,7 +2765,7 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 			sys.bcStack.PushI(int32(c.frontEdgeDist() * (c.localscl / oc.localscl)))
 		case OC_gameheight:
 			// Optional exception preventing GameHeight from being affected by stage zoom.
-			if c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 0 &&
+			if c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 0 &&
 				c.gi().constants["legacy.gamedistancespec"].ToF() == 1 {
 				sys.bcStack.PushF(c.screenHeight())
 			} else {
@@ -2774,7 +2775,7 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 			sys.bcStack.PushI(sys.gameTime())
 		case OC_gamewidth:
 			// Optional exception preventing GameWidth from being affected by stage zoom.
-			if c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 0 &&
+			if c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 0 &&
 				c.gi().constants["legacy.gamedistancespec"].ToF() == 1 {
 				sys.bcStack.PushF(c.screenWidth())
 			} else {
@@ -2932,6 +2933,10 @@ func (be BytecodeExp) run(c *Char) BytecodeValue {
 			sys.bcStack.PushF(c.vel[2] * (c.localscl / oc.localscl))
 		case OC_assign_:
 			be.run_assign(c, &i)
+		case OC_mapfloat:
+			if v := sys.bcStack.Top(); v.vtype != VT_String {
+				*v = BytecodeFloat(v.ToF())
+			}
 		case OC_const_:
 			be.run_const(c, &i, oc)
 		case OC_ex_:
@@ -4435,7 +4440,7 @@ func (be BytecodeExp) run_ex2(c *Char, i *int, oc *Char) {
 		idx := int(sys.bcStack.Pop().ToI())
 		group := int32(sys.bcStack.Pop().ToI()) // DON'T ASK WHY BUT 0 CAUSES ERRORS, 3 DOES NOT
 		v := float32(math.NaN())
-		clsn := c.getClsnLocal(group)
+		clsn := c.getClsnBoxes(group, oc.stVersion().ikemenver == [3]uint16{1, 0, 0})
 		if clsn != nil && idx >= 0 && idx < len(clsn) {
 			switch opc {
 			case OC_ex2_clsnvar_back:
@@ -5256,6 +5261,7 @@ func (NullStateController) Run(_ *Char, _ []int32) bool {
 var nullStateController NullStateController
 
 type BytecodeFunction struct {
+	common  bool
 	numVars int32
 	numArgs int32
 	numRets int32
@@ -5339,13 +5345,19 @@ func (cf CallFunction) Run(c *Char, _ []int32) (changeState bool) {
 	}
 
 	// Execute the function and map return values back to the designated variables
-	return bf.run(c, cf.ret)
+	// Arguments belong to the caller, the function body to its defining file
+	prev := sys.workingVersion
+	sys.workingVersion = sys.workingState.version(bf.common)
+	changeState = bf.run(c, cf.ret)
+	sys.workingVersion = prev
+	return changeState
 }
 
 // StateBlock is essentially an if/while/for block
 // In CNS, one StateBlock has at most one StateController
 // In ZSS, one StateBlock's trigger can have many
 type StateBlock struct {
+	commonStart int // First common controller in a top-level block, or -1
 	// Basic block fields
 	persistent          int32
 	persistentIndex     int32
@@ -5366,7 +5378,7 @@ type StateBlock struct {
 }
 
 func newStateBlock() *StateBlock {
-	return &StateBlock{persistent: 1, persistentIndex: -1, ignorehitpause: false}
+	return &StateBlock{commonStart: -1, persistent: 1, persistentIndex: -1, ignorehitpause: false}
 }
 
 func (b *StateBlock) Run(c *Char, ps []int32) (changeState bool) {
@@ -5374,7 +5386,7 @@ func (b *StateBlock) Run(c *Char, ps []int32) (changeState bool) {
 	// For Mugen compatibility, if in hitpause and this SCTRL has the same index
 	// as the SCTRL that triggered a ChangeState during the hitpause
 	if c.hitPause() && c.hitStateChangeIdx >= 0 && b.persistentIndex == c.hitStateChangeIdx &&
-		c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+		c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 		// skip the execution of this SCTRL
 		return false
 	}
@@ -5509,7 +5521,10 @@ func (b *StateBlock) Run(c *Char, ps []int32) (changeState bool) {
 			}
 			return false
 		}
-		for _, sc := range b.ctrls {
+		for i, sc := range b.ctrls {
+			if i == b.commonStart {
+				sys.workingVersion = &commonVersion
+			}
 			switch sc.(type) {
 			case *StateBlock:
 			default:
@@ -5885,7 +5900,7 @@ func (sc assertSpecial) Run(c *Char, _ []int32) bool {
 			sys.setGSF(flag, enable)
 		case assertSpecial_noko:
 			// NoKO affects all characters in Mugen, so legacy chars do so as well
-			if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+			if c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 				sys.setGSF(GlobalSpecialFlag(GSF_globalnoko), enable)
 			} else {
 				crun.setASF(AssertSpecialFlag(ASF_noko), enable)
@@ -5985,7 +6000,7 @@ func (sc playSnd) Run(c *Char, _ []int32) bool {
 	if lc == 0 {
 		if lp {
 			// WINMUGEN bug: volume is disabled when loop is specified (unless volumescale used)
-			if !vscaleflg && c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+			if !vscaleflg && c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 				params.volume = 100
 			}
 			params.loopCount = -1
@@ -6882,8 +6897,8 @@ func (sc palFX) Run(c *Char, _ []int32) bool {
 	pf.clearWithNeg(true)
 
 	// Mugen 1.1 invertblend fallback
-	if c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 &&
-		c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+	if c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 1 &&
+		c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 		pf.invertblend = -2
 	}
 
@@ -7048,7 +7063,7 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 	redirscale := c.localscl / crun.localscl
 	shaderPN := crun.ss.sb.playerNo
 
-	e, i := crun.spawnExplod()
+	e, i := crun.spawnExplod(c.stVersion())
 	if e == nil {
 		return false
 	}
@@ -7057,12 +7072,12 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 	var shaderTime int32 = -1
 
 	// Mugenversion 1.1 chars default postype to "None"
-	if c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 {
+	if c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 1 {
 		e.postype = PT_None
 	}
 
 	// Mugen 1.1 behavior if invertblend param is omitted
-	if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 && c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 {
+	if c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 && c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 1 {
 		e.palfx.invertblend = -2
 	}
 
@@ -7334,7 +7349,7 @@ func (sc explod) Run(c *Char, _ []int32) bool {
 	//e.setStartParams(crun, &e.palfxdef, rp) // Merged with commitExplod
 
 	if e.aimg != nil && e.aimg.time != 0 {
-		e.aimg.setup(crun)
+		e.aimg.setup(e.version)
 	}
 	if e.customShader.name != "" {
 		e.customShader.time = shaderTime
@@ -7359,6 +7374,7 @@ func (sc explod) parseInterpolation(c *Char, e *Explod, paramID byte, exp []Byte
 	case explod_interpolation_animelem:
 		e.interpolate_animelem[1] = exp[0].evalI(c)
 		e.interpolate_animelem[0] = e.animelem
+		e.savedAnimElemRange = e.interpolate_animelem
 	case explod_interpolation_pos:
 		e.interpolate_pos[3] = exp[0].evalF(c)
 		if len(exp) > 1 {
@@ -7379,6 +7395,12 @@ func (sc explod) parseInterpolation(c *Char, e *Explod, paramID byte, exp []Byte
 		e.interpolate_alpha[3] = Clamp(e.interpolate_alpha[3], 0, 255)
 	case explod_interpolation_angle:
 		e.interpolate_rot[1].angle = exp[0].evalF(c)
+		if len(exp) > 1 {
+			e.interpolate_rot[1].xangle = exp[1].evalF(c)
+		}
+		if len(exp) > 2 {
+			e.interpolate_rot[1].yangle = exp[2].evalF(c)
+		}
 	case explod_interpolation_xangle:
 		e.interpolate_rot[1].xangle = exp[0].evalF(c)
 	case explod_interpolation_yangle:
@@ -7418,6 +7440,7 @@ type modifyExplod explod
 const (
 	modifyExplod_redirectid = iota + explod_last + 1
 	modifyExplod_index
+	modifyExplod_interpolation
 )
 
 func (sc modifyExplod) Run(c *Char, _ []int32) bool {
@@ -7437,7 +7460,7 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 
 	// Mugen chars can only modify some parameters after defining PosType
 	// Ikemen chars don't have this restriction
-	hasIkemenVer := c.stWgi().ikemenver[0] != 0 || c.stWgi().ikemenver[1] != 0
+	hasIkemenVer := c.stVersion().ikemenver[0] != 0 || c.stVersion().ikemenver[1] != 0
 	postypeSet := StateControllerBase(sc).hasParam(explod_postype)
 	paramLock := !hasIkemenVer && !postypeSet
 
@@ -7469,6 +7492,21 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 			return true
 		case modifyExplod_redirectid:
 			return true // Already handled. Avoid default
+		case modifyExplod_interpolation:
+			enabled := exp[0].evalB(c)
+			modifiers = append(modifiers, func(e *Explod) {
+				if e.interpolate == enabled || e.interpolate_time[0] <= 0 {
+					return
+				}
+				// 1.0 restarts the original range without baking the current look
+				e.interpolate_animelem = e.savedAnimElemRange
+				e.interpolate_time[1] = e.interpolate_time[0]
+				e.interpolate = enabled
+				if e.ownpal && e.palfx != nil {
+					e.palfx.interpolate = enabled
+					e.palfx.itime = e.interpolate_time[0]
+				}
+			})
 		case explod_remappal:
 			rp[0] = exp[0].evalI(c)
 			if len(exp) > 1 {
@@ -8053,7 +8091,7 @@ func (sc modifyExplod) Run(c *Char, _ []int32) bool {
 	// Update AfterImage PalFX
 	for _, e := range expls {
 		if e.aimg != nil && e.aimg.time != 0 && e.aimg.needsetup {
-			e.aimg.setup(crun)
+			e.aimg.setup(e.version)
 		}
 	}
 
@@ -8078,7 +8116,7 @@ func (sc gameMakeAnim) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
-	e, i := crun.spawnExplod()
+	e, i := crun.spawnExplod(c.stVersion())
 	if e == nil {
 		return false
 	}
@@ -8325,8 +8363,8 @@ func (sc afterImage) Run(c *Char, _ []int32) bool {
 	// TODO: If afterimages were refactored to not change PalFX of existing images, chars could update them as well
 	crun.aimg = newAfterImage()
 
-	if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 &&
-		c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 {
+	if c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 &&
+		c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 1 {
 		crun.aimg.palfx[0].invertblend = -2
 	}
 	crun.aimg.time = 1
@@ -8339,7 +8377,7 @@ func (sc afterImage) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	crun.aimg.setup(crun)
+	crun.aimg.setup(c.stVersion())
 
 	return false
 }
@@ -8921,7 +8959,7 @@ func (sc hitDef) Run(c *Char, _ []int32) bool {
 	crun.hitdef.reset(crun, nil)
 
 	// Mugen 1.1 behavior if invertblend param is omitted
-	if c.stWgi().mugenver[0] == 1 && c.stWgi().mugenver[1] == 1 && c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+	if c.stVersion().mugenver[0] == 1 && c.stVersion().mugenver[1] == 1 && c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 		crun.hitdef.palfx.invertblend = -2
 	}
 
@@ -9312,7 +9350,7 @@ func (sc projectile) Run(c *Char, _ []int32) bool {
 	}
 
 	if p.aimg != nil && p.aimg.time != 0 {
-		p.aimg.setup(crun)
+		p.aimg.setup(p.hitdef.version)
 	}
 	if p.customShader.name != "" {
 		p.customShader.time = shaderTime
@@ -10531,7 +10569,7 @@ func (sc modifyProjectile) Run(c *Char, _ []int32) bool {
 	// Update AfterImage PalFX
 	for _, p := range projs {
 		if p.aimg != nil && p.aimg.time != 0 && p.aimg.needsetup {
-			p.aimg.setup(crun)
+			p.aimg.setup(p.hitdef.version)
 		}
 	}
 
@@ -10555,36 +10593,32 @@ func (sc width) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
-	// Mugen has a bug here where these values are in the char's own localcoord, even in custom states
-	// However there's no reason for us to do the same
-	//if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
-	//	redirscale = c.baselocalscl / crun.localscl
-	//}
+	version := c.stVersion()
+	if version.ikemenver == [3]uint16{1, 0, 0} {
+		redirscale = c.baselocalscl / crun.baselocalscl
+	}
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
-		case width_player:
+		case width_player, width_edge, width_value:
 			var v1, v2 float32
-			v1 = exp[0].evalF(c)
+			v1 = exp[0].evalF(c) * redirscale
 			if len(exp) > 1 {
-				v2 = exp[1].evalF(c)
+				v2 = exp[1].evalF(c) * redirscale
 			}
-			crun.widthPlayer = [2]float32{v1 * redirscale, v2 * redirscale}
-		case width_edge:
-			var v1, v2 float32
-			v1 = exp[0].evalF(c)
-			if len(exp) > 1 {
-				v2 = exp[1].evalF(c)
+			if paramID != width_player {
+				crun.widthEdge = [2]float32{v1, v2}
 			}
-			crun.widthEdge = [2]float32{v1 * redirscale, v2 * redirscale}
-		case width_value:
-			var v1, v2 float32
-			v1 = exp[0].evalF(c)
-			if len(exp) > 1 {
-				v2 = exp[1].evalF(c)
+			if paramID != width_edge {
+				crun.widthVersion = version
+				if version.ikemenver == [3]uint16{1, 0, 0} {
+					base := crun.baseSizeBox()
+					ratio := crun.sizeBoxRatio(true)
+					v1 += base[2] * ratio
+					v2 -= base[0] * ratio
+				}
+				crun.widthPlayer = [2]float32{v1, v2}
 			}
-			crun.widthPlayer = [2]float32{v1 * redirscale, v2 * redirscale}
-			crun.widthEdge = [2]float32{v1 * redirscale, v2 * redirscale}
 		}
 		return true
 	})
@@ -10606,6 +10640,11 @@ func (sc height) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
+	version := c.stVersion()
+	if version.ikemenver == [3]uint16{1, 0, 0} {
+		redirscale = c.baselocalscl / crun.baselocalscl
+	}
+
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case height_value:
@@ -10614,7 +10653,14 @@ func (sc height) Run(c *Char, _ []int32) bool {
 			if len(exp) > 1 {
 				v2 = exp[1].evalF(c)
 			}
+			crun.heightVersion = version
 			crun.heightPlayer = [2]float32{v1 * redirscale, v2 * redirscale}
+			if version.ikemenver == [3]uint16{1, 0, 0} {
+				base := crun.baseSizeBox()
+				ratio := crun.sizeBoxRatio(true)
+				crun.heightPlayer[0] -= base[1] * ratio
+				crun.heightPlayer[1] += base[3] * ratio
+			}
 		}
 		return true
 	})
@@ -11181,7 +11227,7 @@ func (sc lifeAdd) Run(c *Char, _ []int32) bool {
 		case lifeAdd_value:
 			v := exp[0].evalI(c)
 			// Mugen forces absolute parameter when healing characters
-			if v > 0 && c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+			if v > 0 && c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 				abs = true
 			}
 			crun.lifeAdd(float64(v), kill, abs)
@@ -11510,6 +11556,7 @@ func (sc hitOverride) Run(c *Char, _ []int32) bool {
 	//}
 	pn := crun.playerNo
 	crun.hover[sl] = HitOverride{
+		version:       c.stVersion(),
 		attr:          at,
 		stateno:       st,
 		time:          t,
@@ -11650,7 +11697,7 @@ func (sc superPause) Run(c *Char, _ []int32) bool {
 
 	// Add super FX
 	if fx_anim >= 0 {
-		if e, i := c.spawnExplod(); e != nil {
+		if e, i := c.spawnExplod(c.stVersion()); e != nil {
 			e.animNo = fx_anim
 			e.anim_ffx = fx_ffx
 			e.layerno = 1
@@ -12309,7 +12356,7 @@ func (sc defenceMulSet) Run(c *Char, _ []int32) bool {
 	var mulType int32 = 1
 
 	// Change default behavior for Mugen chars
-	if c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+	if c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 		onHit = true
 		mulType = 0
 	}
@@ -15247,7 +15294,7 @@ func (sc targetRedLifeAdd) Run(c *Char, _ []int32) bool {
 		return true
 	})
 	// Mugen forces absolute parameter when healing characters
-	if vl > 0 && c.stWgi().ikemenver[0] == 0 && c.stWgi().ikemenver[1] == 0 {
+	if vl > 0 && c.stVersion().ikemenver[0] == 0 && c.stVersion().ikemenver[1] == 0 {
 		abs = true
 	}
 	tar := crun.getTarget(tid, tidx)
@@ -16484,6 +16531,7 @@ const (
 	modifyPlayer_defence
 	modifyPlayer_alive
 	modifyPlayer_ailevel
+	modifyPlayer_p2id
 	modifyPlayer_redirectid
 )
 
@@ -16609,6 +16657,12 @@ func (sc modifyPlayer) Run(c *Char, _ []int32) bool {
 			}
 		case modifyPlayer_ailevel:
 			crun.setAILevel(exp[0].evalF(c))
+		case modifyPlayer_p2id:
+			if p := sys.playerID(exp[0].evalI(c)); p != nil && p != crun {
+				crun.p2Id = p.id
+			} else {
+				crun.p2Id = -1
+			}
 		}
 		return true
 	})
@@ -17007,7 +17061,7 @@ func (sc transformClsn) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	transform := ClsnTransform{index, scale, angle, pivot}
+	transform := ClsnTransform{index, scale, angle, pivot, c.stVersion()}
 
 	// Apply the transform to the appropriate group(s)
 	switch {
@@ -17017,9 +17071,13 @@ func (sc transformClsn) Run(c *Char, _ []int32) bool {
 			crun.clsnTransforms[i] = crun.clsnTransforms[i][:0]
 		}
 	case group == -1:
-		// Apply to all groups
-		for i := range crun.clsnTransforms {
-			crun.clsnTransforms[i] = append(crun.clsnTransforms[i], transform)
+		// The original TransformClsn only affected Clsn1 and Clsn2
+		groups := crun.clsnTransforms[:]
+		if transform.version.ikemenver == [3]uint16{1, 0, 0} {
+			groups = groups[:2]
+		}
+		for i := range groups {
+			groups[i] = append(groups[i], transform)
 		}
 	case group >= 1 && group <= 4:
 		idx := group - 1
@@ -17719,6 +17777,7 @@ func (sc overrideClsn) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
+	override := ClsnOverride{index: index, rect: rect, version: c.stVersion()}
 	switch {
 	case group == 0:
 		// Reset all overrides
@@ -17726,18 +17785,14 @@ func (sc overrideClsn) Run(c *Char, _ []int32) bool {
 			crun.clsnOverrides[i] = crun.clsnOverrides[i][:0]
 		}
 	case group == -1:
-		// Apply override to all three groups
-		override := ClsnOverride{index: index, rect: rect}
+		// Apply override to all groups
 		for i := range crun.clsnOverrides {
 			crun.clsnOverrides[i] = append(crun.clsnOverrides[i], override)
 		}
 	case group >= 1 && group <= 4:
 		// Apply to specific group
 		idx := group - 1
-		crun.clsnOverrides[idx] = append(crun.clsnOverrides[idx], ClsnOverride{
-			index: index,
-			rect:  rect,
-		})
+		crun.clsnOverrides[idx] = append(crun.clsnOverrides[idx], override)
 	default:
 		sys.appendToConsole(crun.warn() + fmt.Sprintf("Invalid group %d in OverrideClsn", group))
 	}
@@ -17831,9 +17886,25 @@ func newStateBytecode(pn int) *StateBytecode {
 	return sb
 }
 
+func (sb *StateBytecode) version(common bool) *EngineVersion {
+	if common {
+		return &commonVersion
+	}
+	return &sys.cgi[sb.playerNo].EngineVersion
+}
+
+// Nested state changes must return to the caller's code and string pool
+func (sb *StateBytecode) enter() (*StateBytecode, *EngineVersion) {
+	prev, ver := sys.workingState, sys.workingVersion
+	sys.workingState = sb
+	sys.workingVersion = sb.version(sb.block.commonStart == 0)
+	return prev, ver
+}
+
 func (sb *StateBytecode) init(c *Char) {
 	// Set before evaluating type expressions, since they may read the string pool
-	sys.workingState = sb
+	prev, ver := sb.enter()
+	defer func() { sys.workingState, sys.workingVersion = prev, ver }()
 
 	// Invalid dynamic types leave the current one unchanged
 	stateType, moveType, physics := sb.stateType, sb.moveType, sb.physics
@@ -17894,8 +17965,13 @@ func (sb *StateBytecode) run(c *Char) (changeState bool) {
 	if sb == c.ss.sb {
 		ctrlsps = c.ss.ps
 	}
+	return sb.runWithCounters(c, ctrlsps)
+}
+
+func (sb *StateBytecode) runWithCounters(c *Char, ctrlsps []int32) (changeState bool) {
 	sys.bcVar = sys.bcVarStack.Alloc(int(sb.numVars))
-	sys.workingState = sb
+	prev, ver := sb.enter()
+	defer func() { sys.workingState, sys.workingVersion = prev, ver }()
 	changeState = sb.block.Run(c, ctrlsps)
 	if len(sys.bcStack) != 0 {
 		LogMessage(sys.cgi[sb.playerNo].def)
