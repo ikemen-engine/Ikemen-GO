@@ -24,15 +24,15 @@ type AudioSink interface {
 var speaker AudioSink
 
 type SDLSpeaker struct {
-	dev             sdl.AudioDeviceID
-	mixer           *beep.Mixer
-	mu              sync.Mutex
-	sampleRate      beep.SampleRate
-	bufferSize      int
-	buf             [][2]float64
-	pcmBuf          []byte
-	mixedSamples    int64     // total audio frames mixed and queued
-	streamOrigin    time.Time // smoothed wall clock time of sample 0
+	dev          sdl.AudioDeviceID
+	mixer        *beep.Mixer
+	mu           sync.Mutex
+	sampleRate   beep.SampleRate
+	bufferSize   int
+	buf          [][2]float64
+	pcmBuf       []byte
+	mixedSamples int64     // total audio frames mixed and queued
+	streamOrigin time.Time // smoothed wall clock time of sample 0
 }
 
 func floatToS16(v float64) int16 {
