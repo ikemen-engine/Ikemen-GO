@@ -29,13 +29,10 @@ type SDLSpeaker struct {
 	mu              sync.Mutex
 	sampleRate      beep.SampleRate
 	bufferSize      int
-	chunkSize       int // frames mixed per Stream() call
 	buf             [][2]float64
 	pcmBuf          []byte
 	mixedSamples    int64     // total audio frames mixed and queued
-	scheduleLatency int64     // fixed scheduling offset (in samples)
 	streamOrigin    time.Time // smoothed wall clock time of sample 0
-	clockReady      bool
 }
 
 func floatToS16(v float64) int16 {
@@ -50,18 +47,16 @@ func floatToS16(v float64) int16 {
 func (s *SDLSpeaker) Init(sampleRate beep.SampleRate, bufferSize int) error {
 	s.sampleRate = sampleRate
 	s.mixer = &beep.Mixer{}
-	s.chunkSize = min(bufferSize, 512)
-	s.buf = make([][2]float64, s.chunkSize)
+	chunkSize := min(bufferSize, 512)
+	s.buf = make([][2]float64, chunkSize)
 	s.bufferSize = bufferSize
-	s.pcmBuf = make([]byte, s.chunkSize*4)
-	// cover target queue + one refill chunk + one SDL pull period so targetSample >= mixedSamples
-	s.scheduleLatency = int64(s.bufferSize + s.chunkSize*2)
+	s.pcmBuf = make([]byte, chunkSize*4)
 
 	spec := sdl.AudioSpec{
 		Freq:     int32(s.sampleRate),
 		Format:   sdl.AUDIO_S16SYS,
 		Channels: 2,
-		Samples:  uint16(s.chunkSize),
+		Samples:  uint16(chunkSize),
 	}
 
 	dev, err := sdl.OpenAudioDevice("", false, &spec, nil, 0)
@@ -84,62 +79,38 @@ func (s *SDLSpeaker) Init(sampleRate beep.SampleRate, bufferSize int) error {
 	return nil
 }
 
-// Updates the speaker's streamOrigin
-// the caller of this should have the speaker mutex
+// Smooth SDL's block-sized queue changes, but resync after a stall.
+// The caller holds the speaker lock.
 func (s *SDLSpeaker) UpdateClockLocked(now time.Time, queuedFrames int64) {
 	if s.sampleRate <= 0 {
-		return // avoid divide by 0 and other weirdness
-	}
-	playedSamples := s.mixedSamples - queuedFrames
-	if playedSamples < 0 {
-		playedSamples = 0
-	}
-	playedDuration := time.Duration(float64(playedSamples) / float64(s.sampleRate) * float64(time.Second))
-	estOrigin := now.Add(-playedDuration)
-	if !s.clockReady {
-		s.streamOrigin = estOrigin
-		s.clockReady = true
 		return
 	}
-	err := estOrigin.Sub(s.streamOrigin)
-	if err > 100*time.Millisecond || err < -100*time.Millisecond {
-		s.streamOrigin = estOrigin // actual stall/sleep-resume, resync now
+	playedSamples := max(s.mixedSamples-queuedFrames, 0)
+	playedDuration := time.Duration(float64(playedSamples) / float64(s.sampleRate) * float64(time.Second))
+	estOrigin := now.Add(-playedDuration)
+	delta := estOrigin.Sub(s.streamOrigin)
+	if s.streamOrigin.IsZero() || delta.Abs() > 100*time.Millisecond {
+		s.streamOrigin = estOrigin
 	} else {
-		s.streamOrigin = s.streamOrigin.Add(err / 256) // averages out the sawtooth
+		s.streamOrigin = s.streamOrigin.Add(delta / 256)
 	}
 }
 
-// Returns how many samples from the current mix head an audio event triggered at "at" should wait before taking effect.
-// The CALLER of this method MUST hold speaker lock
+// Return the event's offset from the next sample to mix. The caller holds the speaker lock.
 func (s *SDLSpeaker) SampleDelayLocked(at time.Time) int64 {
-	if !s.clockReady || s.sampleRate <= 0 {
+	if s.streamOrigin.IsZero() || s.sampleRate <= 0 {
 		return 0
 	}
+	// Allow for the target queue, one refill and one SDL pull.
+	latency := int64(s.bufferSize + 2*len(s.buf))
 	streamSample := int64(math.Round(at.Sub(s.streamOrigin).Seconds() * float64(s.sampleRate)))
-	targetSample := streamSample + s.scheduleLatency
-	delay := targetSample - s.mixedSamples
-	if delay < 0 {
-		return 0
-	}
-	maxDelay := s.scheduleLatency * 2
-	if delay > maxDelay {
-		return maxDelay
-	}
-	return delay
+	return Clamp(streamSample+latency-s.mixedSamples, 0, 2*latency)
 }
 
 func (s *SDLSpeaker) FillAudio() {
 	s.mu.Lock()
-
-	// Convenience method to check 0 device
-	devCheck := func() bool {
-		if s.dev == 0 {
-			s.mu.Unlock()
-			return true
-		}
-		return false
-	}
-	if devCheck() {
+	if s.dev == 0 {
+		s.mu.Unlock()
 		return
 	}
 
@@ -150,10 +121,11 @@ func (s *SDLSpeaker) FillAudio() {
 
 	for queuedBytes < targetBytes {
 		s.mu.Lock()
-		if devCheck() {
+		if s.dev == 0 {
+			s.mu.Unlock()
 			return
 		}
-		n, _ := s.mixer.Stream(s.buf[:s.chunkSize])
+		n, _ := s.mixer.Stream(s.buf)
 		if n == 0 {
 			s.mu.Unlock()
 			return

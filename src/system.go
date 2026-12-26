@@ -243,7 +243,7 @@ type System struct {
 	SystemStateVars
 
 	window              *Window
-	redrawWait          struct{ nextTime, lastDraw time.Time }
+	redrawWait          struct{ frameStart, nextTime, lastDraw time.Time }
 	frameTiming         frameTiming
 	loadingBlank        bool // Waiting for a load with nothing to draw
 	debugFont           *TextSprite
@@ -973,7 +973,8 @@ func (s *System) await(fps int) bool {
 	updateSpriteUploadLimit(uploadedSpriteBytes.Load() - uploaded)
 
 	now := time.Now()
-	diff := s.redrawWait.nextTime.Sub(now)
+	frameStart := s.redrawWait.nextTime
+	diff := frameStart.Sub(now)
 
 	var waitDuration time.Duration
 
@@ -987,12 +988,9 @@ func (s *System) await(fps int) bool {
 
 	// Rebase when the old deadline is more than one frame ahead.
 	if diff >= waitDuration+2*time.Millisecond {
-		s.redrawWait.nextTime = now
+		frameStart = now
 		diff = 0
 	}
-
-	// Increment the deadline
-	s.redrawWait.nextTime = s.redrawWait.nextTime.Add(waitDuration)
 
 	switch {
 	case diff >= 0 && diff < waitDuration+2*time.Millisecond:
@@ -1006,11 +1004,14 @@ func (s *System) await(fps int) bool {
 	default:
 		// If we are lagging behind by more than 150ms, don't try to speed up. Just reset the schedule to now
 		if diff < -150*time.Millisecond {
-			s.redrawWait.nextTime = now.Add(waitDuration)
+			frameStart = now
 		}
 		s.frameSkip = true
 	}
 
+	// Keep the scheduled start even when rollback or replay changes the frame interval.
+	s.redrawWait.frameStart = frameStart
+	s.redrawWait.nextTime = frameStart.Add(waitDuration)
 	s.eventUpdate()
 	s.frameTiming.drawStart = time.Now()
 
@@ -1201,6 +1202,16 @@ func (s *System) presentFrame() bool {
 	}
 
 	return s.await(s.gameRenderSpeed())
+}
+
+// Use the scheduled frame time for nearby events, falling back to real time after stalls.
+func (s *System) frameEventTime() time.Time {
+	now := time.Now()
+	start := s.redrawWait.frameStart
+	if d := now.Sub(start); d > -15*time.Millisecond && d < 30*time.Millisecond {
+		return start
+	}
+	return now
 }
 
 func (s *System) tickSound() {
@@ -2918,6 +2929,7 @@ func (s *System) resetFrameTime() {
 	s.nextAddTime, s.oldNextAddTime = 1, 1
 	s.drawInterpolation = 1
 
+	s.redrawWait.frameStart = time.Time{}
 	s.redrawWait.nextTime = time.Now()
 	s.redrawWait.lastDraw = time.Now()
 }

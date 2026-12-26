@@ -10,7 +10,6 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/ikemen-engine/beep/v2"
 	"github.com/ikemen-engine/beep/v2/effects"
@@ -1063,30 +1062,15 @@ type SoundChannel struct {
 	keepOnMatchEnd    bool
 }
 
-// helper method to stamp sounds with the tick's ideal time
-func soundEventTime() time.Time {
-	now := time.Now()
-	if fps := sys.gameRenderSpeed(); fps > 0 && !sys.redrawWait.nextTime.IsZero() { // this should never happen but we don't want underflow either
-		tickTime := sys.redrawWait.nextTime.Add(-time.Second / time.Duration(fps))
-		if d := now.Sub(tickTime); d > -15*time.Millisecond && d < 30*time.Millisecond {
-			return tickTime
-		}
-	}
-	return now
-}
-
 // The old Stop() plus more
 func (s *SoundChannel) Reset() {
 	if s.ctrl != nil {
-		now := soundEventTime()
+		now := sys.frameEventTime()
 		WithSpeakerLock(func() {
-			// the stream is delayed so killing it outright will leave gaps now.
-			// this makes the sound stops (StopSnd, stopOnGetHit, etc.) consistent
-			// with PlaySnd timing
+			// Match PlaySnd's timing. Take(0) stops the stream on the next mix.
 			if !s.ctrl.Paused && s.streamer != nil {
-				if delay := int(speaker.SampleDelayLocked(now)); delay > 0 {
-					s.ctrl.Streamer = beep.Take(delay, s.ctrl.Streamer)
-				}
+				delay := int(speaker.SampleDelayLocked(now))
+				s.ctrl.Streamer = beep.Take(delay, s.ctrl.Streamer)
 			} else {
 				s.ctrl.Streamer = nil
 			}
@@ -1156,10 +1140,9 @@ func (s *SoundChannel) SetPaused(pause bool) {
 	if s.ctrl == nil || s.ctrl.Paused == pause {
 		return
 	}
-	// this is the ACTUAL place where delay logic is because this is the last
-	// method called by char.playSound to kick off playback
+	// Apply the delay only on first playback, never when resuming.
 	if !pause && !s.started {
-		now := soundEventTime()
+		now := sys.frameEventTime()
 		WithSpeakerLock(func() {
 			if s.ctrl.Streamer != nil {
 				if delay := int(speaker.SampleDelayLocked(now)); delay > 0 {
