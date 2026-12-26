@@ -1,5 +1,7 @@
 github.com/Eiton/vulkan v0.0.0-20260924123253-b670409ed96a h1:bFRvv12B6YO5Ut80C6vv+fcSNkd1fA5YmJoTdeTeE+4=
 github.com/Eiton/vulkan v0.0.0-20260924123253-b670409ed96a/go.mod h1:3O9afAqFWBxgbKHanYAoOT1bkRkxyWxB7qfIoYJrm+g=
+github.com/Eiton/vulkan v0.0.0-20261225014334-480dd077bdff h1:0SZ1hUgouQk3xP9aYgH0uIvMRoKX+2888Ub0w396Zeg=
+github.com/Eiton/vulkan v0.0.0-20261225014334-480dd077bdff/go.mod h1:3O9afAqFWBxgbKHanYAoOT1bkRkxyWxB7qfIoYJrm+g=
 github.com/TheTitanrain/w32 v0.0.0-20180517000239-4f5cfb03fabf/go.mod h1:peYoMncQljjNS6tZwI9WVyQB3qZS6u79/N3mBOcnd3I=
 github.com/TheTitanrain/w32 v0.0.0-20200114052255-2654d97dbd3d h1:2xp1BQbqcDDaikHnASWpVZRjibOxu7y9LhAv04whugI=
 github.com/TheTitanrain/w32 v0.0.0-20200114052255-2654d97dbd3d/go.mod h1:peYoMncQljjNS6tZwI9WVyQB3qZS6u79/N3mBOcnd3I=

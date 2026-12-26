@@ -13,6 +13,7 @@ import (
 
 	"github.com/ikemen-engine/beep/v2"
 	"github.com/ikemen-engine/beep/v2/effects"
+	"github.com/ikemen-engine/beep/v2/generators"
 
 	"github.com/ikemen-engine/beep/v2/flac"
 	"github.com/ikemen-engine/beep/v2/midi"
@@ -1046,7 +1047,9 @@ func (s *SoundEffect) updatePan(view soundPanView) {
 type SoundChannel struct {
 	streamer          beep.StreamSeeker
 	sfx               *SoundEffect
+	resampler         *beep.Resampler
 	ctrl              *beep.Ctrl
+	started           bool
 	sound             *Sound
 	storyboardOwner   *byte
 	playerID          int32
@@ -1062,13 +1065,21 @@ type SoundChannel struct {
 // The old Stop() plus more
 func (s *SoundChannel) Reset() {
 	if s.ctrl != nil {
+		now := sys.frameEventTime()
 		WithSpeakerLock(func() {
-			s.ctrl.Streamer = nil
+			// Match PlaySnd's timing. Take(0) stops the stream on the next mix.
+			if !s.ctrl.Paused && s.streamer != nil {
+				delay := int(speaker.SampleDelayLocked(now))
+				s.ctrl.Streamer = beep.Take(delay, s.ctrl.Streamer)
+			} else {
+				s.ctrl.Streamer = nil
+			}
 		})
 	}
 
 	s.streamer = nil
 	s.sfx = nil
+	s.resampler = nil
 	s.ctrl = nil
 	s.sound = nil
 	s.storyboardOwner = nil
@@ -1081,6 +1092,7 @@ func (s *SoundChannel) Reset() {
 	s.number = -1
 	s.timeStamp = -1
 	s.keepOnMatchEnd = false
+	s.started = false
 }
 
 func (s *SoundChannel) Play(sound *Sound, group, number, loop int32, freqmul float32, loopStart, loopEnd, startPosition int) {
@@ -1109,8 +1121,10 @@ func (s *SoundChannel) Play(sound *Sound, group, number, loop int32, freqmul flo
 	srcRate := s.sound.format.SampleRate
 	dstRate := beep.SampleRate(float32(sys.cfg.Sound.SampleRate) / s.sfx.freqmul)
 	resampler := beep.Resample(Clamp(sys.cfg.Sound.AudioResampleQuality, 1, 16), srcRate, dstRate, s.sfx)
+	s.resampler = resampler
 	// Start paused so callers can configure volume and pan before playback begins.
 	s.ctrl = &beep.Ctrl{Streamer: resampler, Paused: true}
+	s.started = false
 	s.streamer.Seek(startPosition)
 
 	WithSpeakerLock(func() {
@@ -1124,6 +1138,20 @@ func (s *SoundChannel) IsPlaying() bool {
 
 func (s *SoundChannel) SetPaused(pause bool) {
 	if s.ctrl == nil || s.ctrl.Paused == pause {
+		return
+	}
+	// Apply the delay only on first playback, never when resuming.
+	if !pause && !s.started {
+		now := sys.frameEventTime()
+		WithSpeakerLock(func() {
+			if s.ctrl.Streamer != nil {
+				if delay := int(speaker.SampleDelayLocked(now)); delay > 0 {
+					s.ctrl.Streamer = beep.Seq(generators.Silence(delay), s.ctrl.Streamer)
+				}
+			}
+			s.ctrl.Paused = pause
+		})
+		s.started = true
 		return
 	}
 	WithSpeakerLock(func() {
@@ -1169,9 +1197,9 @@ func (s *SoundChannel) SetFreqMul(freqmul float32) {
 			}
 			srcRate := s.sound.format.SampleRate
 			dstRate := beep.SampleRate(float32(sys.cfg.Sound.SampleRate) / freqmul)
-			if resampler, ok := s.ctrl.Streamer.(*beep.Resampler); ok {
+			if s.resampler != nil {
 				WithSpeakerLock(func() {
-					resampler.SetRatio(float64(srcRate) / float64(dstRate))
+					s.resampler.SetRatio(float64(srcRate) / float64(dstRate))
 					s.sfx.freqmul = freqmul
 				})
 			}
