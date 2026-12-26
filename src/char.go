@@ -7230,7 +7230,6 @@ func (c *Char) stateChange1(no int32, pn int) bool {
 	c.ss.prevno = c.ss.no
 	c.ss.no = Max(0, no)
 	c.ss.time = 0
-	c.p2Id = -1 // ModifyPlayer's P2 selection belongs to the state being left
 
 	// Local scale updates
 	// If the new state uses a different localcoord, some values need to be updated in the same frame
@@ -13458,6 +13457,7 @@ func (c *Char) actionRun() {
 	}
 
 	c.acttmp += int8(Btoi(!c.pause() && !c.hitPause())) - int8(Btoi(c.hitPause()))
+	c.p2Id = -1
 	// Signal that "actionRun" has finished
 	c.minus = 1
 }

@@ -1332,7 +1332,7 @@ Sets the player's hitpausetime to the specified value.
 **p2id = *player_id* (int)** (nightly build only)
 Selects another player or helper as this character's P2. Use the unique player ID returned by `ID` for both players and helpers.
 
-The selection takes effect immediately and lasts until this character changes state.
+The selection takes effect immediately and expires when this character finishes processing its states.
 
 Set `p2id = -1` to restore automatic selection immediately.
 
