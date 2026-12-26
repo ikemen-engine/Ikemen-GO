@@ -4048,7 +4048,7 @@ type Char struct {
 	hitdefTargetsBuffer []int32
 	enemyNearList       []int32    // Enemies retrieved by EnemyNear
 	p2EnemyList         []int32    // Enemies retrieved by P2, P4, P6 and P8
-	p2Id                int32      // ModifyPlayer P2ID, -1 for automatic selection
+	p2Id                int32      // ModifyPlayer P2ID: -1 automatic, positive pending, ^ID used
 	pos                 [3]float32 // The true position
 	interPos            [3]float32 // Interpolated position. For the visuals when game and logic speed are different
 	oldPos              [3]float32 // The previous position from where interpolation started
@@ -5839,8 +5839,11 @@ func (c *Char) enemyNearTrigger(n int32) *Char {
 
 // Get the "P2" reference
 func (c *Char) p2() *Char {
-	if c.p2Id >= 0 {
-		if p := sys.playerID(c.p2Id); p != nil {
+	if id := c.p2Id; id != -1 {
+		if id < -1 {
+			id = ^id
+		}
+		if p := sys.playerID(id); p != nil {
 			return p
 		}
 	}
@@ -12993,6 +12996,10 @@ func (c *Char) actionPrepare() {
 		return
 	}
 
+	if c.p2Id < -1 {
+		c.p2Id = -1
+	}
+
 	c.pauseBool = false
 	// Removing this c.cmd check makes a basic helper init incorrectly during a pause
 	// TODO: Confirm why it uses c.cmd specifically
@@ -13457,7 +13464,9 @@ func (c *Char) actionRun() {
 	}
 
 	c.acttmp += int8(Btoi(!c.pause() && !c.hitPause())) - int8(Btoi(c.hitPause()))
-	c.p2Id = -1
+	if c.p2Id > 0 {
+		c.p2Id = ^c.p2Id
+	}
 	// Signal that "actionRun" has finished
 	c.minus = 1
 }
