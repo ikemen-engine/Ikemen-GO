@@ -26,14 +26,14 @@ import (
 // ShaderProgram_GLES32
 
 type ShaderProgram_GLES32 struct {
-	program       uint32           // OpenGL handle
-	attributes    map[string]int32 // Attribute name to location
-	uniforms      map[string]int32 // Uniform name to location
-	textures      map[string]int   // Sampler name to texture unit
-	name          string           // For debugging
-	custom        bool
-	needsGrabPass bool
-	params10      []shaderParamLocation
+	program        uint32           // OpenGL handle
+	attributes     map[string]int32 // Attribute name to location
+	uniforms       map[string]int32 // Uniform name to location
+	textures       map[string]int   // Sampler name to texture unit
+	name           string           // For debugging
+	custom         bool
+	needsGrabPass  bool
+	params10       []shaderParamLocation
 	needsPalette10 bool
 }
 
