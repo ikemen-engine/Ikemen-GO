@@ -14201,6 +14201,12 @@ func (c *Char) cueDraw() {
 				// Ikemen works differently and as you'd expect it to
 				drawZoff := sys.posZtoYoffset(c.interPos[2], c.localscl)
 
+				// Where the sprite is drawn when the char stands on the ground
+				groundLevel := c.offsetY() * c.localscl
+				if sys.zEnabled() {
+					groundLevel = sys.drawposYfromZ(groundLevel, c.localscl, c.interPos[2], c.zScale)
+				}
+
 				// Determine shadow scale
 				// Get the Yscale defined by ModifyShadow/Reflection or keep the one from the stage
 				sdwXscale := sys.stage.sdw.xscale
@@ -14220,7 +14226,7 @@ func (c *Char) cueDraw() {
 					c.shadowOffset[0] * c.localscl,
 					(c.size.shadowoffset+c.shadowOffset[1])*c.localscl + sdwYscale*drawZoff + drawZoff,
 				}
-				ss.groundLevel = c.offsetY() + drawZoff
+				ss.groundLevel = groundLevel
 
 				// Apply shadow overrides
 				if c.shadowColor[0] >= 0 {
@@ -14232,7 +14238,9 @@ func (c *Char) cueDraw() {
 				ss.shadowXscale = sdwXscale
 				ss.shadowYscale = sdwYscale
 				ss.shadowKeeptransform = c.shadowKeeptransform
-				ss.shadowWindow = c.shadowWindow
+				for i := range c.shadowWindow {
+					ss.shadowWindow[i] = c.shadowWindow[i] * c.localscl
+				}
 				ss.shadowXshear = c.shadowXshear
 				ss.shadowRot = c.shadowRot
 				if c.shadowProjection != -1 {
@@ -14276,7 +14284,7 @@ func (c *Char) cueDraw() {
 					c.reflectOffset[0] * c.localscl,
 					(c.size.shadowoffset+c.reflectOffset[1])*c.localscl + refYscale*drawZoff + drawZoff,
 				}
-				rs.groundLevel = c.offsetY() + drawZoff
+				rs.groundLevel = groundLevel
 
 				// Apply reflection overrides
 				if c.reflectColor[0] >= 0 {
@@ -14289,7 +14297,9 @@ func (c *Char) cueDraw() {
 				rs.reflectYscale = refYscale
 				rs.reflectKeeptransform = c.reflectKeeptransform
 				rs.reflectRot = c.reflectRot
-				rs.reflectWindow = c.reflectWindow
+				for i := range c.reflectWindow {
+					rs.reflectWindow[i] = c.reflectWindow[i] * c.localscl
+				}
 				rs.reflectXshear = c.reflectXshear
 				if c.reflectProjection != -1 {
 					rs.reflectProjection = int32(c.reflectProjection)

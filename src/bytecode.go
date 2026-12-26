@@ -16003,6 +16003,7 @@ const (
 	modifyStageVar_stageinfo_zoffsetlink
 	modifyStageVar_shadow_intensity
 	modifyStageVar_shadow_color
+	modifyStageVar_shadow_xscale
 	modifyStageVar_shadow_yscale
 	modifyStageVar_shadow_ydelta
 	modifyStageVar_shadow_angle
@@ -16021,6 +16022,7 @@ const (
 	modifyStageVar_shadow_shader_tex2_anim
 	modifyStageVar_shadow_shader_tex2_spr
 	modifyStageVar_reflection_intensity
+	modifyStageVar_reflection_xscale
 	modifyStageVar_reflection_yscale
 	modifyStageVar_reflection_ydelta
 	modifyStageVar_reflection_angle
@@ -16200,6 +16202,8 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 			g := Clamp(exp[1].evalI(c), 0, 255)
 			b := Clamp(exp[2].evalI(c), 0, 255)
 			s.sdw.color = uint32(r<<16 | g<<8 | b)
+		case modifyStageVar_shadow_xscale:
+			s.sdw.xscale = exp[0].evalF(c)
 		case modifyStageVar_shadow_yscale:
 			s.sdw.yscale = exp[0].evalF(c)
 		case modifyStageVar_shadow_ydelta:
@@ -16264,10 +16268,12 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 		// Reflection group
 		case modifyStageVar_reflection_intensity:
 			s.reflection.intensity = Clamp(exp[0].evalI(c), 0, 255)
+		case modifyStageVar_reflection_xscale:
+			s.reflection.xscale = exp[0].evalF(c)
 		case modifyStageVar_reflection_yscale:
 			s.reflection.yscale = exp[0].evalF(c)
 		case modifyStageVar_reflection_ydelta:
-			s.reflection.yscale = exp[0].evalF(c)
+			s.reflection.ydelta = exp[0].evalF(c)
 		case modifyStageVar_reflection_fade_range:
 			s.reflection.fadeend = int32(exp[0].evalF(c) * scaleratio)
 			if len(exp) > 1 {
@@ -16296,7 +16302,7 @@ func (sc modifyStageVar) Run(c *Char, _ []int32) bool {
 			}
 			s.reflection.color = uint32(r<<16 | g<<8 | b)
 		case modifyStageVar_reflection_offset:
-			s.reflection.offset[0] = exp[0].evalF(c)
+			s.reflection.offset[0] = exp[0].evalF(c) * scaleratio
 			if len(exp) > 1 {
 				s.reflection.offset[1] = exp[1].evalF(c) * scaleratio
 			}

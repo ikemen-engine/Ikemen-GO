@@ -1785,8 +1785,8 @@ func (sl ShadowList) draw(x, y, camScl float32) {
 			xshear = -xshear
 		}
 
-		offsetX := s.shadowOffset[0] + sys.stage.sdw.offset[0]
-		offsetY := s.shadowOffset[1] + sys.stage.sdw.offset[1]
+		offsetX := s.shadowOffset[0] + sys.stage.sdw.offset[0]*sys.stage.localscl
+		offsetY := s.shadowOffset[1] + sys.stage.sdw.offset[1]*sys.stage.localscl
 
 		// Rotation offset. Only shadow scale sign
 		xrotoff := xshear * Sign(yscale) * (float32(s.anim.spr.Offset[1]) * s.scl[1])
@@ -1872,10 +1872,14 @@ func (sl ShadowList) draw(x, y, camScl float32) {
 			var w [4]float32
 			var window [4]int32
 
+			// The char's window is already in game units, while the stage's is converted here
 			if s.shadowWindow != [4]float32{0, 0, 0, 0} {
 				w = s.shadowWindow
 			} else {
 				w = sys.stage.sdw.window
+				for i := range w {
+					w[i] *= sys.stage.localscl
+				}
 			}
 
 			w[1], w[3] = -w[1], -w[3]
@@ -1884,10 +1888,6 @@ func (sl ShadowList) draw(x, y, camScl float32) {
 			}
 			if (w[1] > w[3] && yscale > 0) || (w[1] < w[3] && yscale < 0) {
 				w[1], w[3] = w[3], w[1]
-			}
-
-			for i := range w {
-				w[i] *= sys.stage.localscl
 			}
 
 			window[0] = int32(((camOffset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)
@@ -2077,8 +2077,8 @@ func (rl ReflectionList) draw(x, y, camScl float32) {
 			xshear = -xshear
 		}
 
-		offsetX := s.reflectOffset[0] + sys.stage.reflection.offset[0]
-		offsetY := s.reflectOffset[1] + sys.stage.reflection.offset[1]
+		offsetX := s.reflectOffset[0] + sys.stage.reflection.offset[0]*sys.stage.localscl
+		offsetY := s.reflectOffset[1] + sys.stage.reflection.offset[1]*sys.stage.localscl
 
 		// Rotation offset
 		xrotoff := xshear * yscale * (float32(s.anim.spr.Offset[1]) * s.scl[1] * scl)
@@ -2161,10 +2161,14 @@ func (rl ReflectionList) draw(x, y, camScl float32) {
 			var w [4]float32
 			var window [4]int32
 
+			// The char's window is already in game units, while the stage's is converted here
 			if s.reflectWindow != [4]float32{0, 0, 0, 0} {
 				w = s.reflectWindow
 			} else {
 				w = sys.stage.reflection.window
+				for i := range w {
+					w[i] *= sys.stage.localscl
+				}
 			}
 
 			w[1], w[3] = -w[1], -w[3]
@@ -2173,10 +2177,6 @@ func (rl ReflectionList) draw(x, y, camScl float32) {
 			}
 			if (w[1] > w[3] && yscale > 0) || (w[1] < w[3] && yscale < 0) {
 				w[1], w[3] = w[3], w[1]
-			}
-
-			for i := range w {
-				w[i] *= sys.stage.localscl
 			}
 
 			window[0] = int32(((camOffset[0] - shake[0]) - (x * scl) + w[0]*scl + float32(sys.gameWidth)/2) * sys.widthScale)

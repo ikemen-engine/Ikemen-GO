@@ -6358,6 +6358,10 @@ func (c *CharCompiler) modifyStageVar(is IniSection, sc *StateControllerBase) (S
 			modifyStageVar_shadow_color, VT_Int, 3, false); err != nil {
 			return err
 		}
+		if err := c.paramValue(is, sc, "shadow.xscale",
+			modifyStageVar_shadow_xscale, VT_Float, 1, false); err != nil {
+			return err
+		}
 		if err := c.paramValue(is, sc, "shadow.yscale",
 			modifyStageVar_shadow_yscale, VT_Float, 1, false); err != nil {
 			return err
@@ -6407,6 +6411,10 @@ func (c *CharCompiler) modifyStageVar(is IniSection, sc *StateControllerBase) (S
 		}
 		if err := c.paramValue(is, sc, "reflection.intensity",
 			modifyStageVar_reflection_intensity, VT_Int, 1, false); err != nil {
+			return err
+		}
+		if err := c.paramValue(is, sc, "reflection.xscale",
+			modifyStageVar_reflection_xscale, VT_Float, 1, false); err != nil {
 			return err
 		}
 		if err := c.paramValue(is, sc, "reflection.yscale",
