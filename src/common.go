@@ -967,19 +967,33 @@ func sliceMove[T any](array []T, srcIndex int, dstIndex int) []T {
 }
 
 func ParseIkemenVersion(versionStr string) [3]uint16 {
+	ver, _ := parseIkemenVersion(versionStr)
+	return ver
+}
+
+// Character compatibility requires a complete version, not a prefix such as "1.bad"
+func (is IniSection) charIkemenVersion() [3]uint16 {
+	ver, valid := parseIkemenVersion(is["ikemenversion"])
+	if !valid && ver == [3]uint16{1, 0, 0} {
+		return [3]uint16{}
+	}
+	return ver
+}
+
+func parseIkemenVersion(versionStr string) ([3]uint16, bool) {
 	var ver [3]uint16
 	parts := SplitAndTrim(versionStr, ".")
 	for i, s := range parts {
 		if i >= len(ver) {
-			break
+			return ver, false
 		}
-		if v, err := strconv.ParseUint(s, 10, 16); err == nil {
-			ver[i] = uint16(v)
-		} else {
-			break
+		v, err := strconv.ParseUint(s, 10, 16)
+		if err != nil {
+			return ver, false
 		}
+		ver[i] = uint16(v)
 	}
-	return ver
+	return ver, true
 }
 
 func ParseMugenVersion(versionStr string) [2]uint16 {

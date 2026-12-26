@@ -1595,7 +1595,7 @@ func loadStage(def string, maindef bool) (*Stage, error) {
 	// Shaders group
 	if sec, _ := getSection("shaders"); sec != nil {
 		for key, val := range sec {
-			sys.loadCustomShaderFile(s.customShaders, key, val, []string{def, "", "data/"})
+			sys.loadCustomShaderFile(s.customShaders, key, val, []string{def, "", "data/"}, [3]uint16{})
 		}
 	}
 	// Common Shaders

@@ -31,8 +31,16 @@ type CharCompiler struct {
 	funcs            map[string]BytecodeFunction
 	stateNo          int32
 	zssMode          bool
+	charStates       bool // State files listed in the character DEF
 	currentFile      string
 	unescape         bool // String literals in format strings read escape sequences like \n
+}
+
+func (c *CharCompiler) codeVersion() EngineVersion {
+	if !c.charStates || c.targetGi == nil {
+		return commonVersion
+	}
+	return c.targetGi.EngineVersion
 }
 
 func inputTimeButtonOpCode(key CommandKey) OpCode {
@@ -5362,6 +5370,9 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			out.append(OC_ex_)
 			out.appendI32Op(exOp, keyIdx)
 		}
+		if c.codeVersion().ikemenver == [3]uint16{1, 0, 0} {
+			out.append(OC_mapfloat)
+		}
 		return bvNone(), nil
 	case "memberno":
 		out.append(OC_ex_, OC_ex_memberno)
@@ -5863,7 +5874,7 @@ func (c *CharCompiler) expPow(out *BytecodeExp, in *string) (BytecodeValue, erro
 				out.append(OC_pow)
 				bv = bvNone()
 			} else {
-				out.pow(&bv, bv2, c.playerNo)
+				out.pow(&bv, bv2, c.codeVersion())
 			}
 		} else {
 			break
@@ -7050,7 +7061,7 @@ func (c *CharCompiler) paramTrans(is IniSection, sc *StateControllerBase, prefix
 		// You couldn't define alpha for "sub" type in Mugen, so we'll lock it to defaults for Mugen characters
 		// https://github.com/ikemen-engine/Ikemen-GO/issues/3868
 		// TODO: They can still do it in the AIR format, so this might be moot
-		if tt == TT_sub && c.targetGi.ikemenver[0] == 0 && c.targetGi.ikemenver[1] == 0 {
+		if tt == TT_sub && c.codeVersion().ikemenver[0] == 0 && c.codeVersion().ikemenver[1] == 0 {
 			exp[0] = sc.iToExp(defsrc)[0]
 			exp[1] = sc.iToExp(defdst)[0]
 		}
@@ -7117,6 +7128,9 @@ func (c *CharCompiler) paramStringList(is IniSection, sc *StateControllerBase, p
 
 // Interprets an IniSection of statedef properties and sets them to a StateBytecode
 func (c *CharCompiler) stateDef(is IniSection, sbc *StateBytecode) error {
+	if !c.charStates && sbc.block.commonStart < 0 {
+		sbc.block.commonStart = len(sbc.block.ctrls)
+	}
 	// Negative states are never entered, so their header is unused
 	// CNS ignores it like Mugen does. ZSS rejects it
 	if c.stateNo < 0 {
@@ -8723,7 +8737,7 @@ func (c *CharCompiler) stateCompileZSS(states map[int32]*StateBytecode, filename
 			}
 
 			// Start compiling
-			fun := BytecodeFunction{}
+			fun := BytecodeFunction{common: !c.charStates}
 			c.vars = make(map[string]uint8)
 
 			// Parse arguments
@@ -8784,6 +8798,7 @@ func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int
 	states := make(map[int32]*StateBytecode)
 
 	// Load initial data from definition file
+	gi.ikemenver = [3]uint16{}
 	str, err := LoadText(def)
 	if err != nil {
 		return nil, err
@@ -8802,7 +8817,7 @@ func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int
 				info = false
 				// Read MugenVersion and IkemenVersion
 				gi.mugenver = ParseMugenVersion(is["mugenversion"])
-				gi.ikemenver = ParseIkemenVersion(is["ikemenversion"])
+				gi.ikemenver = is.charIkemenVersion()
 				// Ikemen characters adopt Mugen 1.1 version as a safeguard
 				if gi.ikemenver[0] != 0 || gi.ikemenver[1] != 0 {
 					gi.mugenver = [2]uint16{1, 1}
@@ -8995,6 +9010,7 @@ func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int
 	sys.stringPool[pn].Clear()
 
 	// Compile state files
+	c.charStates = true
 	for _, s := range st {
 		if len(s) > 0 {
 			if err := c.stateCompile(states, s, []string{def, "", sys.motif.Def, "data/"},
@@ -9018,6 +9034,7 @@ func (c *CharCompiler) Compile(p *Char, def string, gi *CharGlobalInfo) (map[int
 		}
 	}
 	// Compile common states
+	c.charStates = false
 	for _, key := range SortedKeys(sys.cfg.Common.States) {
 		for _, v := range sys.cfg.Common.States[key] {
 			if err := c.stateCompile(states, v, []string{def, sys.motif.Def, sys.fightScreen.def, "", "data/"},

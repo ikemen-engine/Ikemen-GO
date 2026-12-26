@@ -1180,6 +1180,13 @@ Toggles the player's MoveCountered flag on or off.
 **hitpausetime = *time* (int)**
 Sets the player's hitpausetime to the specified value.
 
+**p2id = *player_id* (int)** (nightly build only)
+Selects another player or helper as this character's P2. Use the unique player ID returned by `ID` for both players and helpers.
+
+The selection takes effect immediately and lasts until this character changes state.
+
+Set `p2id = -1` to restore automatic selection immediately.
+
 **pausemovetime = *time* (int)**
 Sets the player's pausemovetime to the specified value.
 
@@ -2868,7 +2875,7 @@ None.
 The type of collision box to transform.
 Valid values: `All`, `None`, `Clsn1`, `Clsn2`, `Size` and `Dummy`.
 Using `None` removes all active modifiers.
-Defaults to `None`.
+Defaults to `All`.
 
 **index = *index* (int)** (nightly build only)
 

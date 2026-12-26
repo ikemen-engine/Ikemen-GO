@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"embed" // Support for go:embed resources
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
@@ -9846,11 +9847,64 @@ func (r *Renderer_VK) SetVSync(interval int) {
 	r.setVSync = true
 }
 
-func (r *Renderer_VK) LoadCustomSpriteShader(shaderName string, shaderData []byte) uint32 {
+// Remap only the 1.0 sprite blocks in the in-memory SPIR-V
+func remapShaderOffsets10(data []byte) {
+	const (
+		opMemberName     = 6
+		opMemberDecorate = 72
+		decorationOffset = 35
+	)
+	le := binary.LittleEndian
+	if len(data) < 20 || le.Uint32(data) != 0x07230203 {
+		return
+	}
+	var uniforms, push uint32
+	for data = data[20:]; len(data) >= 4; {
+		size := int(le.Uint16(data[2:])) * 4
+		if size < 4 || size > len(data) {
+			return
+		}
+		inst := data[:size]
+		data = data[size:]
+		if size < 16 {
+			continue
+		}
+		id, member := le.Uint32(inst[4:]), le.Uint32(inst[8:])
+		switch le.Uint16(inst) {
+		case opMemberName:
+			name := string(bytes.TrimRight(inst[12:], "\x00"))
+			if member == 7 && name == "mask" {
+				uniforms = id
+			} else if member == 0 && name == "palUV" {
+				push = id
+			}
+		case opMemberDecorate:
+			if id == 0 || size != 20 || le.Uint32(inst[12:]) != decorationOffset {
+				continue
+			}
+			offset := le.Uint32(inst[16:])
+			switch {
+			case id == uniforms && member >= 7 && member <= 12 && offset == 72+4*(member-7):
+				le.PutUint32(inst[16:], offset+4)
+			case id == uniforms && member >= 13 && member <= 15 && offset == [...]uint32{96, 104, 108}[member-13]:
+				le.PutUint32(inst[16:], offset+8)
+			case id == push && member == 0 && offset == 0:
+				le.PutUint32(inst[16:], 16)
+			case id == push && member >= 1 && member <= 16 && offset == 16+4*(member-1):
+				le.PutUint32(inst[16:], offset+48)
+			}
+		}
+	}
+}
+
+func (r *Renderer_VK) LoadCustomSpriteShader(shaderName string, shaderData []byte, ikemenver [3]uint16) uint32 {
 	if id, ok := r.customShaderMap[shaderName]; ok {
 		return id
 	}
 
+	if ikemenver == [3]uint16{1, 0, 0} {
+		remapShaderOffsets10(shaderData)
+	}
 	program, err := r.createCustomSpriteProgram(shaderData)
 	if err != nil {
 		LogMessage("[VK Error] Failed to create pipeline for custom shader %s: %v", shaderName, err)
