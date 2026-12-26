@@ -88,7 +88,7 @@ func (rs *reisenAudioStreamer) Stream(out [][2]float64) (n int, ok bool) {
 				select {
 				case chunk, okc := <-rs.ch:
 					if okc {
-						rs.pending = append(rs.pending, chunk...)
+						rs.pending = chunk
 					} else {
 						rs.closed = true
 					}
