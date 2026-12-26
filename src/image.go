@@ -1031,6 +1031,11 @@ func (s *Sprite) GetPalTex(pl *PaletteList) Texture {
 		return nil
 	}
 
+	// Cache on first use so sprites sharing a palette also share its atlas slot.
+	if pl.PalTex[mapIdx] == nil && mapIdx < len(pl.palettes) && len(pl.palettes[mapIdx]) > 0 {
+		pl.PalTex[mapIdx] = NewTextureFromPalette(pl.palettes[mapIdx])
+	}
+
 	return pl.PalTex[mapIdx]
 }
 
