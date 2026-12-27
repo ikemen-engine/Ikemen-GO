@@ -301,7 +301,6 @@ type ClsnTransform struct {
 	scale   [2]float32
 	angle   float32
 	pivot   [2]float32
-	version EngineVersion
 }
 
 // The prepared boxes after all modifiers have been applied
@@ -3869,8 +3868,6 @@ type CharSystemVar struct {
 	layerNo               int32
 	receivedDmg           int32
 	receivedHits          int32
-	widthVersion          EngineVersion
-	heightVersion         EngineVersion
 	widthPlayer           [2]float32 // From Width sctrl
 	widthEdge             [2]float32
 	heightPlayer          [2]float32 // From Height sctrl
@@ -9624,9 +9621,8 @@ func (c *Char) bodyDistX(opp *Char, oc *Char) float32 {
 	dist := c.distX(opp, oc)
 
 	// Get size boxes
-	legacy := sys.workingVersion != nil && sys.workingVersion.ikemenver == [3]uint16{1, 0, 0}
-	cboxes := c.getClsnBoxes(3, legacy)
-	oppboxes := opp.getClsnBoxes(3, legacy)
+	cboxes := c.getClsnLocal(3)
+	oppboxes := opp.getClsnLocal(3)
 
 	// Normally this can only happen with OverrideClsn
 	// TODO: Decide whether to return NaN (accurate) or use distance to center axis (forgiving)
@@ -9656,9 +9652,8 @@ func (c *Char) bodyDistX(opp *Char, oc *Char) float32 {
 }
 
 func (c *Char) bodyDistY(opp *Char, oc *Char) float32 {
-	legacy := sys.workingVersion != nil && sys.workingVersion.ikemenver == [3]uint16{1, 0, 0}
-	cboxes := c.getClsnBoxes(3, legacy)
-	oppboxes := opp.getClsnBoxes(3, legacy)
+	cboxes := c.getClsnLocal(3)
+	oppboxes := opp.getClsnLocal(3)
 
 	if len(cboxes) == 0 || len(oppboxes) == 0 {
 		return float32(math.NaN())
@@ -11057,44 +11052,20 @@ func (c *Char) baseSizeBox() [4]float32 {
 	}
 }
 
-// Size boxes use state coordinates in 1.0 and character coordinates otherwise
-func (c *Char) sizeBoxRatio(toState bool) float32 {
-	if toState {
-		return c.baselocalscl / c.localscl
-	}
-	return c.localscl / c.baselocalscl
-}
-
-// 1.0 stored the complete size at the time of the controller, in state coordinates
-// Current controllers store offsets from the current posture in character coordinates
-func (c *Char) sizeToBox(legacy bool) [4]float32 {
+// Convert current size values (constants + modifiers) into a rectangle
+func (c *Char) sizeToBox() [4]float32 {
+	// Get base box
 	base := c.baseSizeBox()
-	back, top, front, bottom := base[0], base[1], base[2], base[3]
+	front := base[2]
+	back := base[0]
+	top := base[1]
+	bottom := base[3]
 
-	// Width and Height may come from different code, even on the same frame
-	width10 := c.widthVersion.ikemenver == [3]uint16{1, 0, 0}
-	height10 := c.heightVersion.ikemenver == [3]uint16{1, 0, 0}
-	if width10 {
-		front, back = c.widthPlayer[0], -c.widthPlayer[1]
-	} else {
-		front += c.widthPlayer[0]
-		back -= c.widthPlayer[1]
-	}
-	if height10 {
-		top, bottom = -c.heightPlayer[0], c.heightPlayer[1]
-	} else {
-		top -= c.heightPlayer[0]
-		bottom += c.heightPlayer[1]
-	}
-	if width10 != legacy || height10 != legacy {
-		ratio := c.sizeBoxRatio(legacy)
-		if width10 != legacy {
-			front, back = front*ratio, back*ratio
-		}
-		if height10 != legacy {
-			top, bottom = top*ratio, bottom*ratio
-		}
-	}
+	// Apply sctrl overrides
+	front += c.widthPlayer[0]
+	back -= c.widthPlayer[1]
+	top -= c.heightPlayer[0]
+	bottom += c.heightPlayer[1]
 
 	// Normalize like Clsn boxes
 	// https://github.com/ikemen-engine/Ikemen-GO/issues/2008
@@ -11122,7 +11093,7 @@ func (c *Char) depthToBox() [2]float32 {
 }
 
 // Internal helper to just get the boxes without any char or world scaling
-func (c *Char) getClsnUnscaled(group int32, legacyClsnVar bool) []ClsnFinal {
+func (c *Char) getClsnUnscaled(group int32) []ClsnFinal {
 	// Validate group
 	if group < 1 || group > 4 {
 		return nil
@@ -11160,7 +11131,7 @@ func (c *Char) getClsnUnscaled(group int32, legacyClsnVar bool) []ClsnFinal {
 			}
 		}
 	case 3:
-		sizeBox := c.sizeToBox(legacyClsnVar)
+		sizeBox := c.sizeToBox()
 		*buffer = append(*buffer, ClsnFinal{rect: sizeBox})
 	}
 
@@ -11184,7 +11155,7 @@ func (c *Char) getClsnLocal(group int32) []ClsnFinal {
 }
 
 func (c *Char) getClsnBoxes(group int32, legacyClsnVar bool) []ClsnFinal {
-	boxes := c.getClsnUnscaled(group, legacyClsnVar)
+	boxes := c.getClsnUnscaled(group)
 	overrides := c.clsnOverrides[group-1]
 
 	// Only exit early if overrides can't add boxes either
@@ -11220,14 +11191,9 @@ func (c *Char) getClsnBoxes(group int32, legacyClsnVar bool) []ClsnFinal {
 			continue
 		}
 
+		// 1.0 writes AIR coordinates. Current code writes absolute local coordinates.
 		// Convert only the copy so ClsnVar can read and rewrite the same box
-		convert := (mod.version.ikemenver == [3]uint16{1, 0, 0}) != legacyClsnVar
-		if group == 3 && convert {
-			ratio := c.sizeBoxRatio(legacyClsnVar)
-			for i := range mod.rect {
-				mod.rect[i] *= ratio
-			}
-		} else if air && convert {
+		if air && (mod.version.ikemenver == [3]uint16{1, 0, 0}) != legacyClsnVar {
 			for axis, factor := range scale {
 				if legacyClsnVar {
 					if factor != 0 {
@@ -11253,11 +11219,6 @@ func (c *Char) getClsnBoxes(group int32, legacyClsnVar bool) []ClsnFinal {
 		}
 	}
 
-	// 1.0 ClsnVar included overrides but ignored TransformClsn
-	if legacyClsnVar {
-		return boxes
-	}
-
 	// Apply TransformClsn modifiers
 	for _, ct := range c.clsnTransforms[group-1] {
 		transform := func(b *ClsnFinal) {
@@ -11265,10 +11226,6 @@ func (c *Char) getClsnBoxes(group int32, legacyClsnVar bool) []ClsnFinal {
 			b.rect[1] *= ct.scale[1]
 			b.rect[2] *= ct.scale[0]
 			b.rect[3] *= ct.scale[1]
-			if ct.version.ikemenver == [3]uint16{1, 0, 0} {
-				b.angle += ct.angle
-				return
-			}
 			b.angle = ct.angle
 			b.pivot[0] = ct.pivot[0] * c.localscl
 			b.pivot[1] = ct.pivot[1] * c.localscl
@@ -13119,8 +13076,6 @@ func (c *Char) actionPrepare() {
 				c.pauseMovetime--
 			}
 			// Reset char width, height and depth modifiers
-			c.widthVersion = EngineVersion{}
-			c.heightVersion = EngineVersion{}
 			c.widthPlayer = [2]float32{0, 0}
 			c.heightPlayer = [2]float32{0, 0}
 			c.depthPlayer = [2]float32{0, 0}

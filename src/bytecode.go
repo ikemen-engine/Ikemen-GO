@@ -10593,11 +10593,6 @@ func (sc width) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
-	version := c.stVersion()
-	if version.ikemenver == [3]uint16{1, 0, 0} {
-		redirscale = c.baselocalscl / crun.baselocalscl
-	}
-
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case width_player, width_edge, width_value:
@@ -10610,13 +10605,6 @@ func (sc width) Run(c *Char, _ []int32) bool {
 				crun.widthEdge = [2]float32{v1, v2}
 			}
 			if paramID != width_edge {
-				crun.widthVersion = version
-				if version.ikemenver == [3]uint16{1, 0, 0} {
-					base := crun.baseSizeBox()
-					ratio := crun.sizeBoxRatio(true)
-					v1 += base[2] * ratio
-					v2 -= base[0] * ratio
-				}
 				crun.widthPlayer = [2]float32{v1, v2}
 			}
 		}
@@ -10640,11 +10628,6 @@ func (sc height) Run(c *Char, _ []int32) bool {
 
 	redirscale := c.localscl / crun.localscl
 
-	version := c.stVersion()
-	if version.ikemenver == [3]uint16{1, 0, 0} {
-		redirscale = c.baselocalscl / crun.baselocalscl
-	}
-
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
 		case height_value:
@@ -10653,14 +10636,7 @@ func (sc height) Run(c *Char, _ []int32) bool {
 			if len(exp) > 1 {
 				v2 = exp[1].evalF(c)
 			}
-			crun.heightVersion = version
 			crun.heightPlayer = [2]float32{v1 * redirscale, v2 * redirscale}
-			if version.ikemenver == [3]uint16{1, 0, 0} {
-				base := crun.baseSizeBox()
-				ratio := crun.sizeBoxRatio(true)
-				crun.heightPlayer[0] -= base[1] * ratio
-				crun.heightPlayer[1] += base[3] * ratio
-			}
 		}
 		return true
 	})
@@ -17061,7 +17037,7 @@ func (sc transformClsn) Run(c *Char, _ []int32) bool {
 		return true
 	})
 
-	transform := ClsnTransform{index, scale, angle, pivot, c.stVersion()}
+	transform := ClsnTransform{index, scale, angle, pivot}
 
 	// Apply the transform to the appropriate group(s)
 	switch {
@@ -17071,13 +17047,9 @@ func (sc transformClsn) Run(c *Char, _ []int32) bool {
 			crun.clsnTransforms[i] = crun.clsnTransforms[i][:0]
 		}
 	case group == -1:
-		// The original TransformClsn only affected Clsn1 and Clsn2
-		groups := crun.clsnTransforms[:]
-		if transform.version.ikemenver == [3]uint16{1, 0, 0} {
-			groups = groups[:2]
-		}
-		for i := range groups {
-			groups[i] = append(groups[i], transform)
+		// Apply to all groups
+		for i := range crun.clsnTransforms {
+			crun.clsnTransforms[i] = append(crun.clsnTransforms[i], transform)
 		}
 	case group >= 1 && group <= 4:
 		idx := group - 1
