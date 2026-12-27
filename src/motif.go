@@ -285,6 +285,13 @@ type BoxCursorProperties struct {
 	//Palfx      PalFxProperties `ini:"palfx"`
 	RectData *Rect
 	Tween    TweenProperties `ini:"tween"`
+	AutoWidth struct {
+		Enabled bool       `ini:"enabled"`
+		Padding [2]float32 `ini:"padding"`
+		Tween   struct {
+			Factor float32 `ini:"factor"`
+		} `ini:"tween"`
+	} `ini:"autowidth"`
 }
 
 type OverlayProperties struct {

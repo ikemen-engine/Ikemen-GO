@@ -3872,6 +3872,8 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	local firstBgItem = math.floor(firstRow) + 1
 	local lastBgItem = math.ceil(firstRow) + visible
 
+	local autoWidth = m.boxcursor.autowidth
+	local labelLeft, labelRight
 	-- helper that draws a single item either as active or inactive
 	local function drawItem(i, isActive)
 		local itemData = t[i]
@@ -3896,16 +3898,28 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 			main.f_animPosDraw(params.AnimData, bgPosX, bgPosY)
 		end
 		-- text sprite for label
-		local labelSprite
-		if itemData.selected then
-			labelSprite = isActive and m.item.selected.active.TextSpriteData or m.item.selected.TextSpriteData
-		else
-			labelSprite = isActive and m.item.active.TextSpriteData or m.item.TextSpriteData
+		local labelProps = itemData.selected and m.item.selected or m.item
+		if isActive then
+			labelProps = labelProps.active
 		end
+		local labelSprite = labelProps.TextSpriteData
 		textImgReset(labelSprite)
 		textImgAddPos(labelSprite, posX, posY)
 		textImgSetText(labelSprite, displayname)
 		textImgDraw(labelSprite)
+		if isActive and autoWidth.enabled and displayname ~= '' then
+			local width = textImgGetTextWidth(labelSprite, displayname) * labelProps.scale[1]
+			if width > 0 then
+				local align = labelProps.font[3]
+				local x = m.pos[1] + posX + labelProps.offset[1]
+				if align == 0 then
+					x = x - width / 2
+				elseif align == -1 then
+					x = x + 1 - width
+				end
+				labelLeft, labelRight = x, x + width
+			end
+		end
 		-- value / info sprites
 		if itemData.vardisplay ~= nil then
 			if itemData.conflict and m.item.value.conflict and m.item.value.conflict.TextSpriteData then
@@ -3959,13 +3973,11 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 	local targetY = offy + m.pos[2] + m.boxcursor.coords[2] + (cursorPosY - 1) * m.item.spacing[2]
 	local t_factor = m.boxcursor.tween.factor
 	-- snap cursor immediately if first use or snap enabled
-	if sec.boxCursorData.snap == 1 or not sec.boxCursorData.init then
+	if sec.boxCursorData.snap == 1 or not sec.boxCursorData.init or (m.boxcursor.tween.wrap.snap and main.menuWrapped) then
 		sec.boxCursorData.offsetY = targetY
+		sec.boxCursorData.left, sec.boxCursorData.right = nil, nil
 		sec.boxCursorData.init = true
 		sec.boxCursorData.snap = -1
-	end
-	if m.boxcursor.tween.wrap.snap and main.menuWrapped then
-		sec.boxCursorData.offsetY = targetY
 	end
 	-- apply tween if enabled, otherwise snap to target
 	if t_factor[1] > 0 then
@@ -3979,6 +3991,17 @@ function main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, sec, bg, skipClear,
 		local y1 = sec.boxCursorData.offsetY
 		local w = m.boxcursor.coords[3] - m.boxcursor.coords[1] + 1
 		local h = m.boxcursor.coords[4] - m.boxcursor.coords[2] + 1
+		local cursor = sec.boxCursorData
+		if labelLeft then
+			local left = labelLeft - autoWidth.padding[1]
+			local right = labelRight + autoWidth.padding[2]
+			local factor = autoWidth.tween.factor
+			cursor.left = f_tweenStep(cursor.left or left, left, factor)
+			cursor.right = f_tweenStep(cursor.right or right, right, factor)
+			x1, w = cursor.left, math.max(1, cursor.right - cursor.left)
+		else
+			cursor.left, cursor.right = nil, nil
+		end
 		rectSetWindow(m.boxcursor.RectData, x1, y1, x1 + w, y1 + h)
 		rectUpdate(m.boxcursor.RectData)
 		rectDraw(m.boxcursor.RectData)
