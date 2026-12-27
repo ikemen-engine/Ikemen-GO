@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -1905,7 +1907,17 @@ func SaveINI(iniFile *ini.File, filePath string) error {
 			}
 		}
 	}
-	return iniFile.SaveTo(filePath)
+	// Build the new contents in memory first, so they can be compared with the current file
+	var buf bytes.Buffer
+	if _, err := iniFile.WriteTo(&buf); err != nil {
+		return err
+	}
+	// Skip unchanged files, since another copy of the engine may be reading them
+	// https://github.com/ikemen-engine/Ikemen-GO/issues/4307
+	if old, err := os.ReadFile(filePath); err == nil && bytes.Equal(old, buf.Bytes()) {
+		return nil
+	}
+	return os.WriteFile(filePath, buf.Bytes(), 0666)
 }
 
 // -------------------------------------------------------------------
