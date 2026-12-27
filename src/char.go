@@ -297,10 +297,10 @@ type ClsnOverride struct {
 
 // TransformClsn sctrl
 type ClsnTransform struct {
-	index   int
-	scale   [2]float32
-	angle   float32
-	pivot   [2]float32
+	index int
+	scale [2]float32
+	angle float32
+	pivot [2]float32
 }
 
 // The prepared boxes after all modifiers have been applied
