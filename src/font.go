@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -833,6 +834,7 @@ type TextSprite struct {
 	ownerid        int32
 	id             int32
 	text, textInit string
+	nameLimits     *NameLimits
 	template       string
 	params         []interface{}
 	fnt            *Fnt
@@ -1148,6 +1150,31 @@ func (ts *TextSprite) getLineLength(windowWrap bool) int32 {
 
 func (ts *TextSprite) decodeEscapes(text string) string {
 	return strings.ReplaceAll(text, "\\n", "\n")
+}
+
+// Measure the complete label with its ellipsis so spacing and kerning count
+func (ts *TextSprite) fitName(text string) string {
+	limits := ts.nameLimits
+	fits := func(s string) bool {
+		if limits.MaxChars > 0 && utf8.RuneCountInString(s) > limits.MaxChars {
+			return false
+		}
+		return limits.MaxWidth <= 0 || ts.TextWidth(s)*Abs(ts.scaleInit[0]) <= limits.MaxWidth
+	}
+	if fits(text) {
+		return text
+	}
+
+	ellipsis := limits.Ellipsis
+	if !fits(ellipsis) {
+		// A very narrow slot may only fit part of the ellipsis
+		text, ellipsis = ellipsis, ""
+	}
+	runes := []rune(text)
+	n := sort.Search(len(runes), func(i int) bool {
+		return !fits(string(runes[:i+1]) + ellipsis)
+	})
+	return string(runes[:n]) + ellipsis
 }
 
 // Wraps the fullLine text based on the typedLen and other parameters
@@ -1521,6 +1548,9 @@ func (ts *TextSprite) draw(ln int16, clip *[4]int32) {
 	// We do this first so that length checks are accurate
 	text := strings.ReplaceAll(ts.text, "\t", "    ")
 	text = ts.decodeEscapes(text)
+	if ts.nameLimits != nil {
+		text = ts.fitName(text)
+	}
 
 	maxChars := int32(len(text))
 
