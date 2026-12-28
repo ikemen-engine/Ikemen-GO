@@ -1835,7 +1835,7 @@ type Sff struct {
 	filename     string
 	debugMissing map[[2]uint16]bool // Sprites not found by animations
 	SpriteTextureAtlas
-	actPaletteData map[int][]uint32
+	actPaletteData map[string][]uint32
 	actPaletteRefs map[int]int
 }
 
@@ -2825,20 +2825,20 @@ func (s *Sff) ReadPalette(f io.ReadSeeker, offset int64, size uint32) ([]uint32,
 	return pal, nil
 }
 
-// Cache ACT reads on the character's preloaded SFF so portrait copies can share them
-func (s *Sff) cachedActPalette(slot int, filename string, dirs []string) []uint32 {
-	if pal, ok := s.actPaletteData[slot]; ok {
+// Cache ACT reads by resolved path so slots and portraits can reuse the same file
+func (s *Sff) cachedActPalette(filename string, dirs []string) []uint32 {
+	path := SearchFile(filename, dirs)
+	if pal, ok := s.actPaletteData[path]; ok {
 		return pal
 	}
-	path := SearchFile(filename, dirs)
 	pal, err := readActPalette(path)
 	if err != nil {
 		LogMessage("Error reading " + path)
 	}
 	if s.actPaletteData == nil {
-		s.actPaletteData = make(map[int][]uint32)
+		s.actPaletteData = make(map[string][]uint32)
 	}
-	s.actPaletteData[slot] = pal
+	s.actPaletteData[path] = pal
 	return pal
 }
 
@@ -2865,7 +2865,7 @@ func (s *Sff) loadActPalettes(ref, slot int) {
 		if prevRef, ok := s.actPaletteRefs[palSlot]; ok && prevRef == ref {
 			continue
 		}
-		pal := c.sff.cachedActPalette(palSlot, filename, searchDirs)
+		pal := c.sff.cachedActPalette(filename, searchDirs)
 		if pal == nil {
 			continue
 		}
