@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -34,6 +36,13 @@ const (
 	KeyF12        = sdl.K_F12
 	KeyPause      = sdl.K_PAUSE
 	KeyScrollLock = sdl.K_SCROLLLOCK
+)
+
+const (
+	KModGui   = ModifierKey(sdl.KMOD_GUI)
+	KModCtrl  = ModifierKey(sdl.KMOD_CTRL)
+	KModAlt   = ModifierKey(sdl.KMOD_ALT)
+	KModShift = ModifierKey(sdl.KMOD_SHIFT)
 )
 
 var KeyToStringLUT map[sdl.Keycode]string
@@ -244,16 +253,16 @@ func NewModifierKey(ctrl, alt, shift bool) (mod sdl.Keymod) {
 	if ctrl {
 		// Convert Ctrl to Command (⌘) key for macOS if user prefers it
 		if runtime.GOOS == "darwin" && sys.cfg.Debug.MacOSUseCommandKey {
-			mod |= sdl.KMOD_GUI
+			mod |= KModGui
 		} else {
-			mod |= sdl.KMOD_CTRL
+			mod |= KModCtrl
 		}
 	}
 	if alt {
-		mod |= sdl.KMOD_ALT
+		mod |= KModAlt
 	}
 	if shift {
-		mod |= sdl.KMOD_SHIFT
+		mod |= KModShift
 	}
 	return
 }
@@ -361,38 +370,6 @@ func (input *Input) RumbleController(joy int, lo, hi uint16, ticks uint32) {
 	}
 }
 
-func CheckAxisForDpad(axes *[6]float32, base int) string {
-	var s string = ""
-
-	// Left stick
-	if (*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // right (LS)
-		s = ButtonToStringLUT[2+base]
-	} else if -(*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // left (LS)
-		s = ButtonToStringLUT[1+base]
-	}
-	// there are no OOB errors in SDL2 GameController configuration as
-	// everything is in relation to XInput controls
-	if (*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // down (LS)
-		s = ButtonToStringLUT[3+base]
-	} else if -(*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // up (LS)
-		s = ButtonToStringLUT[base]
-	}
-
-	// Right stick
-	if (*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // right (RS)
-		s = ButtonToStringLUT[8+base]
-	} else if -(*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // left (RS)
-		s = ButtonToStringLUT[7+base]
-	}
-	if (*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // down (RS)
-		s = ButtonToStringLUT[9+base]
-	} else if -(*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // up (RS)
-		s = ButtonToStringLUT[6+base]
-	}
-
-	return s
-}
-
 func CheckAxisForTrigger(axes *[6]float32) string {
 	var s string = ""
 	axesList := [2]int{int(sdl.CONTROLLER_AXIS_TRIGGERLEFT), int(sdl.CONTROLLER_AXIS_TRIGGERRIGHT)}
@@ -404,47 +381,4 @@ func CheckAxisForTrigger(axes *[6]float32) string {
 		}
 	}
 	return s
-}
-
-// returns the first active button/axis token string and the joystick index.
-func getJoystickKey(controllerIdx int) (string, int) {
-	var s string
-	min, max := 0, input.GetMaxJoystickCount()
-
-	if controllerIdx >= 0 && controllerIdx < max {
-		min, max = controllerIdx, controllerIdx+1
-	}
-
-	for joy := min; joy < max; joy++ {
-		if !input.IsJoystickPresent(joy) {
-			continue
-		}
-
-		axes := input.GetJoystickAxes(joy)
-		btns := input.GetJoystickButtons(joy)
-
-		// Prefer stick directions (LS_*/RS_* / DP_*).
-		s = CheckAxisForDpad(&axes, len(btns))
-		if s != "" {
-			return s, joy
-		}
-
-		// Then triggers (LT / RT).
-		s = CheckAxisForTrigger(&axes)
-		if s != "" {
-			return s, joy
-		}
-
-		// Finally, digital buttons (A/B/X/Y/etc.).
-		for i := range btns {
-			if btns[i] > 0 {
-				s = ButtonToStringLUT[i]
-			}
-		}
-		if s != "" && strings.ToLower(s) != "not used" {
-			return s, joy
-		}
-	}
-
-	return "", -1
 }

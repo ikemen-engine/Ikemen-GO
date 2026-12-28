@@ -1,4 +1,4 @@
-//go:build !raw && !android && !ios
+//go:build !raw && !android && !ios && !js
 
 package main
 

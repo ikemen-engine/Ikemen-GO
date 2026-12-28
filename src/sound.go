@@ -10,17 +10,29 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ikemen-engine/beep/v2"
 	"github.com/ikemen-engine/beep/v2/effects"
 	"github.com/ikemen-engine/beep/v2/generators"
 
-	"github.com/ikemen-engine/beep/v2/flac"
 	"github.com/ikemen-engine/beep/v2/midi"
 	"github.com/ikemen-engine/beep/v2/mp3"
 	"github.com/ikemen-engine/beep/v2/vorbis"
 	"github.com/ikemen-engine/beep/v2/wav"
 )
+
+type AudioSink interface {
+	Init(sr beep.SampleRate, bufferSize int) error
+	Play(s beep.Streamer)
+	Lock()
+	Unlock()
+	Close()
+	FillAudio()
+	SampleDelayLocked(at time.Time) int64
+}
+
+var speaker AudioSink
 
 const (
 	audioOutLen    = 2048
@@ -392,7 +404,7 @@ func (bgm *Bgm) Open(filename string, loop, bgmVolume, bgmLoopStart, bgmLoopEnd,
 		bgm.streamer, format, err = wav.Decode(f)
 		bgm.format = "wav"
 	} else if HasExtension(bgm.filename, ".flac") {
-		bgm.streamer, format, err = flac.Decode(f)
+		bgm.streamer, format, err = flacDecode(f)
 		bgm.format = "flac"
 	} else if HasExtension(bgm.filename, ".mid") || HasExtension(bgm.filename, ".midi") {
 		if sf, sferr := loadSoundFont(sys.cfg.Sound.SoundFont); sferr != nil {
@@ -500,7 +512,7 @@ func (bgm *Bgm) Open(filename string, loop, bgmVolume, bgmLoopStart, bgmLoopEnd,
 			case "wav":
 				dec, _, err = wav.Decode(lf)
 			case "flac":
-				dec, _, err = flac.Decode(lf)
+				dec, _, err = flacDecode(lf)
 			case "midi":
 				sf, e := loadSoundFont(sys.cfg.Sound.SoundFont)
 				if e != nil {

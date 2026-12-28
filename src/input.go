@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
-	"github.com/veandco/go-sdl2/sdl"
 )
 
 var ModAlt ModifierKey
@@ -94,21 +92,29 @@ func NewShortcutKey(key Key, ctrl, alt, shift bool) *ShortcutKey {
 
 func (sk ShortcutKey) Test(k Key, m ModifierKey) bool {
 	trgtMods := sk.Mod & ModCtrlAltShift
-	var expandCurr sdl.Keymod
-	if (m & sdl.KMOD_GUI) != 0 {
-		expandCurr |= sdl.KMOD_GUI
+	var expandCurr ModifierKey
+	if (m & KModGui) != 0 {
+		expandCurr |= KModGui
 	}
-	if (m & sdl.KMOD_CTRL) != 0 {
-		expandCurr |= sdl.KMOD_CTRL
+	if (m & KModCtrl) != 0 {
+		expandCurr |= KModCtrl
 	}
-	if (m & sdl.KMOD_ALT) != 0 {
-		expandCurr |= sdl.KMOD_ALT
+	if (m & KModAlt) != 0 {
+		expandCurr |= KModAlt
 	}
-	if (m & sdl.KMOD_SHIFT) != 0 {
-		expandCurr |= sdl.KMOD_SHIFT
+	if (m & KModShift) != 0 {
+		expandCurr |= KModShift
 	}
 
 	return k == sk.Key && trgtMods == expandCurr
+}
+
+// Keep a tap available for the frame in which it arrived.
+func clearReleasedKey() {
+	if sys.keyInput != KeyUnknown && !sys.keyState[sys.keyInput] && sys.keyInputFrame != sys.frameCounter {
+		sys.keyInput = KeyUnknown
+		sys.keyString = ""
+	}
 }
 
 func OnKeyReleased(key Key, mk ModifierKey) {
@@ -163,6 +169,79 @@ func OnKeyPressed(key Key, mk ModifierKey) {
 
 func OnTextEntered(s string) {
 	sys.keyString = s
+}
+
+func CheckAxisForDpad(axes *[6]float32, base int) string {
+	var s string = ""
+
+	// Left stick
+	if (*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // right (LS)
+		s = ButtonToStringLUT[2+base]
+	} else if -(*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // left (LS)
+		s = ButtonToStringLUT[1+base]
+	}
+	if (*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // down (LS)
+		s = ButtonToStringLUT[3+base]
+	} else if -(*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // up (LS)
+		s = ButtonToStringLUT[base]
+	}
+
+	// Right stick
+	if (*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // right (RS)
+		s = ButtonToStringLUT[8+base]
+	} else if -(*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // left (RS)
+		s = ButtonToStringLUT[7+base]
+	}
+	if (*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // down (RS)
+		s = ButtonToStringLUT[9+base]
+	} else if -(*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // up (RS)
+		s = ButtonToStringLUT[6+base]
+	}
+
+	return s
+}
+
+// Return the first active button or axis and its controller index.
+func getJoystickKey(controllerIdx int) (string, int) {
+	var s string
+	min, max := 0, input.GetMaxJoystickCount()
+
+	if controllerIdx >= 0 && controllerIdx < max {
+		min, max = controllerIdx, controllerIdx+1
+	}
+
+	for joy := min; joy < max; joy++ {
+		if !input.IsJoystickPresent(joy) {
+			continue
+		}
+
+		axes := input.GetJoystickAxes(joy)
+		btns := input.GetJoystickButtons(joy)
+
+		// Prefer stick directions (LS_*/RS_* / DP_*).
+		s = CheckAxisForDpad(&axes, len(btns))
+		if s != "" {
+			return s, joy
+		}
+
+		// Then triggers (LT / RT).
+		s = CheckAxisForTrigger(&axes)
+		if s != "" {
+			return s, joy
+		}
+
+		// Finally, digital buttons (A/B/X/Y/etc.).
+		for i := range btns {
+			if btns[i] > 0 {
+				s = ButtonToStringLUT[i]
+			}
+		}
+		if s != "" && strings.ToLower(s) != "not used" {
+			return s, joy
+		}
+	}
+
+	return "", -1
 }
 
 // Return the state of all keyboard keys for a player

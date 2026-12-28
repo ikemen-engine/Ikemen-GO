@@ -450,7 +450,7 @@ func (s *System) init(w, h int32) *lua.LState {
 		}
 	}
 
-	if runtime.GOOS != "android" && runtime.GOOS != "ios" {
+	if runtime.GOOS != "android" && runtime.GOOS != "ios" && runtime.GOOS != "js" {
 		exePath, err := os.Executable()
 		if err != nil {
 			fmt.Println("Error getting executable path:", err)
@@ -517,7 +517,7 @@ func (s *System) init(w, h int32) *lua.LState {
 	gfx.BeginFrame(false)
 
 	// And the audio.
-	speaker = &SDLSpeaker{}
+	speaker = newSpeaker()
 	speaker.Init(beep.SampleRate(sys.cfg.Sound.SampleRate), audioOutLen)
 	speaker.Play(NewNormalizer(s.soundMixer))
 	speaker.Play(s.videoMixer)
@@ -930,6 +930,38 @@ func (s *System) keepAlive() {
 	}
 	s.runMainThreadTask()
 	s.window.pollEvents()
+}
+
+func updateDebugFPS(now uint64, freq float64) {
+	// The first call has no previous time, so just remember "now" and wait
+	if sys.gameFPSprevcount == 0 {
+		sys.gameFPSprevcount = now
+		return
+	}
+
+	// Time since we last updated the FPS
+	dt := float64(now-sys.gameFPSprevcount) / freq
+	sys.gameFPSprevcount = now
+	if dt <= 0 {
+		return
+	}
+
+	// What this one interval was worth, with no smoothing
+	instant := float32(1.0 / dt)
+
+	// Smooth the value over about the last second
+	// More time passed: trust the new reading more
+	const tau = 1.0 / 3.0
+	a := float32(1 - math.Exp(-dt/tau))
+
+	// The average starts from the instant value
+	if sys.gameFPS <= 0 {
+		sys.gameFPS = instant
+		return
+	}
+
+	// Mix the new reading into the displayed average
+	sys.gameFPS += (instant - sys.gameFPS) * a
 }
 
 func (s *System) await(fps int) bool {

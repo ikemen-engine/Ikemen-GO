@@ -3150,6 +3150,10 @@ function main.f_replay()
 end
 
 function main.f_connect(server, str)
+	if getRuntimeOS() == 'js' then
+		main.f_warning('Netplay is unavailable in the browser.', motif[main.group], motif[main.background])
+		return false
+	end
 	enterNetPlay(server)
 	while not connected() do
 		if esc() or getInput(-1, motif.title_info.menu.cancel.key) then
