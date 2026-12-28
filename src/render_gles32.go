@@ -827,9 +827,9 @@ func (r *Renderer_GLES32) InitModelShader() error {
 // Render initialization.
 // Creates the default shaders, the framebuffer and enables MSAA.
 func (r *Renderer_GLES32) Init() {
-	chk(gl.Init(func(name string) unsafe.Pointer {
+	chkEX(gl.Init(func(name string) unsafe.Pointer {
 		return eglGetProcAddress(name)
-	}))
+	}), "OpenGL ES 3.2 is not available on this device.\n\nMissing function: ", true)
 	if runtime.GOOS != "android" {
 		LogMessage("Using OpenGL %v (%v)", gl.GoStr(gl.GetString(gl.VERSION)), gl.GoStr(gl.GetString(gl.RENDERER)))
 	} else {

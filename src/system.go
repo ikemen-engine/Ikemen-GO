@@ -443,11 +443,9 @@ func (s *System) init(w, h int32) *lua.LState {
 	s.window.fullscreen = s.cfg.Video.Fullscreen && !forceWindowed
 
 	if strings.HasPrefix(renderName, "OpenGL") {
-		if ctx, err := s.window.GLCreateContext(); err != nil {
-			panic(fmt.Sprintf("Could not initialize context :( Reason? %s", err))
-		} else {
-			s.window.GLMakeCurrent(ctx)
-		}
+		ctx, err := s.window.GLCreateContext()
+		chkEX(err, "Could not create the OpenGL context. Your graphics driver may be missing or outdated.\n\n", true)
+		chkEX(s.window.GLMakeCurrent(ctx), "Could not activate the OpenGL context: ", true)
 	}
 
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && runtime.GOOS != "js" {

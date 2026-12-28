@@ -6022,15 +6022,13 @@ func (r *Renderer_VK) Init() {
 	r.poolMutex = sync.Mutex{}
 	vk.SetGetInstanceProcAddr(sdl.VulkanGetVkGetInstanceProcAddr())
 	err := vk.Init()
-	if err != nil {
-		panic(err)
-	}
+	chkEX(err, "Vulkan 1.3 is not available. Your graphics driver may be missing or outdated.\n\n", true)
 	err = r.NewVulkanDevice(appInfo)
 	if err != nil {
 		if len(r.gpuDevices) > 0 {
 			r.PrintInfo()
 		}
-		panic(err)
+		chkEX(err, "Vulkan 1.3 could not start. Your graphics driver may be missing or outdated, or your GPU may not support it.\n\n", true)
 	}
 
 	var memProperties vk.PhysicalDeviceMemoryProperties
