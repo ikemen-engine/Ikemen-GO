@@ -155,7 +155,14 @@ PRs that touch the compiler, `src/script.go` or the docs are checked for state c
 If changes are requested:
 
 1. Make the required updates.
-2. Commit the changes and push them to update your PR.
+2. Add them to the commit they belong to instead of adding follow-up commits. Use `git commit --amend` for the last commit, or `git commit --fixup <commit>` and then `git rebase -i --autosquash develop` for an earlier one (see [interactive rebase][git]).
+3. Force push to update your PR:
+   
+   ```shell
+   git push --force-with-lease origin my-branch-name
+   ```
+
+Follow-up commits are allowed, but a maintainer may then squash merge the PR into a single commit to keep the history readable.
 
 ##### Updating the Commit Message
 
