@@ -747,7 +747,7 @@ type StartScreenProperties struct {
 	Enabled bool           `ini:"enabled"`
 	FadeIn  FadeProperties `ini:"fadein"`
 	FadeOut FadeProperties `ini:"fadeout"`
-	Footer struct {
+	Footer  struct {
 		Enabled bool `ini:"enabled"`
 	} `ini:"footer"`
 	Time int32 `ini:"time"`
