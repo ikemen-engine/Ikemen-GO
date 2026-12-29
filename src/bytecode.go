@@ -1880,7 +1880,7 @@ func (BytecodeExp) add(v1 *BytecodeValue, v2 BytecodeValue) {
 	if v1.vtype == VT_String || v2.vtype == VT_String {
 		// Undefined, like a missing redirect target, just stays Undefined
 		if !v1.IsUndefined() && !v2.IsUndefined() {
-			sys.printBytecodeError("Cannot add a string and a number. Use String() to convert the number")
+			sys.printBytecodeError("Cannot add a string and a number")
 		}
 		*v1 = BytecodeUndefined()
 		return

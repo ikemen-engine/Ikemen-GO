@@ -10157,7 +10157,7 @@ func (c *Char) mapSetValue(s string, mv TypedValue, scType int32) {
 			return
 		}
 		if mv.Type == VT_String || old.Type == VT_String {
-			sys.appendToConsole(c.warn() + "MapAdd: cannot add a string and a number. Use String() to convert the number")
+			sys.appendToConsole(c.warn() + "MapAdd: cannot add a string and a number")
 			return
 		}
 		// Defer to the engine's own add so int/float promotion matches expressions
