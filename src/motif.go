@@ -283,8 +283,8 @@ type BoxCursorProperties struct {
 	Alpha      [2]int32                  `ini:"alpha" default:"255,0"`
 	Border     BoxCursorBorderProperties `ini:"border"`
 	//Palfx      PalFxProperties `ini:"palfx"`
-	RectData *Rect
-	Tween    TweenProperties `ini:"tween"`
+	RectData  *Rect
+	Tween     TweenProperties `ini:"tween"`
 	AutoWidth struct {
 		Enabled bool       `ini:"enabled"`
 		Padding [2]float32 `ini:"padding"`
