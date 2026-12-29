@@ -156,21 +156,19 @@ func tallyRun() runTally {
 	return t
 }
 
-// Resolves the configured results screen variant for this gamemode:
-// [Win Screen] results.<gamemode> = <section name>
-// Returns nil if the mode uses "Win Screen" or the configured results screen doesn't exist/disabled.
-func resultsScreenForMode(mode string) *ResultsScreenProperties {
+// A missing or disabled variant falls back to [Win Screen].
+func resultsScreenForMode(mode string) (string, *ResultsScreenProperties) {
 	// mode and parsed keys are lowercased by design in this codebase.
 	variant := strings.TrimSpace(sys.motif.WinScreen.Results[mode])
 	if variant == "" || strings.EqualFold(variant, "win screen") {
-		return nil
+		return "", nil
 	}
 	rsKey := strings.ToLower(strings.ReplaceAll(variant, " ", "_"))
 	rs := sys.motif.ResultsScreen[rsKey]
 	if rs == nil || !rs.Enabled {
-		return nil
+		return "", nil
 	}
-	return rs
+	return rsKey, rs
 }
 
 func modeCleared(mode string, matches int) bool {
@@ -187,7 +185,7 @@ func modeCleared(mode string, matches int) bool {
 	// If the selected results screen variant for this mode defines roundstowin > 0,
 	// treat it as "survival-like": cleared if P1 wins or reached roundstowin.
 	// Otherwise: not cleared.
-	if rs := resultsScreenForMode(mode); rs != nil && rs.RoundsToWin > 0 {
+	if _, rs := resultsScreenForMode(mode); rs != nil && rs.RoundsToWin > 0 {
 		return matches >= int(rs.RoundsToWin)
 	}
 	return false

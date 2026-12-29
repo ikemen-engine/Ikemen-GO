@@ -1065,8 +1065,54 @@ local function showSessionWarning()
 	return true
 end
 
+-- Screen transitions
+function main.f_screenClose(name, nextScreen)
+	local fade = motif[name].fadeout
+	fadeOutInit((fade[nextScreen] or fade).FadeData)
+end
+
+-- A mode can skip Select or run a custom script. Its first screen decides the menu's fadeout.
+local drawMenu
+local function leaveMenu(nextScreen)
+	if not drawMenu then
+		return
+	end
+	local draw = drawMenu
+	drawMenu = nil
+	local sec = motif[main.group]
+	main.f_screenClose(main.group, nextScreen)
+	while fadeActive() do
+		draw()
+		if esc() or getInput(-1, sec.menu.cancel.key) then
+			fadeSkip()
+		end
+	end
+end
+
+function main.f_bgReset(bg, prev)
+	local reset = bg.resetbg[prev]
+	if reset == nil then
+		reset = bg.resetbg.default
+	end
+	if reset ~= false then
+		bgReset(bg.BGDef)
+	end
+end
+
+function main.f_screenOpen(name, bg)
+	leaveMenu(name)
+	local prev = motifScreen(name)
+	if bg then
+		main.f_bgReset(bg, prev)
+	end
+	local fade = motif[name].fadein
+	local duration = fadeInInit((fade[prev] or fade).FadeData)
+	return prev, duration
+end
+
 -- warning display
 function main.f_warning(text, sec, background, overlay, titleData, textData, cancel_snd, done_snd)
+	leaveMenu()
 	local overlay = overlay or motif.warning_info.overlay.RectData
 	local titleData = titleData or motif.warning_info.title.TextSpriteData
 	local textData = textData or motif.warning_info.text.TextSpriteData
@@ -1754,11 +1800,18 @@ function main.f_menuWindow(t, offset)
 	return {0, 0, motif.info.localcoord[1], motif.info.localcoord[2]}
 end
 
+-- Native screens record their own entry once they start.
+function main.f_runMatch()
+	leaveMenu('fight')
+	return game()
+end
+
 function main.f_storyboard(path)
 	local s = loadStoryboard(path)
 	if s == nil then
 		return false
 	end
+	leaveMenu('storyboard')
 	if gameOption('Debug.DumpLuaTables') then
 		-- get filename without extension from full path
 		local name = path:match("([^/\\]+)$") or "unknown" -- last path segment
@@ -1775,6 +1828,9 @@ function main.f_storyboard(path)
 end
 
 function main.f_hiscore(mode, place)
+	if motif.hiscore_info.enabled then
+		leaveMenu('hiscore_info')
+	end
 	while true do
 		if not runHiscore(mode, place) then
 			break
@@ -1810,7 +1866,7 @@ local function enterSyncedNetplayMenu()
 	main.f_clearShuffleTables()
 	main.f_menuSnap(motif[main.group])
 	main.f_menuItemBgAnimReset(motif[main.group])
-	fadeInInit(motif[main.group].fadein.FadeData)
+	main.f_screenOpen(main.group)
 	main.menu.submenu.server.loop()
 end
 
@@ -2635,15 +2691,9 @@ local function playIntro()
 	end
 end
 
--- Resets the menu background and fades in, unless entered seamlessly from [Start Screen]
-local function menuFadeIn(seamless)
-	if seamless then
-		return
-	end
-	if not motif.attract_mode.enabled then
-		bgReset(motif[main.background].BGDef)
-	end
-	fadeInInit(motif[main.group].fadein.FadeData)
+function main.f_returnToMenu()
+	main.f_screenOpen(main.group, motif[main.background])
+	playBgm({source = "motif.title", interrupt = true})
 end
 
 local function drawFooter(footer)
@@ -2668,7 +2718,7 @@ end
 
 -- Shared menu loop logic
 function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
-	return function(seamless)
+	return function()
 		hook.run("main.menu.loop")
 		local cursorPosY = 1
 		local moveTxt = 0
@@ -2684,8 +2734,8 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 		local single_f, single_t = main.f_getSingleMenuAction(tbl)
 		if bool_main and motif.start_screen.enabled then
 			playIntro()
-			seamless = single_f == nil and motif.start_screen.menu.seamless
-			if not main.f_startScreen(seamless) then
+			-- A single item starts its mode, so only a full menu follows the screen
+			if not main.f_startScreen(single_f == nil and main.group or nil) then
 				return
 			end
 		end
@@ -2714,14 +2764,17 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			if not motif.attract_mode.enabled then
 				playBgm({source = "motif.title", interrupt = true})
 			end
-			menuFadeIn(seamless)
+			main.f_screenOpen(main.group, motif[main.background])
+		end
+		local function draw()
+			main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif[main.group], motif[main.background], false)
 		end
 		main.menu.f = nil
 		while true do
 			if tbl.reset then
 				tbl.reset = false
 			else
-				main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif[main.group], motif[main.background], false)
+				draw()
 			end
 			-- While fading, ignore normal menu inputs, but still allow ESC / menu-cancel to skip the fade.
 			if fadeActive() then
@@ -2731,7 +2784,9 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 			elseif main.menu.f ~= nil then
 				main.f_unlock(false)
 				local returnToStart = bool_main and motif.start_screen.enabled and main.menu.f == main.f_demoStart
+				drawMenu = draw
 				main.menu.f()
+				drawMenu = nil
 				-- If the item was a game mode, free the characters and stages it loaded
 				unloadMatch()
 				main.f_default()
@@ -2739,11 +2794,10 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 				t = main.f_hiddenItems(tbl.items)
 				main.menu.f = nil
 				if returnToStart then
-					seamless = motif.start_screen.menu.seamless
-					if not main.f_startScreen(seamless) then
+					if not main.f_startScreen(main.group) then
 						return
 					end
-					menuFadeIn(seamless)
+					main.f_screenOpen(main.group, motif[main.background])
 				end
 			else
 				if bool_main then
@@ -2791,7 +2845,6 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 					main.f_default()
 					main.menu.f = main.t_itemname.options()
 					sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
-					fadeOutInit(motif[main.group].fadeout.FadeData)
 					resetKey()
 				elseif bool_del and getKey(motif[main.group].menu.item.delete.keycode) then
 					tbl.items = main.f_deleteIP(item, t)
@@ -2848,7 +2901,6 @@ function main.f_createMenu(tbl, bool_bgreset, bool_main, bool_f1, bool_del)
 						if main.menu.f ~= nil then
 							local doneSnd = motif[main.group].cursor.done.snd[f] or motif[main.group].cursor.done.snd.default
 							sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
-							fadeOutInit(motif[main.group].fadeout.FadeData)
 						end
 					end
 				end
@@ -3108,23 +3160,26 @@ function main.f_replay()
 		end)
 	end
 	table.insert(t, {itemname = 'back', displayname = motif.replay_info.menu.itemname.back})
-	bgReset(motif.replaybgdef.BGDef)
-	fadeInInit(motif.replay_info.fadein.FadeData)
+	local prev = main.f_screenOpen('replay_info', motif.replaybgdef)
+	local returnScreen = prev == main.group and main.group or nil
 	playBgm({source = "motif.replay"})
-	main.close = false
+	local closing = false
 	while true do
 		main.f_menuCommonDraw(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replaybgdef, false)
 		cursorPosY, moveTxt, item = main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, motif.replay_info, motif.replay_info.cursor)
-		if main.close and not fadeActive() then
-			bgReset(motif[main.background].BGDef)
-			fadeInInit(motif[main.group].fadein.FadeData)
-			playBgm({source = "motif.title", interrupt = true})
-			main.close = false
+		if fadeActive() then
+			if esc() or getInput(-1, motif.replay_info.menu.cancel.key) then
+				fadeSkip()
+			end
+		elseif closing then
+			if returnScreen then
+				main.f_returnToMenu()
+			end
 			break
 		elseif esc() or getInput(-1, motif.replay_info.menu.cancel.key) or (t[item].itemname == 'back' and getInput(-1, motif.replay_info.menu.done.key)) then
 			sndPlay(motif.Snd, motif.replay_info.cancel.snd[1], motif.replay_info.cancel.snd[2])
-			fadeOutInit(motif.replay_info.fadeout.FadeData)
-			main.close = true
+			main.f_screenClose('replay_info', returnScreen)
+			closing = true
 		elseif getKey(motif.replay_info.menu.item.delete.keycode) then
 			t, item = main.f_deleteReplay(item, t)
 			local visibleItems = motif.replay_info.menu.window.visibleitems
@@ -3145,11 +3200,13 @@ function main.f_replay()
 			exitNetPlay()
 			exitReplay()
 			showSessionWarning()
+			motifScreen('replay_info')
 		end
 	end
 end
 
 function main.f_connect(server, str)
+	leaveMenu()
 	enterNetPlay(server)
 	while not connected() do
 		if esc() or getInput(-1, motif.title_info.menu.cancel.key) then
@@ -3286,14 +3343,15 @@ function main.f_hiscoreDisplay(itemname)
 	end
 	sndPlay(motif.Snd, motif[main.group].cursor.done.snd.default[1], motif[main.group].cursor.done.snd.default[2])
 	main.f_hiscore(mode, -1)
-	-- fadeInInit(motif[main.group].fadein.FadeData)
+	motifScreen(main.group)
 	playBgm({source = "motif.title", interrupt = true})
 	return true
 end
 
 -- Press Start screen, returns true when Start is pressed.
 -- Outside Attract Mode a timeout plays a demo and the screen comes back.
-function main.f_startScreen(seamless)
+-- nextScreen: the screen Start leads to, if known.
+function main.f_startScreen(nextScreen)
 	local screen = motif.start_screen
 	local bg = motif.startbgdef
 	local attract = motif.attract_mode.enabled
@@ -3304,10 +3362,8 @@ function main.f_startScreen(seamless)
 		local timer = 0
 		local frame = 0
 		local creditsCnt = getCredits()
-		local confirmed = false
-		local fadeOutStarted = false
-		bgReset(bg.BGDef)
-		fadeInInit(screen.fadein.FadeData)
+		local action
+		local _, fadeInTime = main.f_screenOpen('start_screen', bg)
 		playBgm({source = "motif.title", interrupt = true})
 		while true do
 			clearColor(bg.bgclearcolor[1], bg.bgclearcolor[2], bg.bgclearcolor[3])
@@ -3323,7 +3379,7 @@ function main.f_startScreen(seamless)
 			end
 			if attract then
 				-- draw timer
-				if screen.timer.count ~= -1 and timerActive and not fadeOutStarted then
+				if screen.timer.count ~= -1 and timerActive and not action then
 					timer, timerActive = main.f_drawTimer(timer, screen.timer)
 				end
 				-- draw credits text
@@ -3338,18 +3394,6 @@ function main.f_startScreen(seamless)
 					timer = screen.timer.displaytime
 					creditsCnt = getCredits()
 				end
-				-- options
-				if getKey(motif.attract_mode.options.keycode) then
-					main.f_default()
-					main.menu.f = main.t_itemname.options()
-					local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
-					sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
-					fadeOutInit(motif[main.group].fadeout.FadeData)
-					fadeOutStarted = true
-					resetKey()
-					main.menu.f()
-					return false
-				end
 			end
 			-- draw layerno = 1 backgrounds
 			bgDraw(bg.BGDef, 1)
@@ -3358,23 +3402,27 @@ function main.f_startScreen(seamless)
 			end
 			-- draw fadein / fadeout
 			local openInfoBox = false
-			if not fadeOutStarted and not fadeActive() then
+			if not action and not fadeActive() then
 				local pressed = (not attract or getCredits() ~= 0) and getInput(-1, screen.press.key)
-				if not attract and not netPlay() and (gameOption('Config.FirstRun') or getKey(motif.infobox.keycode)
+				if attract and getKey(motif.attract_mode.options.keycode) then
+					local doneSnd = motif[main.group].cursor.done.snd.options or motif[main.group].cursor.done.snd.default
+					sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
+					resetKey()
+					action = 'options'
+					main.f_screenClose('start_screen', 'option_info')
+				elseif not attract and not netPlay() and (gameOption('Config.FirstRun') or getKey(motif.infobox.keycode)
 						or getInputTime(-1, motif.title_info.menu.cancel.key) == 31) then
 					openInfoBox = true
-					frame = screen.fadein.time
-				elseif pressed or (canTimeout and not timerActive and frame >= screen.fadein.time + screen.time) then
-					confirmed = pressed or (attract and getCredits() ~= 0)
-					if confirmed then
+					frame = fadeInTime
+				elseif pressed or (canTimeout and not timerActive and frame >= fadeInTime + screen.time) then
+					if pressed or (attract and getCredits() ~= 0) then
+						action = 'start'
 						sndPlay(motif.Snd, screen.done.snd[1], screen.done.snd[2])
-						if seamless then
-							refresh()
-							return true
-						end
+						main.f_screenClose('start_screen', nextScreen)
+					else
+						action = 'demo'
+						main.f_screenClose('start_screen', main.f_demoScreen())
 					end
-					fadeOutInit(screen.fadeout.FadeData)
-					fadeOutStarted = true
 				end
 			end
 			-- frame transition
@@ -3382,10 +3430,15 @@ function main.f_startScreen(seamless)
 				esc(false)
 				return false
 			end
-			if fadeOutStarted and not fadeActive() then
-				if attract then
+			if action and not fadeActive() then
+				refresh()
+				if action == 'options' then
+					main.f_default()
+					main.t_itemname.options()()
+					return false
+				elseif attract then
 					return getCredits() ~= 0
-				elseif confirmed then
+				elseif action == 'start' then
 					return true
 				end
 				break
@@ -3407,7 +3460,12 @@ function main.f_attractMode()
 	setCredits(0)
 	while true do -- outer loop
 		local startScreen = false
-		local seamless = motif.start_screen.menu.seamless and motif.attract_mode.storyboard == '' and main.f_getSingleMenuAction(main.menu) == nil
+		local nextScreen = nil
+		if motif.attract_mode.storyboard ~= '' then
+			nextScreen = 'storyboard'
+		elseif main.f_getSingleMenuAction(main.menu) == nil then
+			nextScreen = 'attract_mode'
+		end
 		while true do -- inner loop (attract mode)
 			-- logo storyboard
 			if motif.attract_mode.logo.storyboard ~= '' and main.f_storyboard(motif.attract_mode.logo.storyboard) then
@@ -3424,7 +3482,7 @@ function main.f_attractMode()
 			main.f_hiscore("arcade", -1)
 			if getCredits() > 0 then break end
 			-- start
-			if main.f_startScreen(seamless) then
+			if main.f_startScreen(nextScreen) then
 				startScreen = true
 				break
 			end
@@ -3435,7 +3493,7 @@ function main.f_attractMode()
 			main.f_hiscore("arcade", -1)
 			if getCredits() > 0 then break end
 		end
-		if startScreen or main.f_startScreen(seamless) then
+		if startScreen or main.f_startScreen(nextScreen) then
 			-- attract storyboard
 			if motif.attract_mode.storyboard ~= '' then
 				main.f_storyboard(motif.attract_mode.storyboard)
@@ -3445,7 +3503,7 @@ function main.f_attractMode()
 				setCredits(getCredits() - 1)
 			end
 			-- enter menu
-			main.menu.loop(seamless)
+			main.menu.loop()
 		elseif getCredits() > 0 then
 			setCredits(getCredits() - 1)
 		end
@@ -3458,6 +3516,16 @@ function main.f_setCredits()
 		return
 	end
 	setCredits(gameOption('Options.Credits') - 1)
+end
+
+-- The first screen a demo opens
+function main.f_demoScreen()
+	if motif.demo_mode.select.enabled then
+		return 'select_info'
+	elseif motif.demo_mode.vsscreen.enabled then
+		return 'vs_screen'
+	end
+	return 'fight'
 end
 
 -- demo mode
@@ -3474,7 +3542,6 @@ function main.f_demo()
 		return
 	end
 	demoFrameCounter = 0
-	fadeOutInit(motif[main.group].fadeout.FadeData)
 	main.menu.f = main.t_itemname.demo()
 end
 
@@ -3572,7 +3639,7 @@ function main.f_demoStart()
 			end
 			loadStart(start.f_buildLoadStartParams())
 		end
-		game()
+		main.f_runMatch()
 	else
 		esc(false)
 	end
@@ -3594,13 +3661,12 @@ function main.f_demoStart()
 		if motif.start_screen.enabled then
 			return
 		end
-		bgReset(motif[main.background].BGDef)
+		main.f_screenOpen(main.group, motif[main.background])
 		-- start title BGM only if it has been interrupted
 		if demo.select.enabled or demo.vsscreen.enabled or demo.fight.stopbgm or demo.fight.playbgm or (introWaitCycles == 0 and motif.files.intro.storyboard ~= '') then
 			playBgm({source = "motif.title", interrupt = true})
 		end
 	end
-	fadeInInit(motif[main.group].fadein.FadeData)
 end
 
 -- randomtest
@@ -3643,12 +3709,10 @@ function main.f_randomtest()
 		start.f_setRounds(nil, {})
 		start.f_setStage()
 		loadStart(start.f_buildLoadStartParams())
-		game()
+		main.f_runMatch()
 		refresh()
 		if getWinnerTeam() == -1 then
-			bgReset(motif[main.background].BGDef)
-			playBgm({source = "motif.title", interrupt = true})
-			fadeInInit(motif[main.group].fadein.FadeData)
+			main.f_returnToMenu()
 			break
 		end
 	end

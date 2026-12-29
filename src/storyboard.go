@@ -829,6 +829,7 @@ func (s *Storyboard) revealTextLayer(lp *LayerProperties) {
 }
 
 func (s *Storyboard) init() {
+	sys.motif.openScreen("storyboard", nil, nil)
 	s.stopSounds()
 	s.reset()
 	s.soundOwner = new(byte)

@@ -91,6 +91,13 @@ options.t_renderModes = {
 	vk13 = 'Vulkan 1.3',
 }
 
+local closing = false
+local returnScreen
+local function closeOptions()
+	main.f_screenClose('option_info', returnScreen)
+	closing = true
+end
+
 options.t_itemname = {
 	-- Back
 	['back'] = function(t, item, cursorPosY, moveTxt)
@@ -1329,9 +1336,7 @@ options.t_itemname = {
 			if options.modified then
 				options.f_saveCfg(options.needReload)
 			end
-			fadeOutInit(motif.option_info.fadeout.FadeData)
-			main.close = true
-			-- return false
+			closeOptions()
 		end
 		return true
 	end,
@@ -1342,9 +1347,7 @@ options.t_itemname = {
 			if options.needReload then
 				main.f_warning(motif.warning_info.text.text.noreload, motif.option_info, motif.optionbgdef)
 			end
-			fadeOutInit(motif.option_info.fadeout.FadeData)
-			main.close = true
-			-- return false
+			closeOptions()
 		end
 		return true
 	end,
@@ -1371,10 +1374,10 @@ function options.f_createMenu(tbl, bool_main)
 		main.f_menuSnap(motif.option_info)
 		main.f_menuItemBgAnimReset(motif.option_info)
 		if bool_main then
-			bgReset(motif.optionbgdef.BGDef)
-			fadeInInit(motif.option_info.fadein.FadeData)
+			-- The Attract Mode shortcut can open Options without entering the menu.
+			local prev = main.f_screenOpen('option_info', motif.optionbgdef)
+			returnScreen = prev == main.group and main.group or nil
 			playBgm({source = "motif.option"})
-			main.close = false
 		end
 		while true do
 			if tbl.reset then
@@ -1391,11 +1394,7 @@ function options.f_createMenu(tbl, bool_main)
 				cursorPosY, moveTxt, item = main.f_menuCommonCalc(t, item, cursorPosY, moveTxt, motif.option_info, motif.option_info.cursor)
 				textImgReset(motif.option_info.title.TextSpriteData)
 				textImgSetText(motif.option_info.title.TextSpriteData, tbl.title)
-				if main.close then
-					bgReset(motif[main.background].BGDef)
-					fadeInInit(motif[main.group].fadein.FadeData)
-					playBgm({source = "motif.title", interrupt = true})
-					main.close = false
+				if closing then
 					break
 				elseif esc() or getInput(-1, motif.option_info.menu.cancel.key) then
 					sndPlay(motif.Snd, motif.option_info.cancel.snd[1], motif.option_info.cancel.snd[2])
@@ -1406,8 +1405,7 @@ function options.f_createMenu(tbl, bool_main)
 						if options.needReload then
 							main.f_warning(motif.warning_info.text.text.noreload, motif.option_info, motif.optionbgdef)
 						end
-						fadeOutInit(motif.option_info.fadeout.FadeData)
-						main.close = true
+						closeOptions()
 					else
 						break
 					end
@@ -1420,6 +1418,9 @@ function options.f_createMenu(tbl, bool_main)
 					if tbl.submenu[f].loop ~= nil then
 						sndPlay(motif.Snd, motif.option_info.cursor.done.snd[1], motif.option_info.cursor.done.snd[2])
 						tbl.submenu[f].loop()
+						if closing then
+							break
+						end
 						main.f_menuSnap(motif.option_info)
 						main.f_menuItemBgAnimReset(motif.option_info)
 					elseif not options.t_itemname[f](tbl, item, cursorPosY, moveTxt) then
@@ -1427,6 +1428,13 @@ function options.f_createMenu(tbl, bool_main)
 					end
 				end
 			end
+		end
+		if bool_main then
+			if closing and returnScreen then
+				main.f_returnToMenu()
+			end
+			closing = false
+			returnScreen = nil
 		end
 	end
 end

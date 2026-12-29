@@ -68,9 +68,9 @@ func (fa *Fade) duration() int32 {
 	return total
 }
 
-func (fa *Fade) init(dest *Fade, isFadeIn bool) {
+func (fa *Fade) init(dest *Fade, isFadeIn bool) int32 {
 	if fa == nil || dest == nil {
-		return
+		return 0
 	}
 	animLen := fa.animLength()
 	overlayTime := fa.colorFadeTime(animLen)
@@ -80,7 +80,7 @@ func (fa *Fade) init(dest *Fade, isFadeIn bool) {
 	}
 	if totalTime <= 0 {
 		dest.reset()
-		return
+		return 0
 	}
 	*dest = *fa
 	dest.time = overlayTime
@@ -98,6 +98,7 @@ func (fa *Fade) init(dest *Fade, isFadeIn bool) {
 		dest.animData.Reset()
 		dest.animData.Update(false)
 	}
+	return totalTime
 }
 
 func (fa *Fade) step() {
@@ -235,7 +236,7 @@ func startFadeOutFrom(tmpl, dest, fi *Fade, overrideBlack bool, policy FadeStart
 		if trfi < 0 {
 			trfi = 0
 		}
-		if fi.time > 0 && dest.time > 0 {
+		if dest.isFading() && fi.time > 0 && dest.time > 0 {
 			dest.timeRemaining = dest.time - (dest.time*trfi)/fi.time
 			if dest.timeRemaining < 0 {
 				dest.timeRemaining = 0
