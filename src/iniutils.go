@@ -2358,6 +2358,11 @@ func SetTextSprite(obj interface{}, fVal, structVal, parent reflect.Value) {
 
 	// textImgNew
 	ts := NewTextSprite()
+	if fv, ok := get("NameLimits"); ok {
+		if limits, ok := fv.Interface().(NameLimits); ok && (limits.MaxChars > 0 || limits.MaxWidth > 0) {
+			ts.nameLimits = &limits
+		}
+	}
 	// textImgSetFont
 	fntField := objVal.FieldByName("Fnt")
 	key := reflect.ValueOf(int(font[0]))

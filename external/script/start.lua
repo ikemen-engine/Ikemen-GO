@@ -4343,8 +4343,7 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 	local escFlag = false
 	local doneKeyReady = done
 	local t_order = {{}, {}}
-	local cpuOrderFinalized = {false, false}
-	local t_icon = {false, false}
+	local orderDone = {false, false}
 	local selStageNo = getStageNo()
 	local loadStarted = false
 	local netReady = false
@@ -4382,7 +4381,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					v.loading = true
 					t_order[side][#t_order[side] + 1] = member
 				end
-				t_icon[side] = nil
 			end
 		end
 	end
@@ -4399,15 +4397,12 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 				v.loading = true
 			end
 		end
-		if #start.p[side].t_selected == #t_order[side] then
-			t_icon[side] = nil
-		end
 	end
 	while true do
 		local snd = false
 		-- CPU order select: randomize first, then selectChar() using randomized slot order
 		for side = 1, 2 do
-			if main.cpuSide[side] and t_orderSelect[side] and not cpuOrderFinalized[side] then
+			if main.cpuSide[side] and t_orderSelect[side] and not orderDone[side] then
 				t_order[side] = {}
 				for i = 1, #start.p[side].t_selected do
 					t_order[side][i] = i
@@ -4421,8 +4416,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					end
 					v.loading = true
 				end
-				t_icon[side] = nil
-				cpuOrderFinalized[side] = true
 			end
 		end
 		-- for each team side member
@@ -4452,7 +4445,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 								vv.loading = true
 							end
 						end
-						t_icon[side] = nil
 						if not snd then
 							sndPlay(motif.Snd, motif.vs_screen['p' .. side].value.snd[1], motif.vs_screen['p' .. side].value.snd[2])
 							snd = true
@@ -4466,9 +4458,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 							v.selected = true
 						end
 						v.loading = true
-						if #start.p[side].t_selected == #t_order[side] then
-							t_icon[side] = nil
-						end
 					elseif getInput(side, pCfg.key) or (#start.p[side].t_selected == #t_order[side] + 1) then
 						t_order[side][#t_order[side] + 1] = k
 						local slot = #t_order[side]
@@ -4477,10 +4466,6 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 							v.selected = true
 						end
 						v.loading = true
-						-- if it's the last unordered team member
-						if #start.p[side].t_selected == #t_order[side] then
-							t_icon[side] = nil
-						end
 						-- play sound only once in particular frame
 						if not snd then
 							sndPlay(motif.Snd, motif.vs_screen['p' .. side].value.snd[1], motif.vs_screen['p' .. side].value.snd[2])
@@ -4489,10 +4474,9 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					end
 				end
 			end
-		end
-		-- do once if both sides confirmed order selection
-		if not done and #start.p[1].t_selected == #t_order[1] and #start.p[2].t_selected == #t_order[2] then
-			for side = 1, 2 do
+			-- apply each side's final order once, even if the other side is still choosing
+			if not done and not orderDone[side] and #start.p[side].t_selected == #t_order[side] then
+				orderDone[side] = true
 				-- rearrange characters in selection order
 				for k, v in ipairs(t_order[side]) do
 					start.t_orderRemap[side][k] = v
@@ -4514,10 +4498,9 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 					end
 					portrait.face2_data, portrait.face2_anim = start.f_animGet(v.ref, side, srcMember, face2Cfg, pCfg.face2, false, portrait.face2_data, face2Cfg == pCfg.face2 and 'vs.face2' or 'vs.face2.done')
 				end
-				if t_orderSelect[side] then
-					t_icon[side] = true
-				end
 			end
+		end
+		if not done and orderDone[1] and orderDone[2] then
 			counter = motif.vs_screen.time - motif.vs_screen.done.time
 			done = true
 			doneKeyReady = false
@@ -4529,7 +4512,11 @@ function start.f_selectVersus(active, t_orderSelect, loadStartArg, demoCancelled
 		bgDraw(motif.versusbgdef.BGDef, 0)
 		-- draw portraits and order icons
 		for side = 1, 2 do
-			start.f_drawPortraits(main.f_remapTable(start.p[side].t_selTemp, start.t_orderRemap[side]), side, motif.vs_screen, '', false, t_icon[side])
+			local iconDone
+			if t_orderSelect[side] then
+				iconDone = orderDone[side]
+			end
+			start.f_drawPortraits(main.f_remapTable(start.p[side].t_selTemp, start.t_orderRemap[side]), side, motif.vs_screen, '', false, iconDone)
 		end
 		-- draw order values
 		for side = 1, 2 do

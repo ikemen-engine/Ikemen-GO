@@ -285,6 +285,13 @@ type BoxCursorProperties struct {
 	//Palfx      PalFxProperties `ini:"palfx"`
 	RectData *Rect
 	Tween    TweenProperties `ini:"tween"`
+	AutoWidth struct {
+		Enabled bool       `ini:"enabled"`
+		Padding [2]float32 `ini:"padding"`
+		Tween   struct {
+			Factor float32 `ini:"factor"`
+		} `ini:"tween"`
+	} `ini:"autowidth"`
 }
 
 type OverlayProperties struct {
@@ -481,6 +488,12 @@ type FaceProperties struct {
 	Padding  bool                `ini:"padding"` // only used by P1-P2
 }
 
+type NameLimits struct {
+	MaxChars int     `ini:"maxchars"`
+	MaxWidth float32 `ini:"maxwidth"`
+	Ellipsis string  `ini:"ellipsis" default:"..."`
+}
+
 type PlayerSelectProperties struct {
 	Cursor PlayerCursorProperties `ini:"cursor"`
 	Random struct {
@@ -492,6 +505,7 @@ type PlayerSelectProperties struct {
 	Face2 FaceProperties `ini:"face2"`
 	Name  struct {
 		TextProperties
+		NameLimits
 		Num     int32      `ini:"num"`     // only used by P1-P2
 		Spacing [2]float32 `ini:"spacing"` // only used by P1-P2
 		Random  struct {
@@ -600,6 +614,7 @@ type PlayerVsProperties struct {
 	Key   []string       `ini:"key"`
 	Name  struct {
 		TextProperties
+		NameLimits
 		Pos     [2]float32 `ini:"pos"`
 		Num     int32      `ini:"num"`     // only used by P1-P2
 		Spacing [2]float32 `ini:"spacing"` // only used by P1-P2
@@ -642,8 +657,11 @@ type PlayerVictoryProperties struct {
 		Lose   PlayerLoseProperties `ini:"lose"`
 		Active FaceProperties       `ini:"active"`
 	}
-	Name  TextProperties `ini:"name"`
-	State []int32        `ini:"state"`
+	Name struct {
+		TextProperties
+		NameLimits
+	} `ini:"name"`
+	State []int32 `ini:"state"`
 }
 
 type PlayerResultsProperties struct {
