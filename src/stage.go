@@ -1162,6 +1162,7 @@ type Stage struct {
 	stageTime       int32
 	music           Music
 	bgmState        BGMState
+	bgmTrack        string
 	bgmratio        float32
 	bgmtrigger      int32
 	constants       map[string]TypedValue

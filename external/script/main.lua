@@ -1030,7 +1030,13 @@ function main.f_commandLine()
 	end
 	main.f_startPreloads()
 	loadStart(table.concat(t_params, ', '))
-	while netPlay() and loading() do
+	while netPlay() and (loading() or not netLoadingReady()) do
+		if esc() then
+			loadCancel()
+			exitNetPlay()
+			print(getSessionWarning())
+			os.exit()
+		end
 		refresh()
 	end
 	game()

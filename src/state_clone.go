@@ -795,6 +795,7 @@ type stageRollbackState struct {
 	stageTime int32
 	bga       bgAction
 	bgmState  BGMState
+	bgmTrack  string
 	bg        []stageRollbackBgState
 }
 
@@ -806,6 +807,7 @@ func (s *Stage) CloneRollbackState() (result stageRollbackState) {
 	result.stageTime = s.stageTime
 	result.bga = s.bga
 	result.bgmState = s.bgmState
+	result.bgmTrack = s.bgmTrack
 	result.bg = make([]stageRollbackBgState, len(s.bg), len(s.bg))
 	for i, bg := range s.bg {
 		if bg == nil {
@@ -828,6 +830,7 @@ func (ss *stageRollbackState) Load(s *Stage) {
 	s.stageTime = ss.stageTime
 	s.bga = ss.bga
 	s.bgmState = ss.bgmState
+	s.bgmTrack = ss.bgmTrack
 	for i := range ss.bg {
 		if i >= len(s.bg) {
 			break
