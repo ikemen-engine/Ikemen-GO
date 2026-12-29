@@ -1,0 +1,105 @@
+on:
+  pull_request:
+    # release/** is left out: older release lines still have known go vet findings.
+    branches: [ develop ]
+    paths:
+      - '**.go'
+      - go.mod
+      - go.sum
+      - .github/workflows/go-vet.yml
+  workflow_dispatch:
+
+# Runs PR code (go vet compiles it with cgo), so this job only gets a read token and
+# also works for forks. go-vet-comment.yml posts the PR comment from the artifact.
+permissions:
+  contents: read
+
+concurrency:
+  group: go-vet-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+name: go-vet
+jobs:
+  go-vet:
+    name: go vet
+    runs-on: ubuntu-24.04
+    env:
+      # reisen needs FFmpeg 7.1 headers; Ubuntu ships 6.1. Same revision as build/build.sh.
+      FFMPEG_REV: release/7.1
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgl1-mesa-dev xorg-dev libgtk-3-dev libasound2-dev libxmp-dev libsdl2-dev
+
+      - name: Install FFmpeg headers
+        # vet only type-checks, so headers are enough; no FFmpeg build needed.
+        run: |
+          git clone --quiet --depth=1 -b "$FFMPEG_REV" https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg-src
+          cd /tmp/ffmpeg-src
+          ./configure --prefix=/tmp/ffmpeg --disable-everything --disable-programs --disable-doc --disable-x86asm > /dev/null
+          make -s install-headers
+
+      - name: Run go vet
+        id: vet
+        run: |
+          export CGO_ENABLED=1
+          # reisen finds FFmpeg through pkg-config; the runner has none, so use the headers install.
+          export PKG_CONFIG_PATH=/tmp/ffmpeg/lib/pkgconfig
+          export CGO_CFLAGS="$(pkg-config --cflags libxmp sdl2)"
+          status=0
+          go vet ./src/... 2> vet.log || status=$?
+          cat vet.log
+          # Findings and type errors look like "src/file.go:12:3: message".
+          sed -E -n 's/^(vet: )?(\.\/)?([^ :]+\.go):([0-9]+):([0-9]+): (.*)$/\3:\4:\5: \6/p' vet.log > findings.txt
+          if [ "$status" -ne 0 ] && [ ! -s findings.txt ]; then
+            echo "::error::go vet failed without reporting findings; see the log above."
+            exit "$status"
+          fi
+          echo "count=$(wc -l < findings.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Save results for the PR comment
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          mkdir -p go-vet
+          cp findings.txt go-vet/ 2>/dev/null || true
+          echo "${{ github.event.pull_request.number }}" > go-vet/pr-number.txt
+          echo "${{ steps.vet.outcome }}" > go-vet/outcome.txt
+
+      - name: Upload results
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-vet
+          path: go-vet/
+          retention-days: 7
+
+      - name: Report
+        run: |
+          if [ ! -s findings.txt ]; then
+            echo "go vet is clean."
+            exit 0
+          fi
+          while IFS=: read -r file line col msg; do
+            # Messages quote format verbs like %s, and % must be escaped in workflow commands.
+            echo "::error file=${file},line=${line},col=${col}::go vet:${msg//%/%25}"
+          done < findings.txt
+          {
+            echo "## go vet findings"
+            echo
+            echo '```'
+            cat findings.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "go vet found $(wc -l < findings.txt) issue(s)."
+          exit 1

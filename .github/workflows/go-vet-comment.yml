@@ -1,0 +1,95 @@
+on:
+  workflow_run:
+    workflows: [ go-vet ]
+    types: [ completed ]
+
+# Posts the go-vet results on the PR. Runs from the default branch with a write token,
+# so it never checks out PR code and treats the artifact as untrusted text.
+permissions:
+  actions: read
+  issues: write
+  pull-requests: write
+
+name: go-vet-comment
+jobs:
+  comment:
+    name: go vet comment
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download results
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: go-vet
+          path: go-vet
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Update PR comment
+        if: steps.download.outcome == 'success'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const read = name => {
+              try { return fs.readFileSync(`go-vet/${name}`, 'utf8').trim(); } catch { return ''; }
+            };
+            const run = context.payload.workflow_run;
+
+            // go vet did not get to run (setup failure, cancellation): leave the comment alone.
+            if (read('outcome.txt') !== 'success') {
+              core.info('go vet did not complete; nothing to post.');
+              return;
+            }
+
+            // The artifact comes from PR code, so only accept a PR whose head is the vetted commit.
+            const number = Number(read('pr-number.txt'));
+            if (!Number.isInteger(number) || number <= 0) {
+              core.setFailed('Invalid PR number in the go-vet artifact.');
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.head.sha !== run.head_sha) {
+              core.info(`PR #${number} has moved on from ${run.head_sha}; skipping.`);
+              return;
+            }
+
+            const marker = '<!-- go-vet -->';
+            const issue = { ...context.repo, issue_number: number };
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { ...issue, per_page: 100 }
+            );
+            const ours = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+
+            // Comment only while there are findings; drop an earlier one once they are fixed.
+            const lines = read('findings.txt').split('\n').filter(Boolean);
+            if (lines.length === 0) {
+              if (ours) {
+                await github.rest.issues.deleteComment({ ...context.repo, comment_id: ours.id });
+              }
+              return;
+            }
+
+            // Keep the text inside the code block and the comment under GitHub's size limit.
+            let list = lines.slice(0, 200).join('\n').replaceAll('```', "'''");
+            if (lines.length > 200) {
+              list += `\n... and ${lines.length - 200} more`;
+            }
+            const body = [
+              marker,
+              `@${pr.user.login} \`go vet\` reports ${lines.length} issue(s) in this PR. ` +
+                'Please fix them before merging. The check runs again on every push and this comment is updated.',
+              '',
+              '```',
+              list,
+              '```',
+              '',
+              `[Workflow run](${run.html_url})`
+            ].join('\n');
+            if (ours) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: ours.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...issue, body });
+            }
