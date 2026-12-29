@@ -2219,7 +2219,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		case "bottom":
 			opc = OC_ex2_clsnvar_bottom
 		default:
-			return bvNone(), Error(fmt.Sprint("Invalid ClsnVar argument: %s", vname))
+			return bvNone(), Error(fmt.Sprintf("Invalid ClsnVar argument: %s", vname))
 		}
 		c.token = c.tokenizer(in)
 
@@ -2678,7 +2678,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_explodvar_accel_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar accel argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar accel argument: %s", c.token))
 			}
 		case "angle":
 			c.token = c.tokenizer(in)
@@ -2691,7 +2691,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case ")":
 				opc = OC_ex2_explodvar_angle
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar angle argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar angle argument: %s", c.token))
 			}
 		case "anim":
 			opc = OC_ex2_explodvar_anim
@@ -2730,7 +2730,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_explodvar_friction_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar friction argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar friction argument: %s", c.token))
 			}
 		case "id":
 			opc = OC_ex2_explodvar_id
@@ -2751,7 +2751,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_explodvar_pos_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar pos argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar pos argument: %s", c.token))
 			}
 		case "removetime":
 			opc = OC_ex2_explodvar_removetime
@@ -2764,7 +2764,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "y":
 				opc = OC_ex2_explodvar_scale_y
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar scale argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar scale argument: %s", c.token))
 			}
 		case "sprpriority":
 			opc = OC_ex2_explodvar_sprpriority
@@ -2781,14 +2781,14 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_explodvar_vel_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ExplodVar vel argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar vel argument: %s", c.token))
 			}
 		case "xshear":
 			opc = OC_ex2_explodvar_xshear
 		case "shader":
 			opc = OC_ex2_explodvar_shader
 		default:
-			return bvNone(), Error(fmt.Sprint("Invalid ExplodVar angle argument: %s", vname))
+			return bvNone(), Error(fmt.Sprintf("Invalid ExplodVar angle argument: %s", vname))
 		}
 		if opc != OC_ex2_explodvar_angle {
 			c.token = c.tokenizer(in)
@@ -3666,7 +3666,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_projvar_accel_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar accel argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar accel argument: %s", c.token))
 			}
 		case "angle":
 			c.token = c.tokenizer(in)
@@ -3679,7 +3679,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case ")":
 				opc = OC_ex2_projvar_angle
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar angle argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar angle argument: %s", c.token))
 			}
 		case "anim":
 			opc = OC_ex2_projvar_anim
@@ -3719,7 +3719,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_projvar_pos_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar pos argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar pos argument: %s", c.token))
 			}
 		case "projcancelanim":
 			opc = OC_ex2_projvar_projcancelanim
@@ -3760,7 +3760,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_projvar_remvelocity_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar remvelocity argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar remvelocity argument: %s", c.token))
 			}
 		case "scale":
 			c.token = c.tokenizer(in)
@@ -3771,7 +3771,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "y":
 				opc = OC_ex2_projvar_scale_y
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar scale argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar scale argument: %s", c.token))
 			}
 		case "shadow":
 			c.token = c.tokenizer(in)
@@ -3784,7 +3784,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "b":
 				opc = OC_ex2_projvar_shadow_b
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar shadow argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar shadow argument: %s", c.token))
 			}
 		case "supermovetime":
 			opc = OC_ex2_projvar_supermovetime
@@ -3803,7 +3803,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_projvar_vel_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar vel argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar vel argument: %s", c.token))
 			}
 		case "velmul":
 			c.token = c.tokenizer(in)
@@ -3816,14 +3816,14 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 			case "z":
 				opc = OC_ex2_projvar_velmul_z
 			default:
-				return bvNone(), Error(fmt.Sprint("Invalid ProjVar velmul argument: %s", c.token))
+				return bvNone(), Error(fmt.Sprintf("Invalid ProjVar velmul argument: %s", c.token))
 			}
 		case "xshear":
 			opc = OC_ex2_projvar_xshear
 		case "shader":
 			opc = OC_ex2_projvar_projshader
 		default:
-			return bvNone(), Error(fmt.Sprint("Invalid ProjVar argument: %s", vname))
+			return bvNone(), Error(fmt.Sprintf("Invalid ProjVar argument: %s", vname))
 		}
 		if opc != OC_ex2_projvar_angle {
 			c.token = c.tokenizer(in)
@@ -3979,7 +3979,7 @@ func (c *CharCompiler) expValue(out *BytecodeExp, in *string,
 		case "volumescale":
 			opc = OC_ex2_soundvar_volumescale
 		default:
-			return bvNone(), Error(fmt.Sprint("Invalid SoundVar argument: %s", vname))
+			return bvNone(), Error(fmt.Sprintf("Invalid SoundVar argument: %s", vname))
 		}
 
 		c.token = c.tokenizer(in)
@@ -6438,7 +6438,7 @@ func (c *CharCompiler) parseSection(sctrl func(name, data string) error) (IniSec
 				// Looks like a special parameter, but wasn't valid
 				msg := "Invalid parameter syntax: " + line
 				if sys.ignoreMostErrors {
-					LogMessage(c.charWarn() + msg)
+					LogMessage("%s%s", c.charWarn(), msg)
 					continue
 				} else {
 					return nil, Error(msg)
@@ -6484,7 +6484,7 @@ func (c *CharCompiler) parseSection(sctrl func(name, data string) error) (IniSec
 			msg := fmt.Sprintf("Duplicate '%s' parameter", name)
 			if sys.ignoreMostErrors {
 				// Because duplicates are harmless and would flood the limited console space, we'll print them to the command line instead
-				LogMessage(c.charWarn() + msg)
+				LogMessage("%s%s", c.charWarn(), msg)
 				continue
 			}
 			// Reject duplicate parameters (normally off)
@@ -6529,7 +6529,7 @@ func (c *CharCompiler) stateSec(is IniSection, f func() error) error {
 	if len(str) > 0 {
 		msg := "Unknown state controller parameter(s): " + str
 		if sys.ignoreMostErrors {
-			LogMessage(c.charWarn() + msg)
+			LogMessage("%s%s", c.charWarn(), msg)
 		} else {
 			return Error(msg)
 		}
@@ -7375,7 +7375,7 @@ func (c *CharCompiler) stateCompileCNS(states map[int32]*StateBytecode, filename
 				msg = "State +1 already defined in this file. Skipping duplicate"
 			}
 			if sys.ignoreMostErrors { // Normally true but might be configurable at some point
-				LogMessage(c.charWarn() + msg)
+				LogMessage("%s%s", c.charWarn(), msg)
 				continue
 			} else {
 				return Error(msg)

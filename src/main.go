@@ -332,7 +332,7 @@ Debug Options:
 -stresstest <frameskip> Stability test (AI matches at speed increased by <frameskip>)
 -speedtest              Speed test (match speed x100)`
 					//ShowInfoDialog(text, "I.K.E.M.E.N Command line options")
-					fmt.Printf("I.K.E.M.E.N Command line options\n\n" + text + "\nPress ENTER to exit")
+					fmt.Print("I.K.E.M.E.N Command line options\n\n" + text + "\nPress ENTER to exit")
 					var s string
 					fmt.Scanln(&s)
 					os.Exit(0)

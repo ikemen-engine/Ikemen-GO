@@ -5527,7 +5527,7 @@ func (c *Char) parent(log bool) *Char {
 		if log {
 			sys.appendToConsole(c.warn() + "parent has already been destroyed")
 			if !sys.ignoreMostErrors {
-				LogMessage(c.name + " parent has already been destroyed")
+				LogMessage("%s parent has already been destroyed", c.name)
 			}
 		}
 		return nil
@@ -14012,7 +14012,7 @@ func (c *Char) cueDebugDraw() {
 		if nhbtxt != "" {
 			y += sys.debugLineHeight() * sys.debugFont.yscl / sys.heightScale
 			sys.debugClsnText = append(sys.debugClsnText,
-				DebugClsnText{x: x, y: y, text: fmt.Sprintf(nhbtxt), r: 191, g: 255, b: 255, a: 255})
+				DebugClsnText{x: x, y: y, text: nhbtxt, r: 191, g: 255, b: 255, a: 255})
 		}
 		// Targets
 		for _, tpid := range c.targets {

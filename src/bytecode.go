@@ -17898,7 +17898,7 @@ func (sb *StateBytecode) run(c *Char) (changeState bool) {
 	sys.workingState = sb
 	changeState = sb.block.Run(c, ctrlsps)
 	if len(sys.bcStack) != 0 {
-		LogMessage(sys.cgi[sb.playerNo].def)
+		LogMessage("%s", sys.cgi[sb.playerNo].def)
 		for _, v := range sys.bcStack {
 			LogMessage("%+v", v)
 		}

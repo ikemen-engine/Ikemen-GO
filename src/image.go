@@ -2838,7 +2838,7 @@ func (s *Sff) cachedActPalette(filename string, dirs []string) []uint32 {
 	}
 	pal, err := readActPalette(path)
 	if err != nil {
-		LogMessage("Error reading " + path)
+		LogMessage("Error reading %s", path)
 	}
 	if s.actPaletteData == nil {
 		s.actPaletteData = make(map[string][]uint32)

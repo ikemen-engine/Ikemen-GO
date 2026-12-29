@@ -574,7 +574,7 @@ func (bgv *bgVideo) Tick() error {
 		if bgv.texture == nil || w != bgv.texture.GetWidth() || h != bgv.texture.GetHeight() {
 			tex, err := gfx.newTexture(w, h, 32, true)
 			if err != nil {
-				LogMessage("[VRAM] failed to create video texture: " + err.Error() + "\n")
+				LogMessage("[VRAM] failed to create video texture: %v\n", err)
 				return nil
 			}
 			bgv.texture = tex
@@ -592,7 +592,7 @@ func (bgv *bgVideo) Tick() error {
 			if bgv.texture == nil || w != bgv.texture.GetWidth() || h != bgv.texture.GetHeight() {
 				tex, err := gfx.newTexture(w, h, 32, true)
 				if err != nil {
-					LogMessage("[VRAM] failed to create video texture: " + err.Error() + "\n")
+					LogMessage("[VRAM] failed to create video texture: %v\n", err)
 					return nil
 				}
 				bgv.texture = tex
