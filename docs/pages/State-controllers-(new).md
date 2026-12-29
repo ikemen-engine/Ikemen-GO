@@ -1982,6 +1982,8 @@ Plays back music. Supported file formats: *mp3*, *ogg*, *wav*, *flac*, *mid*, *m
 
 Music can be specified directly with the *bgm* parameter or loaded from existing game music definitions with the *source* parameter.
 
+The music keeps playing into the next round if the match music would play the same track again. A different round or final track replaces it, as do low-life and victory music. It stops when the match ends.
+
 **Required parameters:**
 
 none

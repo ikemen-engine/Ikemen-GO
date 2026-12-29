@@ -398,7 +398,7 @@ const (
 
 // Handles rollbacked automatic match music.
 // A valid track completes the transition even if it is already playing.
-func (m Music) tryPlay(key, def string) bool {
+func (m Music) tryPlay(key, def string, keepOverride bool) bool {
 	nkey := normalizeMusicPrefix(key)
 	lst, ok := m[nkey]
 	if !ok || len(lst) == 0 {
@@ -430,12 +430,13 @@ func (m Music) tryPlay(key, def string) bool {
 	if track == "" {
 		return false
 	}
-	if track != sys.bgm.filename {
+	if track != sys.bgm.filename && !(keepOverride && track == sys.stage.bgmTrack) {
 		sys.bgm.Open(track, int(bg.bgmloop), int(bg.bgmvolume),
 			int(bg.bgmloopstart), int(bg.bgmloopend), int(bg.bgmstartposition),
 			bg.bgmfreqmul, int(bg.bgmloopcount))
 		sys.playBgmFlg = sys.gameRunning && (sys.sel.gameParams == nil || !sys.sel.gameParams.PersistMusic)
 	}
+	sys.stage.bgmTrack = track
 	return true
 }
 
@@ -452,6 +453,7 @@ func (m Music) act() {
 		(sys.matchNo == 1 || !sys.sel.gameParams.PersistMusic || sys.stage.bgmState != BGMStateRound) {
 		sys.bgm.Stop()
 		sys.stage.bgmState = BGMStateIdle
+		sys.stage.bgmTrack = ""
 	}
 	// Iterate players in order: P2, P2 teammates, then P1, P1 teammates.
 	// Skips empty slots and ignores attached chars.
@@ -468,11 +470,13 @@ func (m Music) act() {
 				c.playerNo == c.teamLeader()-1 &&
 				(sys.stage.bgmState == BGMStateIdle || sys.tickCount == 0) &&
 				sys.tickCount == 0 {
+				// PlayBGM music keeps playing into later rounds unless the round has its own track.
+				keep := sys.roundNo > 1
 				switch {
-				case sys.roundIsFinal() && cmusic.tryPlay("final", sys.stage.def):
-				case sys.sel.gameParams.PersistMusic && cmusic.tryPlay(fmt.Sprintf("round%d", sys.matchNo), sys.stage.def):
-				case cmusic.tryPlay(fmt.Sprintf("round%d", sys.roundNo), sys.stage.def):
-				case cmusic.tryPlay("", sys.stage.def):
+				case sys.roundIsFinal() && cmusic.tryPlay("final", sys.stage.def, keep):
+				case sys.sel.gameParams.PersistMusic && cmusic.tryPlay(fmt.Sprintf("round%d", sys.matchNo), sys.stage.def, keep):
+				case cmusic.tryPlay(fmt.Sprintf("round%d", sys.roundNo), sys.stage.def, keep):
+				case cmusic.tryPlay("", sys.stage.def, keep):
 				}
 				sys.stage.bgmState = BGMStateRound
 				continue
@@ -492,7 +496,7 @@ func (m Music) act() {
 				}
 				if lowLife &&
 					(sys.stage.bgmtrigger == 1 || sys.decisiveRound[(c.playerNo+1)&1]) &&
-					cmusic.tryPlay("life", sys.stage.def) {
+					cmusic.tryPlay("life", sys.stage.def, false) {
 					sys.stage.bgmState = BGMStateLowLife
 					continue
 				}
@@ -505,7 +509,7 @@ func (m Music) act() {
 
 				//fmt.Printf("[music] act: decisive victory for teamside=%d, trying 'victory' prefix\n", c.teamside)
 
-				if cmusic.tryPlay("victory", sys.stage.def) {
+				if cmusic.tryPlay("victory", sys.stage.def, false) {
 					sys.stage.bgmState = BGMStateVictory
 					continue
 				}
