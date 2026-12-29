@@ -2483,7 +2483,7 @@ func (c *Command) ApplyBackwardCompatibility(charName string) {
 		fullMsg := fmt.Sprintf("WARNING: Player %s: command '%s' compatibility: ", charName, c.name) + msg
 		// Print to both places because these characters tend to flood the console with other bugs
 		sys.appendToConsole(fullMsg)
-		LogMessage(fullMsg)
+		LogMessage("%s", fullMsg)
 	}
 
 	// Expand '/' to all elements in the same step ("/x+y" becomes "/x+/y")

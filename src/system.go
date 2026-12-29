@@ -569,7 +569,7 @@ func (s *System) init(w, h int32) *lua.LState {
 			stdin := bufio.NewScanner(os.Stdin)
 			for stdin.Scan() {
 				if err := stdin.Err(); err != nil {
-					LogMessage(err.Error())
+					LogMessage("%v", err)
 					return
 				}
 				s.terminalLua <- stdin.Text()
@@ -2334,7 +2334,7 @@ func (s *System) printBytecodeError(str string) {
 		s.appendToConsole(sys.workingChar.warn() + str)
 	} else if !sys.ignoreMostErrors {
 		// Print outside matches (compiling)
-		LogMessage(str)
+		LogMessage("%s", str)
 	}
 }
 
@@ -4436,7 +4436,7 @@ func (s *System) runMatch() (reload bool) {
 
 	// Synchronize with external inputs (netplay, replays, etc)
 	if err := s.synchronize(); err != nil {
-		LogMessage(err.Error())
+		LogMessage("%v", err)
 		s.esc = true
 		return false
 	}

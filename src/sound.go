@@ -480,7 +480,7 @@ func (bgm *Bgm) Open(filename string, loop, bgmVolume, bgmLoopStart, bgmLoopEnd,
 
 			lf, err := OpenFile(bgm.filename)
 			if err != nil {
-				LogMessage(err.Error())
+				LogMessage("%v", err)
 				return
 			}
 
@@ -504,13 +504,13 @@ func (bgm *Bgm) Open(filename string, loop, bgmVolume, bgmLoopStart, bgmLoopEnd,
 			case "midi":
 				sf, e := loadSoundFont(sys.cfg.Sound.SoundFont)
 				if e != nil {
-					LogMessage(e.Error())
+					LogMessage("%v", e)
 					return
 				}
 				dec, _, err = midi.Decode(lf, sf, bgm.sampleRate)
 			}
 			if err != nil {
-				LogMessage(err.Error())
+				LogMessage("%v", err)
 				return
 			}
 

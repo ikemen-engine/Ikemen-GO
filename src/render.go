@@ -1341,7 +1341,7 @@ func extrudeAtlasImage(data []byte, width, height, stride, bpp int32) ([]byte, i
 func CreateTextureAtlas(width, height int32, depth int32, filter bool) *TextureAtlas {
 	tex, err := gfx.newTexture(width, height, depth, filter)
 	if err != nil {
-		LogMessage("[VRAM] failed to create texture atlas: " + err.Error() + "\n")
+		LogMessage("[VRAM] failed to create texture atlas: %v\n", err)
 		return &TextureAtlas{width: width, height: height, depth: depth, filter: filter, skyline: list.New(), resize: false}
 	}
 	ta := &TextureAtlas{width: width, height: height, texture: tex, depth: depth, filter: filter, skyline: list.New(), resize: false}
@@ -1485,7 +1485,7 @@ func (ta *TextureAtlas) Resize(width, height int32) {
 	}
 	t, err := gfx.newTexture(width, height, ta.depth, ta.filter)
 	if err != nil {
-		LogMessage("[VRAM] failed to resize texture atlas: " + err.Error() + "\n")
+		LogMessage("[VRAM] failed to resize texture atlas: %v\n", err)
 		return
 	}
 	ta.clearTexture(t, width, height)

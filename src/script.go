@@ -2117,7 +2117,7 @@ func systemScriptInit(l *lua.LState) {
 			StepTime:       steptime,
 		}
 		if err := sys.uiRegisterCommand(name, spec); err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 		}
 		return 0
 	})
@@ -2230,7 +2230,7 @@ func systemScriptInit(l *lua.LState) {
 			sys.netConnection.Connect(host, sys.cfg.Netplay.ListenPort)
 		} else {
 			if err := sys.netConnection.Accept(sys.cfg.Netplay.ListenPort); err != nil {
-				l.RaiseError(err.Error())
+				l.RaiseError("%v", err)
 			}
 		}
 
@@ -2250,7 +2250,7 @@ func systemScriptInit(l *lua.LState) {
 				}
 				sys.replayFile.Close()
 				sys.replayFile = nil
-				l.RaiseError(err.Error())
+				l.RaiseError("%v", err)
 			}
 		}
 		l.Push(lua.LBool(sys.replayFile != nil))
@@ -2265,7 +2265,7 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "exitNetPlay", func(*lua.LState) int {
 		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 		}
 		if sys.cfg.Netplay.RollbackNetcode {
 			if sys.rollback.session != nil {
@@ -2281,7 +2281,7 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "exitReplay", func(*lua.LState) int {
 		if err := sys.endSyncSessionOverride(); err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 		}
 		if sys.replayFile != nil {
 			sys.replayFile.Close()
@@ -2810,7 +2810,7 @@ func systemScriptInit(l *lua.LState) {
 					}
 					if sys.reloadFightScreenFlg {
 						if err := sys.fightScreen.reload(); err != nil {
-							l.RaiseError(err.Error())
+							l.RaiseError("%v", err)
 						}
 					}
 					sys.loaderReset()
@@ -2845,7 +2845,7 @@ func systemScriptInit(l *lua.LState) {
 
 				// Call gameplay anonymous function
 				if winp, err = fight(); err != nil {
-					l.RaiseError(err.Error())
+					l.RaiseError("%v", err)
 				}
 				// Hard reset: discard all stats from the abandoned attempt.
 				if winp == -2 {
@@ -2876,7 +2876,7 @@ func systemScriptInit(l *lua.LState) {
 					// If the round ended before that load finished, wait here before promotion.
 					if sys.loader.state != LS_NotYet && sys.loader.state != LS_Complete {
 						if err := load(false); err != nil { // Never retry loading
-							l.RaiseError(err.Error())
+							l.RaiseError("%v", err)
 						}
 					}
 					// Frames run only part of the queued uploads, so finish the incoming member's textures first
@@ -3630,7 +3630,7 @@ func systemScriptInit(l *lua.LState) {
 		path := strArg(l, 2)
 		goVal, err := luaToJsonValue(lv, nil)
 		if err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 			return 0
 		}
 
@@ -4537,7 +4537,7 @@ func systemScriptInit(l *lua.LState) {
 		return 1
 	})
 	luaRegister(l, "panicError", func(*lua.LState) int {
-		l.RaiseError(strArg(l, 1))
+		l.RaiseError("%s", strArg(l, 1))
 		return 0
 	})
 	luaRegister(l, "paused", func(*lua.LState) int {
@@ -5294,7 +5294,7 @@ func systemScriptInit(l *lua.LState) {
 
 		iniFile, err := luaTableToIniFile(tbl)
 		if err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 			return 0
 		}
 
@@ -5949,7 +5949,7 @@ func systemScriptInit(l *lua.LState) {
 				l.Push(lua.LBool(false))
 				return 1
 			}
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 		}
 		l.Push(lua.LBool(true))
 		return 1
@@ -6505,7 +6505,7 @@ func systemScriptInit(l *lua.LState) {
 		}
 		w, err := loadFromSnd(strArg(l, 1), int32(numArg(l, 2)), int32(numArg(l, 3)), max)
 		if err != nil {
-			l.RaiseError(err.Error())
+			l.RaiseError("%v", err)
 		}
 		l.Push(newUserData(l, w))
 		return 1
@@ -8961,7 +8961,7 @@ func triggerFunctions(l *lua.LState) {
 		case "size":
 			cbox = 3
 		default:
-			l.RaiseError("Invalid collision box type: " + cboxStr)
+			l.RaiseError("Invalid collision box type: %s", cboxStr)
 			l.Push(lua.LBool(false))
 			return 1
 		}
