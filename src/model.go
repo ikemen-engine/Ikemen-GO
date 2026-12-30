@@ -2813,22 +2813,31 @@ func (channel *GLTFAnimationChannel) parseAnimationPointer(m *Model, pointer str
 			case "roughnessFactor":
 				channel.target = &material.roughness
 				channel.targetType = AnimFloat
-			case "extensions":
-				switch components[5] {
-				case "KHR_texture_transform":
-					switch components[6] {
-					case "offset":
-						channel.target = &material.metallicRoughnessMapOffset
-						channel.targetType = AnimVec2
-					case "scale":
-						channel.target = &material.metallicRoughnessMapScale
-						channel.targetType = AnimVec2
-					case "rotation":
-						channel.target = &material.metallicRoughnessMapRotation
-						channel.targetType = AnimFloat
-					default:
-						return Error("invalid/unsupported JSON pointer: " + pointer)
-					}
+			case "baseColorTexture":
+				switch strings.Join(components[5:], "/") {
+				case "extensions/KHR_texture_transform/offset":
+					channel.target = &material.textureOffset
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/scale":
+					channel.target = &material.textureScale
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/rotation":
+					channel.target = &material.textureRotation
+					channel.targetType = AnimFloat
+				default:
+					return Error("invalid/unsupported JSON pointer: " + pointer)
+				}
+			case "metallicRoughnessTexture":
+				switch strings.Join(components[5:], "/") {
+				case "extensions/KHR_texture_transform/offset":
+					channel.target = &material.metallicRoughnessMapOffset
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/scale":
+					channel.target = &material.metallicRoughnessMapScale
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/rotation":
+					channel.target = &material.metallicRoughnessMapRotation
+					channel.targetType = AnimFloat
 				default:
 					return Error("invalid/unsupported JSON pointer: " + pointer)
 				}
