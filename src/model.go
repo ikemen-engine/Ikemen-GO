@@ -1674,6 +1674,16 @@ func loadglTFModel(filepath string) (_ *Model, err error) {
 				for _, val := range vecs.([]float32) {
 					sampler.output = append(sampler.output, val)
 				}
+			case gltf.AccessorVec2:
+				var vecBuffer [][2]float32
+				vecs, err := modeler.ReadAccessor(doc, doc.Accessors[s.Output], vecBuffer)
+				if err != nil {
+					return nil, err
+				}
+				sampler.output = make([]float32, 0, len(vecs.([][2]float32))*2)
+				for _, vec := range vecs.([][2]float32) {
+					sampler.output = append(sampler.output, vec[0], vec[1])
+				}
 			case gltf.AccessorVec3:
 				var vecBuffer [][3]float32
 				vecs, err := modeler.ReadAccessor(doc, doc.Accessors[s.Output], vecBuffer)
@@ -1694,6 +1704,8 @@ func loadglTFModel(filepath string) (_ *Model, err error) {
 				for _, vec := range vecs.([][4]float32) {
 					sampler.output = append(sampler.output, vec[0], vec[1], vec[2], vec[3])
 				}
+			default:
+				return nil, Error(fmt.Sprintf("animation %d %q uses an unsupported data type", idx, a.Name))
 			}
 		}
 		extras := newGLTFExtras(a.Extras)
