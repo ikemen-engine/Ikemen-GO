@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"fmt"
 	"image"
 	colour "image/color"
@@ -14,7 +13,6 @@ import (
 	"github.com/golang/freetype/truetype"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
-	"golang.org/x/mobile/exp/f32"
 )
 
 type Font_WebGL2 struct {
@@ -43,10 +41,10 @@ type FontRenderer_WebGL2 struct {
 
 // Sets up shaders, VAO, and VBO
 func (r *FontRenderer_WebGL2) Init(renderer interface{}) {
-	// Configure WebGL2 shader
-	r.newProgram(300, vertexFontShader, fragmentFontShader)
-
-	// Register attributes
+	var err error
+	r.shaderProgram, err = renderer.(*Renderer_WebGL2).newShaderProgram(vertexFontShader, fragmentFontShader, "Font Shader")
+	chk(err)
+	r.shaderProgram.RegisterUniforms("textColor", "resolution", "tex", "palAdd", "palMul", "palGray", "palHue", "palScroll", "palNeg")
 	r.shaderProgram.RegisterAttributes("vert", "vertTexCoord")
 
 	// Configure VAO/VBO for texture quads
@@ -73,7 +71,7 @@ func (r *FontRenderer_WebGL2) Init(renderer interface{}) {
 }
 
 // Builds the font structure
-func (r *FontRenderer_WebGL2) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (interface{}, error) {
+func (r *FontRenderer_WebGL2) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (Font, error) {
 	fd, err := os.Open(file)
 	if err != nil {
 		return nil, err
@@ -336,6 +334,10 @@ func (f *Font_WebGL2) Printf(x, y float32, xscl, yscl float32, spacingXAdd float
 		f.renderGlyphBatch(batchVertices, uint32(textureID))
 	}
 
+	// The next sprite can reuse the same shader without switching programs.
+	if custom {
+		glBindVertexArray(r.spriteVAO)
+	}
 	// Disable scissor just in case
 	r.DisableScissor()
 
@@ -390,7 +392,7 @@ func (f *Font_WebGL2) renderGlyphBatch(vertices []float32, textureID uint32) {
 	fr := gfxFont.(*FontRenderer_WebGL2)
 
 	glBindBuffer(gl_ARRAY_BUFFER, fr.vbo)
-	glBufferSubData(gl_ARRAY_BUFFER, 0, f32.Bytes(binary.LittleEndian, vertices...))
+	glBufferSubData(gl_ARRAY_BUFFER, 0, slice32ToBytes(vertices))
 
 	gfx.(*Renderer_WebGL2).SetActiveTexture0()
 	glBindTexture(gl_TEXTURE_2D, textureID)
@@ -401,7 +403,7 @@ func (f *Font_WebGL2) renderGlyph(vertices []float32, texture Texture) {
 	fr := gfxFont.(*FontRenderer_WebGL2)
 
 	glBindBuffer(gl_ARRAY_BUFFER, fr.vbo)
-	glBufferSubData(gl_ARRAY_BUFFER, 0, f32.Bytes(binary.LittleEndian, vertices...))
+	glBufferSubData(gl_ARRAY_BUFFER, 0, slice32ToBytes(vertices))
 	gfx.SetTexture("tex", texture)
 	glDrawArrays(gl_TRIANGLES, 0, int32(len(vertices))/4)
 }
@@ -635,13 +637,4 @@ func (r *FontRenderer_WebGL2) LoadTrueTypeFont(reader io.Reader, scale int32, lo
 	}
 
 	return f, nil
-}
-
-// Links the frag and vertex shader programs
-func (r *FontRenderer_WebGL2) newProgram(version uint, vertexSrc, fragmentSrc string) {
-	var err error
-	if r.shaderProgram, err = gfx.(*Renderer_WebGL2).newShaderProgram(vertexSrc, fragmentSrc, "", "font shader", true); err != nil {
-		chk(err)
-	}
-	r.shaderProgram.RegisterUniforms("textColor", "resolution", "tex", "palAdd", "palMul", "palGray", "palHue", "palScroll", "palNeg")
 }

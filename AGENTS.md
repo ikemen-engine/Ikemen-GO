@@ -17,8 +17,8 @@ Ikemen GO is an open source fighting game engine written in Go, with menus, mode
 | Lifebar (fight screen) | `src/fightscreen.go` |
 | Menus and screenpacks | `src/motif.go`, `src/resources/defaultMotif.ini`, `external/script/*.lua` |
 | Lua API | `src/script.go`, `docs/pages/Lua.md` |
-| Input | `src/input.go`, `src/input_sdl.go` |
-| Rendering | `src/render.go`, then every backend: `render_gl33.go`, `render_gles32.go`, `render_vk.go` (and their `font_*` files) |
+| Input | `src/input.go`, then every backend: `input_sdl.go`, `input_js.go` |
+| Rendering | `src/render.go`, then every backend: `render_gl33.go`, `render_gles32.go`, `render_vk.go`, `render_webgl2.go` (and their `font_*` files) |
 | Netplay, rollback, replays | `src/netplay.go`, `src/rollback.go`, `src/state.go`, `src/state_clone.go` |
 | Config options | `src/config.go`, `src/resources/defaultConfig.ini` |
 | Engine-side game logic (CNS/ZSS) | `data/*.zss` |

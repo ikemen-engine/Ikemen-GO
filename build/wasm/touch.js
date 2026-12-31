@@ -59,17 +59,6 @@
 		for (const code of [...held.keys()]) { held.delete(code); fire("keyup", code); }
 	}
 
-	// Autoplay: main.js already resumes audio on window pointerdown/keydown,
-	// but tickle the hook directly on first touch as belt-and-braces.
-	let audioTickled = false;
-	function tickleAudio() {
-		if (audioTickled) return;
-		audioTickled = true;
-		if (typeof window.__ikemenResumeAudio === "function") {
-			try { window.__ikemenResumeAudio(); } catch { /* not up yet */ }
-		}
-	}
-
 	// ---- DOM ------------------------------------------------------------
 	let root = null, dpadEl = null, arrowEls = null;
 
@@ -216,13 +205,15 @@ html.itc-touch-active #stage, html.itc-touch-active #ikemen-canvas {
 	function bindPressable(elem, code) {
 		elem.addEventListener("touchstart", (e) => {
 			e.preventDefault(); // no scroll, no mouse-compat events, no dbl-tap zoom
-			tickleAudio();
 			for (const t of e.changedTouches) {
 				if (activeTouches.has(t.identifier)) continue;
 				elem.classList.add("itc-on");
 				keyDown(code);
 				activeTouches.set(t.identifier, {
-					end: () => { elem.classList.remove("itc-on"); keyUp(code); },
+					end: () => {
+						keyUp(code);
+						if (!held.has(code)) elem.classList.remove("itc-on");
+					},
 				});
 			}
 		}, { passive: false });
@@ -258,7 +249,6 @@ html.itc-touch-active #stage, html.itc-touch-active #ikemen-canvas {
 
 		elem.addEventListener("touchstart", (e) => {
 			e.preventDefault();
-			tickleAudio();
 			for (const t of e.changedTouches) {
 				if (ownerId !== null || activeTouches.has(t.identifier)) continue;
 				ownerId = t.identifier;
@@ -291,7 +281,7 @@ html.itc-touch-active #stage, html.itc-touch-active #ikemen-canvas {
 			if (root.classList.contains("itc-hidden")) api.show();
 			else api.hide();
 		};
-		toggle.addEventListener("touchstart", (e) => { e.preventDefault(); tickleAudio(); doToggle(); }, { passive: false });
+		toggle.addEventListener("touchstart", (e) => { e.preventDefault(); doToggle(); }, { passive: false });
 		toggle.addEventListener("click", doToggle); // mouse fallback
 		root.appendChild(toggle);
 		if (document.fullscreenEnabled) {

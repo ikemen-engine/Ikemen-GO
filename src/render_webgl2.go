@@ -5,8 +5,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 	"math"
 	"runtime"
@@ -15,7 +13,6 @@ import (
 	"time"
 
 	mgl "github.com/go-gl/mathgl/mgl32"
-	"golang.org/x/mobile/exp/f32"
 )
 
 // Base time for the post-processing CurrentTime uniform.
@@ -29,39 +26,29 @@ type ShaderProgram_WebGL2 struct {
 	attributes    map[string]int32 // Attribute name to location
 	uniforms      map[string]int32 // Uniform name to location
 	textures      map[string]int   // Sampler name to texture unit
-	name          string           // For debugging
 	needsGrabPass bool
 }
 
-func (r *Renderer_WebGL2) newShaderProgram(vert, frag, geo, name string, crashWhenFail bool) (s *ShaderProgram_WebGL2, err error) {
-	if len(geo) > 0 {
-		// WebGL2 has no geometry shaders; the only user is the
-		// shadow pipeline, which is disabled on js.
-		err = fmt.Errorf("geometry shaders are not supported on WebGL2 (%s)", name)
-		if chkEX(err, "Shader compilation error on "+name+"\n", crashWhenFail) {
-			return nil, err
-		}
+func (r *Renderer_WebGL2) newShaderProgram(vert, frag, name string) (*ShaderProgram_WebGL2, error) {
+	vertObj, err := r.compileShader(gl_VERTEX_SHADER, vert)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-
-	var vertObj, fragObj, prog uint32
-
-	if vertObj, err = r.compileShader(gl_VERTEX_SHADER, vert); chkEX(err, "Shader compilation error on "+name+"\n", crashWhenFail) {
-		return nil, err
-	}
-	if fragObj, err = r.compileShader(gl_FRAGMENT_SHADER, frag); chkEX(err, "Shader compilation error on "+name+"\n", crashWhenFail) {
+	fragObj, err := r.compileShader(gl_FRAGMENT_SHADER, frag)
+	if err != nil {
 		glDeleteShader(vertObj)
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	if prog, err = r.linkProgram(vertObj, fragObj); chkEX(err, "Link program error on "+name+"\n", crashWhenFail) {
-		return nil, err
+	prog, err := r.linkProgram(vertObj, fragObj)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-
-	s = &ShaderProgram_WebGL2{program: prog, name: name}
-	s.attributes = make(map[string]int32)
-	s.uniforms = make(map[string]int32)
-	s.textures = make(map[string]int)
-
-	return s, nil
+	return &ShaderProgram_WebGL2{
+		program:    prog,
+		attributes: make(map[string]int32),
+		uniforms:   make(map[string]int32),
+		textures:   make(map[string]int),
+	}, nil
 }
 
 func (s *ShaderProgram_WebGL2) RegisterAttributes(names ...string) {
@@ -87,10 +74,6 @@ func (r *Renderer_WebGL2) compileShader(shaderType uint32, src string) (uint32, 
 	src = expandShaderIncludes(src)
 	shader := glCreateShader(shaderType)
 
-	// Version header injection: the shaders in src/shaders/*.glsl are
-	// version-less bodies with #ifdef GL_ES branches; WebGL2 wants
-	// "#version 300 es" as the very first line (GL_ES is then predefined,
-	// which activates the precision blocks in the shaders).
 	fullSrc := src
 	if !strings.HasPrefix(strings.TrimSpace(src), "#version") {
 		fullSrc = "#version 300 es\n" + src
@@ -207,8 +190,13 @@ func (r *Renderer_WebGL2) newHDRTexture(width, height int32) (Texture, error) {
 	t := r.generateTexture(width, height, 24, false)
 
 	glBindTexture(gl_TEXTURE_2D, t.handle)
-	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MIN_FILTER, gl_LINEAR)
-	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MAG_FILTER, gl_LINEAR)
+	// RGBA32F is incomplete with linear filtering unless the extension is enabled.
+	filter := int32(gl_NEAREST)
+	if glCtx.Call("getExtension", "OES_texture_float_linear").Truthy() {
+		filter = gl_LINEAR
+	}
+	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MIN_FILTER, filter)
+	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MAG_FILTER, filter)
 	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_S, gl_MIRRORED_REPEAT)
 	glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_T, gl_MIRRORED_REPEAT)
 	return t, nil
@@ -370,7 +358,17 @@ func (t *Texture_WebGL2) SetPixelData(data []float32) {
 	glBindTexture(gl_TEXTURE_2D, t.handle)
 	glPixelStorei(gl_UNPACK_ALIGNMENT, 1)
 	glPixelStorei(gl_UNPACK_ROW_LENGTH, 0)
-	glTexImage2Df(gl_TEXTURE_2D, 0, gl_RGBA32F, t.width, t.height, gl_RGBA, data)
+	glTexImage2D(gl_TEXTURE_2D, 0, gl_RGBA32F, t.width, t.height, gl_RGBA, gl_FLOAT, slice32ToBytes(data))
+}
+
+func (t *Texture_WebGL2) AllocPixelData() {
+	t.SetPixelData(nil)
+}
+
+func (t *Texture_WebGL2) SetPixelDataRows(y, rows int32, data []float32) {
+	gfx.(*Renderer_WebGL2).SetActiveTexture0()
+	glBindTexture(gl_TEXTURE_2D, t.handle)
+	glTexSubImage2D(gl_TEXTURE_2D, 0, 0, y, t.width, rows, gl_RGBA, gl_FLOAT, slice32ToBytes(data))
 }
 
 func (t Texture_WebGL2) CopyData(src *Texture) {
@@ -492,7 +490,7 @@ type Renderer_WebGL2 struct {
 	fbo_env uint32
 	// Post-processing FBOs
 	fbo_pp         []uint32
-	fbo_pp_texture []uint32
+	fbo_pp_texture []*Texture_WebGL2
 	// Post-processing shaders
 	postVertBuffer   uint32
 	postShaderSelect []*ShaderProgram_WebGL2
@@ -517,7 +515,6 @@ type Renderer_WebGL2 struct {
 	postVAO                 uint32
 
 	enableModel bool
-	debugMode   bool
 	envWarned   bool
 	WebGL2State
 }
@@ -571,7 +568,7 @@ func (r *Renderer_WebGL2) InitModelShader() error {
 	// Always compiled WITHOUT ENABLE_SHADOW: the shadow path needs a
 	// geometry shader and samplerCubeArray, neither of which exists in
 	// WebGL2.
-	r.modelShader, err = r.newShaderProgram(modelVertShader, modelFragShader, "", "Model Shader", false)
+	r.modelShader, err = r.newShaderProgram(modelVertShader, modelFragShader, "Model Shader")
 	if err != nil {
 		return err
 	}
@@ -594,7 +591,7 @@ func (r *Renderer_WebGL2) InitModelShader() error {
 		"lambertianEnvSampler", "GGXEnvSampler", "GGXLUT",
 	)
 
-	r.panoramaToCubeMapShader, err = r.newShaderProgram(identVertShader, panoramaToCubeMapFragShader, "", "Panorama To Cubemap Shader", false)
+	r.panoramaToCubeMapShader, err = r.newShaderProgram(identVertShader, panoramaToCubeMapFragShader, "Panorama To Cubemap Shader")
 	if err != nil {
 		return err
 	}
@@ -602,13 +599,17 @@ func (r *Renderer_WebGL2) InitModelShader() error {
 	r.panoramaToCubeMapShader.RegisterUniforms("currentFace")
 	r.panoramaToCubeMapShader.RegisterTextures("panorama")
 
-	r.cubemapFilteringShader, err = r.newShaderProgram(identVertShader, cubemapFilteringFragShader, "", "Cubemap Filtering Shader", false)
+	r.cubemapFilteringShader, err = r.newShaderProgram(identVertShader, cubemapFilteringFragShader, "Cubemap Filtering Shader")
 	if err != nil {
 		return err
 	}
 	r.cubemapFilteringShader.RegisterAttributes("VertCoord")
 	r.cubemapFilteringShader.RegisterUniforms("sampleCount", "distribution", "width", "currentFace", "roughness", "intensityScale", "isLUT")
 	r.cubemapFilteringShader.RegisterTextures("cubeMap")
+
+	// Set defaults for attributes missing from the first mesh.
+	glBindVertexArray(r.modelVAO)
+	r.ReleaseModelPipeline()
 
 	// Configure modelEnvVAO
 	glBindVertexArray(r.modelEnvVAO)
@@ -631,8 +632,7 @@ func (r *Renderer_WebGL2) Init() {
 	chk(glInit())
 	LogMessage("Using %v (%v)", glGetParameterString(gl_VERSION), glGetParameterString(gl_RENDERER))
 
-	r.debugMode = sys.cfg.Video.RendererDebugMode
-	glDebug = r.debugMode
+	glDebug = sys.cfg.Video.RendererDebugMode
 
 	// Cap the configured MSAA sample count to the hardware limit.
 	maxModelTextureDim = int32(glGetParameterInt(gl_MAX_TEXTURE_SIZE))
@@ -648,7 +648,7 @@ func (r *Renderer_WebGL2) Init() {
 	r.currentProgram = nil
 
 	// Data buffers for rendering
-	postVertData := f32.Bytes(binary.LittleEndian, -1, -1, 1, -1, -1, 1, 1, 1)
+	postVertData := []float32{-1, -1, 1, -1, -1, 1, 1, 1}
 
 	r.enableModel = sys.cfg.Video.EnableModel
 	// Model shadows are unsupported on WebGL2; never enabled.
@@ -669,14 +669,14 @@ func (r *Renderer_WebGL2) Init() {
 
 	// Initialize post-processing vertex buffer
 	glBindBuffer(gl_ARRAY_BUFFER, r.postVertBuffer)
-	glBufferData(gl_ARRAY_BUFFER, postVertData, gl_STATIC_DRAW)
+	glBufferData(gl_ARRAY_BUFFER, slice32ToBytes(postVertData), gl_STATIC_DRAW)
 
 	// Unbind for safety
 	glBindBuffer(gl_ARRAY_BUFFER, 0)
 
 	// Sprite shader
 	var shaderErr error
-	r.spriteShader, shaderErr = r.newShaderProgram(vertShader, fragShader, "", "Main Shader", true)
+	r.spriteShader, shaderErr = r.newShaderProgram(vertShader, fragShader, "Main Shader")
 	chk(shaderErr)
 	r.spriteShader.RegisterAttributes("position", "uv")
 	r.spriteShader.RegisterUniforms("modelview", "projection", "x1x2x4x3",
@@ -707,49 +707,37 @@ func (r *Renderer_WebGL2) Init() {
 		}
 	}
 
-	// Compile post-processing shaders
+	// The last pass always scales the result to the canvas.
+	r.postShaderSelect = make([]*ShaderProgram_WebGL2, 0, len(sys.cfg.Video.ExternalShaders)+1)
+	for i, name := range sys.cfg.Video.ExternalShaders {
+		if sys.externalShaders[1][i] == nil {
+			continue
+		}
+		shader, err := r.newShaderProgram(string(sys.externalShaders[0][i]), string(sys.externalShaders[1][i]), name)
+		if err != nil {
+			LogMessage("Skipping WebGL2 shader %v", err)
+			continue
+		}
+		r.postShaderSelect = append(r.postShaderSelect, shader)
+	}
+	identShader, err := r.newShaderProgram(identVertShader, identFragShader, "Identity Postprocess")
+	chk(err)
+	r.postShaderSelect = append(r.postShaderSelect, identShader)
 
-	// Pre-allocate the shader slice to accommodate all external shaders plus the identity shader
-	r.postShaderSelect = make([]*ShaderProgram_WebGL2, len(sys.cfg.Video.ExternalShaders)+1)
-
-	// Configure postVAO
 	glBindVertexArray(r.postVAO)
 	glBindBuffer(gl_ARRAY_BUFFER, r.postVertBuffer)
-
-	// External Shaders
-	for i := 0; i < len(sys.cfg.Video.ExternalShaders); i++ {
-		r.postShaderSelect[i], _ = r.newShaderProgram(string(sys.externalShaders[0][i]), string(sys.externalShaders[1][i]),
-			"", fmt.Sprintf("Postprocess Shader #%v", i), true)
-		r.postShaderSelect[i].RegisterAttributes("VertCoord") // "TexCoord" was registered but never used
-		r.postShaderSelect[i].RegisterUniforms("Texture", "TextureSize", "CurrentTime")
-
-		// Configure postVAO for this specific shader's attribute location
-		if loc, ok := r.postShaderSelect[i].attributes["VertCoord"]; ok && loc >= 0 {
+	for _, shader := range r.postShaderSelect {
+		shader.RegisterAttributes("VertCoord")
+		shader.RegisterUniforms("Texture", "TextureSize", "CurrentTime")
+		if loc := shader.attributes["VertCoord"]; loc >= 0 {
 			glEnableVertexAttribArray(uint32(loc))
 			glVertexAttribPointer(uint32(loc), 2, gl_FLOAT, false, 0, 0)
 		}
 	}
-
-	// Identity shader (no post-processing). This should be the last one in modern OpenGL
-	identShader, _ := r.newShaderProgram(identVertShader, identFragShader, "", "Identity Postprocess", true)
-	identShader.RegisterAttributes("VertCoord")
-
-	// Configure postVAO for the identity shader's attribute location
-	if loc, ok := identShader.attributes["VertCoord"]; ok && loc >= 0 {
-		glEnableVertexAttribArray(uint32(loc))
-		glVertexAttribPointer(uint32(loc), 2, gl_FLOAT, false, 0, 0)
-	}
-
-	// It should be the last one in modern OpenGL
-	r.postShaderSelect[len(r.postShaderSelect)-1] = identShader
-
-	// Unbind for safety
 	glBindVertexArray(0)
 	glBindBuffer(gl_ARRAY_BUFFER, 0)
 
 	r.SetActiveTexture0()
-	r.grabTexture = r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, true)
-	r.grabTexture.SetData(nil)
 
 	if sys.msaa == 0 {
 		// create a texture for r.fbo
@@ -776,30 +764,17 @@ func (r *Renderer_WebGL2) Init() {
 		)
 	}
 
-	r.fbo_pp = make([]uint32, 2)
-	r.fbo_pp_texture = make([]uint32, 2)
-
-	// The desktop/android backends use RGBA8_SNORM here so external shaders
-	// can write signed pixels, but RGBA8_SNORM is not color-renderable in
-	// WebGL2 (ES 3.0) — plain RGBA8 is used instead.
-	for i := 0; i < 2; i++ {
-		r.fbo_pp_texture[i] = glGenTexture()
-
-		glBindTexture(gl_TEXTURE_2D, r.fbo_pp_texture[i])
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MAG_FILTER, gl_NEAREST)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_MIN_FILTER, gl_NEAREST)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_S, gl_CLAMP_TO_EDGE)
-		glTexParameteri(gl_TEXTURE_2D, gl_TEXTURE_WRAP_T, gl_CLAMP_TO_EDGE)
-		glTexImage2D(
-			gl_TEXTURE_2D,
-			0,
-			gl_RGBA8,
-			sys.scrrect[2],
-			sys.scrrect[3],
-			gl_RGBA,
-			gl_UNSIGNED_BYTE,
-			nil,
-		)
+	// The final pass draws to the canvas. Earlier passes alternate between at most two targets.
+	targets := min(2, len(r.postShaderSelect)-1)
+	r.fbo_pp = make([]uint32, targets)
+	r.fbo_pp_texture = make([]*Texture_WebGL2, targets)
+	for i := range r.fbo_pp {
+		tex := r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, false)
+		tex.SetData(nil)
+		r.fbo_pp_texture[i] = tex
+		r.fbo_pp[i] = glGenFramebuffer()
+		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[i])
+		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, tex.handle, 0)
 	}
 
 	// done with the FBO textures, unbind
@@ -838,21 +813,9 @@ func (r *Renderer_WebGL2) Init() {
 		r.fbo_f = glGenFramebuffer()
 		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_f)
 		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_f_texture.handle, 0)
-
-		// Resolve FBO for ResolveBackBuffer (grab pass)
-		r.grabFbo = glGenFramebuffer()
-		glBindFramebuffer(gl_FRAMEBUFFER, r.grabFbo)
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.grabTexture.handle, 0)
 	} else {
 		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_texture, 0)
 		glFramebufferRenderbuffer(gl_FRAMEBUFFER, gl_DEPTH_ATTACHMENT, gl_RENDERBUFFER, r.rbo_depth)
-	}
-
-	// create our two FBOs for our post-processing needs
-	for i := 0; i < 2; i++ {
-		r.fbo_pp[i] = glGenFramebuffer()
-		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[i])
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.fbo_pp_texture[i], 0)
 	}
 
 	// create an FBO for our model stuff (no shadow FBO on WebGL2)
@@ -925,7 +888,7 @@ func (r *Renderer_WebGL2) BeginFrame(clearColor bool) {
 }
 
 func (r *Renderer_WebGL2) EndFrame() {
-	if len(r.fbo_pp) == 0 {
+	if len(r.postShaderSelect) == 0 {
 		return
 	}
 
@@ -933,10 +896,13 @@ func (r *Renderer_WebGL2) EndFrame() {
 	// consistent time across all shaders (seconds since renderer start)
 	curTime := float32(time.Since(webgl2StartTime).Seconds())
 
+	r.DisableScissor()
+	input := r.fbo_texture
 	if sys.msaa > 0 {
 		glBindFramebuffer(gl_DRAW_FRAMEBUFFER, r.fbo_f)
 		glBindFramebuffer(gl_READ_FRAMEBUFFER, r.fbo)
 		glBlitFramebuffer(x, y, width, height, x, y, width, height, gl_COLOR_BUFFER_BIT, gl_LINEAR)
+		input = r.fbo_f_texture.handle
 	}
 
 	var scaleMode int32 // GL enum
@@ -948,61 +914,26 @@ func (r *Renderer_WebGL2) EndFrame() {
 
 	// set the viewport to the unscaled bounds for post-processing
 	glViewport(x, y, width, height)
-	// clear both of our post-processing FBOs to make sure
-	// nothing's there. the output is set later
-	for i := 0; i < 2; i++ {
-		glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[i])
-		glClear(gl_COLOR_BUFFER_BIT)
-	}
 	r.SetActiveTexture0()
-
-	fbo_texture := r.fbo_texture
-	if sys.msaa > 0 {
-		fbo_texture = r.fbo_f_texture.handle
-	}
-
-	// Reset global state
-	r.DisableScissor()
 	r.DisableBlending()
 	r.SetDepthTest(false)
 	r.SetDepthMask(false)
 
-	for i := 0; i < len(r.postShaderSelect); i++ {
-		postShader := r.postShaderSelect[i]
-
-		// tell GL we want to use our shader program
+	for i, postShader := range r.postShaderSelect {
 		r.ChangeProgram(postShader.program)
-
-		// tell GL to use our vertex array object
-		// this'll be where our quad is stored
 		glBindVertexArray(r.postVAO)
-
-		// Alternate the two targets to avoid reading from the current output.
-		if i%2 == 0 {
-			// ping! our first post-processing FBO is the output
-			glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[0])
-			if i == 0 {
-				// first pass, use fbo_texture
-				glBindTexture(gl_TEXTURE_2D, fbo_texture)
-			} else {
-				// not the first pass, use the second post-processing FBO
-				glBindTexture(gl_TEXTURE_2D, r.fbo_pp_texture[1])
-			}
-		} else {
-			// pong! our second post-processing FBO is the output
-			glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[1])
-			// our first post-processing FBO is the input
-			glBindTexture(gl_TEXTURE_2D, r.fbo_pp_texture[0])
-		}
-
-		if i >= len(r.postShaderSelect)-1 {
-			// Scale the last pass to the canvas.
-			x, y, width, height := sys.window.GetScaledViewportSize()
-			glViewport(x, y, width, height)
+		glBindTexture(gl_TEXTURE_2D, input)
+		if i == len(r.postShaderSelect)-1 {
+			viewWidth, viewHeight := sys.window.fitCanvas()
+			glViewport(0, 0, viewWidth, viewHeight)
 			glBindFramebuffer(gl_FRAMEBUFFER, 0)
-			// clear FB0 just to make sure
-			glClear(gl_COLOR_BUFFER_BIT | gl_DEPTH_BUFFER_BIT)
+		} else {
+			target := i % 2
+			glBindFramebuffer(gl_FRAMEBUFFER, r.fbo_pp[target])
+			input = r.fbo_pp_texture[target].handle
 		}
+		// A shader can discard fragments even when reusing an earlier pass's target.
+		glClear(gl_COLOR_BUFFER_BIT)
 
 		// set post-processing parameters
 		if loc, ok := postShader.uniforms["Texture"]; ok && loc >= 0 {
@@ -1030,13 +961,27 @@ func (r *Renderer_WebGL2) EndFrame() {
 
 	if r.screenshot != nil {
 		w, h := sys.window.GetSize()
+		// The aspect can change between the request and this frame.
+		if sys.screenshotSize != [2]int{w, h} {
+			sys.screenshotSize = [2]int{w, h}
+			r.BeginScreenshot(w, h)
+		}
 		r.ReadPixels(r.screenshot, w, h)
 	}
 	glCheckError("EndFrame")
 }
 
 func (r *Renderer_WebGL2) Await() {
-	// The browser flushes WebGL commands after we yield.
+	// A WebGL fence can only signal after control returns to the browser.
+	fence := glCtx.Call("fenceSync", gl_SYNC_GPU_COMMANDS_COMPLETE, 0)
+	if !fence.Truthy() {
+		return
+	}
+	glCtx.Call("flush")
+	for glCtx.Call("clientWaitSync", fence, 0, 0).Int() == gl_TIMEOUT_EXPIRED {
+		time.Sleep(time.Millisecond)
+	}
+	glCtx.Call("deleteSync", fence)
 }
 
 var webgl2BlendEquationLUT = map[BlendEquation]uint32{
@@ -1173,17 +1118,6 @@ func (r *Renderer_WebGL2) DisableBlending() {
 	}
 }
 
-func (r *Renderer_WebGL2) SetPipeline() {
-	// Do nothing if we were already using the sprite shader
-	if r.program == r.spriteShader.program {
-		return
-	}
-
-	r.ChangeProgram(r.spriteShader.program)
-
-	glBindVertexArray(r.spriteVAO)
-}
-
 func (r *Renderer_WebGL2) ReleasePipeline() {
 	glBindVertexArray(0)
 }
@@ -1235,7 +1169,7 @@ func (r *Renderer_WebGL2) prepareModelPipeline(bufferIndex uint32, env *Environm
 	glBindBuffer(gl_ARRAY_BUFFER, r.modelVertexBuffer[bufferIndex])
 	glBindBuffer(gl_ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
 
-	if env != nil {
+	if env != nil && glHasColorBufferFloat {
 		loc, unit := r.modelShader.uniforms["lambertianEnvSampler"], r.modelShader.textures["lambertianEnvSampler"]
 		glActiveTexture(uint32(gl_TEXTURE0 + unit))
 		glBindTexture(gl_TEXTURE_CUBE_MAP, env.lambertianTexture.tex.(*Texture_WebGL2).handle)
@@ -1712,9 +1646,8 @@ func (r *Renderer_WebGL2) SetVertexData(values ...float32) {
 			r.SetUniformISub(loc, 0)
 		}
 	}
-	data := f32.Bytes(binary.LittleEndian, values...)
 	glBindBuffer(gl_ARRAY_BUFFER, r.vertexBuffer)
-	glBufferData(gl_ARRAY_BUFFER, data, gl_STATIC_DRAW)
+	glBufferData(gl_ARRAY_BUFFER, slice32ToBytes(values), gl_STATIC_DRAW)
 }
 
 func (r *Renderer_WebGL2) SetModelVertexData(bufferIndex uint32, values []byte) {
@@ -1723,11 +1656,8 @@ func (r *Renderer_WebGL2) SetModelVertexData(bufferIndex uint32, values []byte) 
 }
 
 func (r *Renderer_WebGL2) SetModelIndexData(bufferIndex uint32, values ...uint32) {
-	data := new(bytes.Buffer)
-	binary.Write(data, binary.LittleEndian, values)
-
 	glBindBuffer(gl_ELEMENT_ARRAY_BUFFER, r.modelIndexBuffer[bufferIndex])
-	glBufferData(gl_ELEMENT_ARRAY_BUFFER, data.Bytes(), gl_STATIC_DRAW)
+	glBufferData(gl_ELEMENT_ARRAY_BUFFER, slice32ToBytes(values), gl_STATIC_DRAW)
 }
 
 func (r *Renderer_WebGL2) RenderQuad() {
@@ -1794,6 +1724,12 @@ func (r *Renderer_WebGL2) RenderCubeMap(envTex Texture, cubeTex Texture) {
 }
 
 func (r *Renderer_WebGL2) RenderFilteredCubeMap(distribution int32, cubeTex Texture, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32) {
+	for face := int32(0); face < 6; face++ {
+		r.RenderFilteredCubeMapPart(distribution, cubeTex, filteredTex, mipmapLevel, sampleCount, roughness, face, 0, -1)
+	}
+}
+
+func (r *Renderer_WebGL2) RenderFilteredCubeMapPart(distribution int32, cubeTex, filteredTex Texture, mipmapLevel, sampleCount int32, roughness float32, face, y, rows int32) {
 	if r.warnNoFloatFBO("RenderFilteredCubeMap") {
 		return
 	}
@@ -1820,20 +1756,19 @@ func (r *Renderer_WebGL2) RenderFilteredCubeMap(distribution int32, cubeTex Text
 	glUniform1f(r.cubemapFilteringShader.uniforms["intensityScale"], 1)
 	glUniform1i(r.cubemapFilteringShader.uniforms["isLUT"], 0)
 
-	for i := 0; i < 6; i++ {
-		glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, uint32(gl_TEXTURE_CUBE_MAP_POSITIVE_X+i), filteredTexture.handle, mipmapLevel)
-
-		glClear(gl_COLOR_BUFFER_BIT)
-		glUniform1i(r.cubemapFilteringShader.uniforms["currentFace"], int32(i))
-
-		glDrawArrays(gl_TRIANGLE_STRIP, 0, 4)
-	}
+	glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_CUBE_MAP_POSITIVE_X+uint32(face), filteredTexture.handle, mipmapLevel)
+	glUniform1i(r.cubemapFilteringShader.uniforms["currentFace"], face)
+	r.drawEnvRows(currentTextureSize, y, rows)
 
 	glBindVertexArray(0)
 	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
 }
 
 func (r *Renderer_WebGL2) RenderLUT(distribution int32, cubeTex Texture, lutTex Texture, sampleCount int32) {
+	r.RenderLUTPart(distribution, cubeTex, lutTex, sampleCount, 0, -1)
+}
+
+func (r *Renderer_WebGL2) RenderLUTPart(distribution int32, cubeTex, lutTex Texture, sampleCount, y, rows int32) {
 	if r.warnNoFloatFBO("RenderLUT") {
 		return
 	}
@@ -1860,15 +1795,32 @@ func (r *Renderer_WebGL2) RenderLUT(distribution int32, cubeTex Texture, lutTex 
 	glUniform1i(r.cubemapFilteringShader.uniforms["currentFace"], 0)
 	glUniform1i(r.cubemapFilteringShader.uniforms["isLUT"], 1)
 
-	glBindTexture(gl_TEXTURE_2D, lutTexture.handle)
-	glTexImage2D(gl_TEXTURE_2D, 0, gl_RGBA16F, lutTexture.width, lutTexture.height, gl_RGBA, gl_HALF_FLOAT, nil)
-
+	if y == 0 {
+		glBindTexture(gl_TEXTURE_2D, lutTexture.handle)
+		glTexImage2D(gl_TEXTURE_2D, 0, gl_RGBA16F, lutTexture.width, lutTexture.height, gl_RGBA, gl_HALF_FLOAT, nil)
+	}
 	glFramebufferTexture2D(gl_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, lutTexture.handle, 0)
-	glClear(gl_COLOR_BUFFER_BIT)
-	glDrawArrays(gl_TRIANGLE_STRIP, 0, 4)
+	r.drawEnvRows(textureSize, y, rows)
 
 	glBindVertexArray(0)
 	glBindFramebuffer(gl_FRAMEBUFFER, r.fbo)
+}
+
+// The lighting pass uses texture coordinates, independent of the screen's scissor rectangle.
+func (r *Renderer_WebGL2) drawEnvRows(size, y, rows int32) {
+	if rows >= 0 {
+		glEnable(gl_SCISSOR_TEST)
+		glScissor(0, y, size, rows)
+		defer func() {
+			rect := r.scissorRect
+			glScissor(rect[0], rect[1], rect[2], rect[3])
+			if !r.scissorEnabled {
+				glDisable(gl_SCISSOR_TEST)
+			}
+		}()
+	}
+	glClear(gl_COLOR_BUFFER_BIT)
+	glDrawArrays(gl_TRIANGLE_STRIP, 0, 4)
 }
 
 func (r *Renderer_WebGL2) PerspectiveProjectionMatrix(angle, aspect, near, far float32) mgl.Mat4 {
@@ -1895,9 +1847,9 @@ func (r *Renderer_WebGL2) LoadCustomSpriteShader(shaderName string, shaderData [
 
 	fragSource := string(shaderData)
 
-	shader, err := r.newShaderProgram(vertShader, fragSource, "", "Custom Shader: "+shaderName, false)
+	shader, err := r.newShaderProgram(vertShader, fragSource, shaderName)
 	if err != nil {
-		Logcat(fmt.Sprintf("[WebGL2 Error] Failed to compile custom shader %s: %v", shaderName, err))
+		LogMessage("Skipping WebGL2 shader %v", err)
 		return 0
 	}
 
@@ -1969,8 +1921,22 @@ func (r *Renderer_WebGL2) NeedsGrabPass() bool {
 }
 
 func (r *Renderer_WebGL2) ResolveBackBuffer() Texture {
+	if r.grabTexture == nil {
+		r.grabTexture = r.generateTexture(sys.scrrect[2], sys.scrrect[3], 32, true)
+		r.grabTexture.SetData(nil)
+		if sys.msaa > 0 {
+			r.grabFbo = glGenFramebuffer()
+			glBindFramebuffer(gl_DRAW_FRAMEBUFFER, r.grabFbo)
+			glFramebufferTexture2D(gl_DRAW_FRAMEBUFFER, gl_COLOR_ATTACHMENT0, gl_TEXTURE_2D, r.grabTexture.handle, 0)
+		}
+	}
+
 	if sys.msaa > 0 {
-		// The MSAA color target is a renderbuffer; resolve it with a blit.
+		// The shader may sample outside the sprite's clip rectangle.
+		if r.scissorEnabled {
+			glDisable(gl_SCISSOR_TEST)
+			defer glEnable(gl_SCISSOR_TEST)
+		}
 		glBindFramebuffer(gl_READ_FRAMEBUFFER, r.fbo)
 		glBindFramebuffer(gl_DRAW_FRAMEBUFFER, r.grabFbo)
 

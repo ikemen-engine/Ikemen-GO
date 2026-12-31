@@ -17,18 +17,15 @@
 	#stage {
 		position: fixed;
 		inset: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
 		background: #000;
 	}
-	/* Preserve the game resolution when fitting the canvas to the viewport. */
 	#ikemen-canvas {
 		display: block;
 		background: #000;
-		width: min(100vw, calc(100vh * var(--ratio)));
-		height: min(100vh, calc(100vw / var(--ratio)));
+		width: 100%;
+		height: 100%;
 	}
+	#ikemen-canvas.keep-aspect { object-fit: contain; }
 	#overlay {
 		position: fixed;
 		inset: 0;

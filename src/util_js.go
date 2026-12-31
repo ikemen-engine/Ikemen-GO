@@ -4,23 +4,25 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"os"
 	"syscall/js"
 
 	"golang.org/x/text/encoding"
 )
 
-// Log writer implementation
-func NewLogWriter() io.Writer {
-	return os.Stderr
+// Runs f and reports whether it completed without a JS exception.
+func jsTry(f func()) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	f()
+	return true
 }
 
-// Message box implementation. Uses the host page's overlay hook when
-// present (window.__ikemenShowError), otherwise falls back to alert().
-func ShowInfoDialog(message, title string) {
-	js.Global().Get("console").Call("log", title+": "+message)
-	showBrowserDialog(title + "\n\n" + message)
+// Value.Set lets a JavaScript exception escape Go. Value.Call makes it recoverable.
+func jsTrySet(target js.Value, property string, value any) {
+	jsTry(func() { js.Global().Get("Reflect").Call("set", target, property, value) })
 }
 
 func systemCodePage() encoding.Encoding { return nil }
@@ -31,10 +33,6 @@ func ShowRetryDialog(message string) bool {
 
 func ShowErrorDialog(message string) {
 	js.Global().Get("console").Call("error", message)
-	showBrowserDialog(message)
-}
-
-func showBrowserDialog(message string) {
 	global := js.Global()
 	if hook := global.Get("__ikemenShowError"); hook.Truthy() {
 		hook.Invoke(message)
@@ -62,13 +60,9 @@ func LoadFntTtf(f *Fnt, fontfile string, filename string, height int32) {
 	if err != nil {
 		panic(fmt.Errorf("failed to load ttf font %v: %w", fileDir, err))
 	}
-	f.ttf = ttf.(Font)
+	f.ttf = ttf
 
-	// Create Ttf dummy palettes
 	f.palettes = make([][256]uint32, 1)
-	for i := 0; i < 256; i++ {
-		f.palettes[0][i] = 0
-	}
 }
 
 func selectRenderer(cfgVal string) (Renderer, FontRenderer) {

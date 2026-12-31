@@ -12,15 +12,17 @@ The latest release version of Ikemen GO is available for download on the [releas
 
 Build the [Web target](https://github.com/ikemen-engine/Ikemen-GO/blob/develop/BUILDING.md#web-webassembly) and open the hosted page in a browser with WebAssembly and WebGL 2. The game runs locally in the tab. Click, tap or press a key to enable audio.
 
-When building a screenpack or complete game for the browser, put your default settings in `resources/defaultConfig.ini`. The build leaves out the player's `save` directory.
+To customize the browser defaults, copy `src/resources/defaultConfig.ini` to `resources/defaultConfig.ini` in the screenpack or game directory. Keep the whole file, including settings you leave unchanged. The build leaves out the player's `save` directory.
 
-Use the keyboard or a standard gamepad. On a touchscreen, the directional pad and six buttons use the default player-one keys. The gamepad button hides or restores the controls. The fullscreen button appears on supported devices.
+Play with a keyboard or standard gamepad. Press **Alt+Enter** to toggle fullscreen. On a touchscreen, the directional pad and six buttons use the default player-one keys. The gamepad button hides or restores the controls. The fullscreen button appears on supported devices.
 
-To try your own game, press **Shift+F8** or hide the touch controls and choose **Load game**. Select a ZIP containing a full game or just characters and stages. You can also drop the ZIP onto the page. An archive with a `select.def` under `data/` can supply its own roster. Other packs extend the default roster. Choose **Reset to default game** to remove the installed archive.
+To try your own game, press **Shift+F8** or hide the touch controls and choose **Load game**. Select a ZIP containing a full game or just characters and stages. You can also drop the ZIP onto the page. An archive with a `select.def` under `data/` can supply its own roster. Character and stage packs without one extend the existing `select.def` files under `data/`. Choose **Reset to default game** to remove the installed archive.
+
+Use a ZIP of up to 500 MB with stored or Deflate-compressed files. Encrypted archives and ZIP64 are unsupported.
 
 Use trusted content with scripts that match the engine version. Older scripts can prevent startup. If that happens, choose **Reset to default game**.
 
-The browser stores the installed ZIP in IndexedDB. Settings and progress are saved separately for the default game and each ZIP on this site and path. Reinstall the same ZIP to resume. Logs and replays last only for the current session. Clearing site data removes the archive and all saves.
+The browser stores the installed ZIP in IndexedDB. Settings and progress are saved separately for the default game and each ZIP on this site and path. Reinstall the same ZIP to resume. If browser storage is full or blocked, you can still play, but new saves last only until you reload. Logs and replays last only for the current session. Clearing site data removes the archive and all saves.
 
 Browser netplay, FLAC and tracker music, and shadows on 3D models are unavailable. Background videos use the browser's codecs and native video dimensions.
 

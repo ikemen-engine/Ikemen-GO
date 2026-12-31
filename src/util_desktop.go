@@ -53,7 +53,7 @@ func LoadFntTtf(f *Fnt, fontfile string, filename string, height int32) {
 	if err != nil {
 		panic(fmt.Errorf("failed to load ttf font %v: %w", fileDir, err))
 	}
-	f.ttf = ttf.(Font)
+	f.ttf = ttf
 
 	// Create Ttf dummy palettes
 	f.palettes = make([][256]uint32, 1)

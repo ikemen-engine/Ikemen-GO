@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"strings"
 	"sync"
 	"syscall/js"
 	"time"
@@ -24,17 +25,18 @@ type jsEvent struct {
 type Window struct {
 	canvas          js.Value
 	fullscreen      bool
-	closeflag       bool
 	renderingPaused bool
+	imageRendering  string
+	keepAspect      bool
 
 	// requestAnimationFrame present/yield machinery (see SwapBuffers)
 	rafCh chan struct{}
 	rafCb js.Func
-	wdCb  js.Func
 
 	// browser event queue, filled by JS listeners, drained in pollEvents
 	evMu    sync.Mutex
 	events  []jsEvent
+	taps    []Key
 	jsFuncs []js.Func
 }
 
@@ -48,19 +50,13 @@ func (s *System) newWindow(w, h int) (*Window, error) {
 		return nil, fmt.Errorf("canvas element with id %q not found", jsCanvasID)
 	}
 
-	// CSS handles letterboxing independently of the game's resolution.
 	canvas.Set("width", w)
 	canvas.Set("height", h)
-	canvas.Get("style").Call("setProperty", "--ratio", float64(w)/float64(h))
-
-	_, forceWindowed := sys.cmdFlags["-windowed"]
-	fullscreen := s.cfg.Video.Fullscreen && !forceWindowed
 
 	doc.Set("title", s.cfg.Config.WindowTitle)
 	window := &Window{
-		canvas:     canvas,
-		fullscreen: fullscreen,
-		rafCh:      make(chan struct{}, 1),
+		canvas: canvas,
+		rafCh:  make(chan struct{}, 1),
 	}
 
 	window.rafCb = js.FuncOf(func(this js.Value, args []js.Value) interface{} {
@@ -70,22 +66,7 @@ func (s *System) newWindow(w, h int) (*Window, error) {
 		}
 		return nil
 	})
-	// Watchdog twin of rafCb: fires via setTimeout when the browser withholds
-	// animation frames (occluded window, background-tab throttling) so the
-	// engine degrades to a slow tick instead of freezing in SwapBuffers.
-	window.wdCb = js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		select {
-		case window.rafCh <- struct{}{}:
-		default:
-		}
-		return nil
-	})
-
 	window.registerEventListeners()
-
-	for i := range input.controllers {
-		input.controllerstate[i] = &ControllerState{Buttons: make(map[int]byte)}
-	}
 
 	return window, nil
 }
@@ -104,17 +85,27 @@ func (w *Window) registerEventListeners() {
 	keydown := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		e := args[0]
 		code := e.Get("code").String()
-		key := jsCodeToKey(code)
+		key := jsCodeToKeyLUT[code]
 		mod := modifierFromEvent(e)
+		if key == KeyInsert && mod&KModShift != 0 {
+			// Let the browser deliver Shift+Insert through the paste event.
+			return nil
+		}
 		if key != KeyUnknown {
 			// Keep the browser from scrolling/stealing game keys, but let
 			// browser-level shortcuts (F5/F11/F12, Ctrl/Meta combos) through.
 			if (mod&(KModCtrl|KModGui)) == 0 && code != "F5" && code != "F11" && code != "F12" {
 				e.Call("preventDefault")
 			}
-			if !e.Get("repeat").Truthy() {
-				push(jsEvent{kind: 0, key: key, mod: mod})
+			// Request fullscreen during the gesture and keep Enter out of the game.
+			if key == KeyEnter && mod&KModAlt != 0 {
+				if !e.Get("repeat").Truthy() {
+					w.toggleFullscreen()
+				}
+				return nil
 			}
+			// Auto-repeats go through like SDL's. OnKeyPressed ignores them.
+			push(jsEvent{kind: 0, key: key, mod: mod})
 		}
 		// Printable characters feed text entry (SDL TextInputEvent equivalent)
 		if ch := e.Get("key").String(); len([]rune(ch)) == 1 && (mod&(KModCtrl|KModAlt|KModGui)) == 0 {
@@ -124,7 +115,7 @@ func (w *Window) registerEventListeners() {
 	})
 	keyup := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		e := args[0]
-		key := jsCodeToKey(e.Get("code").String())
+		key := jsCodeToKeyLUT[e.Get("code").String()]
 		if key != KeyUnknown {
 			push(jsEvent{kind: 1, key: key, mod: modifierFromEvent(e)})
 		}
@@ -155,13 +146,24 @@ func (w *Window) registerEventListeners() {
 
 // WebGL presents the frame when the engine yields to the browser.
 func (w *Window) SwapBuffers() {
+	// CSS scales the canvas again after WebGL draws its last pass.
+	rendering := "auto"
+	if !sys.cfg.Video.WindowScaleMode {
+		rendering = "pixelated"
+	}
+	if w.imageRendering != rendering {
+		w.canvas.Get("style").Set("imageRendering", rendering)
+		w.imageRendering = rendering
+	}
+
 	// Drain any stale tick left by a late rAF/watchdog pair last frame.
 	select {
 	case <-w.rafCh:
 	default:
 	}
 	rafID := js.Global().Call("requestAnimationFrame", w.rafCb)
-	timerID := js.Global().Call("setTimeout", w.wdCb, 250)
+	// Keep ticking when a hidden tab stops receiving animation frames.
+	timerID := js.Global().Call("setTimeout", w.rafCb, 250)
 	<-w.rafCh
 	js.Global().Call("cancelAnimationFrame", rafID)
 	js.Global().Call("clearTimeout", timerID)
@@ -179,38 +181,26 @@ func (w *Window) GetSize() (int, int) {
 	return w.canvas.Get("width").Int(), w.canvas.Get("height").Int()
 }
 
-// Calculates a position and size for the viewport to fill the window while centered
-// Returns x, y, width, height respectively (mirror of system_sdl.go)
-func (w *Window) GetScaledViewportSize() (int32, int32, int32, int32) {
-	winWidth, winHeight := w.GetSize()
+func (w *Window) GetDrawablePixelSize() (int32, int32) {
+	// The game resolution bounds the last shader pass, even in fullscreen.
+	return sys.scrrect[2], sys.scrrect[3]
+}
 
-	// If aspect ratio should not be kept, just return full window
-	if !sys.cfg.Video.KeepAspect {
-		return 0, 0, int32(winWidth), int32(winHeight)
+// Fit only the visible image so CSS adds the bars just once.
+func (w *Window) fitCanvas() (int32, int32) {
+	_, _, width, height := w.GetScaledViewportSize()
+	oldWidth, oldHeight := w.GetSize()
+	if int(width) != oldWidth {
+		w.canvas.Set("width", width)
 	}
-
-	var x, y, resizedWidth, resizedHeight int32 = 0, 0, int32(winWidth), int32(winHeight)
-
-	// Select stage or default aspect ratio
-	aspectGame := sys.getCurrentAspect()
-	aspectWindow := float32(winWidth) / float32(winHeight)
-
-	// Keep aspect ratio
-	if aspectWindow > aspectGame {
-		// Pillarbox.
-		resizedHeight = int32(winHeight)
-		resizedWidth = int32(float32(resizedHeight) * aspectGame)
-		x = (int32(winWidth) - resizedWidth) / 2
-		y = 0
-	} else {
-		// Letterbox.
-		resizedWidth = int32(winWidth)
-		resizedHeight = int32(float32(resizedWidth) / aspectGame)
-		x = 0
-		y = (int32(winHeight) - resizedHeight) / 2
+	if int(height) != oldHeight {
+		w.canvas.Set("height", height)
 	}
-
-	return x, y, resizedWidth, resizedHeight
+	if w.keepAspect != sys.cfg.Video.KeepAspect {
+		w.keepAspect = sys.cfg.Video.KeepAspect
+		w.canvas.Get("classList").Call("toggle", "keep-aspect", w.keepAspect)
+	}
+	return width, height
 }
 
 func (w *Window) GetClipboardString() string {
@@ -229,25 +219,43 @@ func (w *Window) UpdateDebugFPS() {
 }
 
 func (w *Window) pollEvents() {
+	for _, key := range w.taps {
+		sys.keyState[key] = false
+	}
+	w.taps = w.taps[:0]
 	clearReleasedKey()
 	w.evMu.Lock()
 	events := w.events
 	w.events = nil
 	w.evMu.Unlock()
 
+	var pressed []Key
+	var text strings.Builder
 	for _, ev := range events {
 		switch ev.kind {
 		case 0:
+			pressed = append(pressed, ev.key)
 			OnKeyPressed(ev.key, ev.mod)
 		case 1:
 			OnKeyReleased(ev.key, ev.mod)
 		case 2:
-			OnTextEntered(ev.text)
+			text.WriteString(ev.text)
 		case 3:
 			// A key released in another tab won't generate a keyup here.
+			pressed = nil
 			clear(sys.keyState)
 			sys.keyInput = KeyUnknown
-			sys.keyString = ""
+			text.Reset()
+		}
+	}
+
+	OnTextEntered(text.String())
+
+	// The command buffer samples held keys, so a tap between polls needs one frame.
+	for _, key := range pressed {
+		if !sys.keyState[key] {
+			sys.keyState[key] = true
+			w.taps = append(w.taps, key)
 		}
 	}
 
@@ -260,7 +268,7 @@ func (w *Window) Focused() bool {
 }
 
 func (w *Window) shouldClose() bool {
-	return w.closeflag
+	return false
 }
 
 func (w *Window) Close() {
@@ -273,7 +281,6 @@ func (w *Window) Close() {
 	}
 	w.jsFuncs = nil
 	w.rafCb.Release()
-	w.wdCb.Release()
 }
 
 // The renderer owns the WebGL2 context.

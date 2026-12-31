@@ -67,44 +67,40 @@ window.__ikemenBootLog = [];
 			if (res.lazy) {
 				mode = "lazy";
 				console.log("fs: lazy index mounted, " + res.files + " files");
-				// Boot-critical prefixes, prefetched in parallel so boot is
-				// not a waterfall of tiny Range requests: data/ and font/
-				// (motif, lifebar, fonts), external/ (the engine runs
-				// external/script/*.lua at startup) and video/ (boot
-				// storyboards, when the content ships them). chars/,
-				// stages/ and sound/ stay lazy.
-				setStatus("Downloading core data…");
-				await prefetchLazy("/ikemen", ["data/", "font/", "external/", "video/"], (done, total) => {
-					if (total > 0) {
-						setProgress(done / total);
-						setStatus("Downloading core data… " + fmtMB(done) + " / " + fmtMB(total));
-					}
-				});
-				const st = globalThis.__fsLazyStats;
-				console.log("fs: boot prefetch done, " + st.hydrated + "/" + st.files + " files hydrated (" + fmtMB(st.hydratedBytes) + " of " + fmtMB(st.bytes) + ")");
 			} else {
-				console.log("fs: host lacks Range support, downloaded full bundle");
+				console.log("fs: downloaded full bundle");
 			}
+		}
+
+		// Mount overrides before fetching the files they replace. Videos load on first use.
+		const game = await window.__ikemenLoader.applyStoredOverlay(setStatus, setProgress);
+		if (mode === "lazy") {
+			setProgress(0);
+			setStatus("Downloading core data…");
+			await prefetchLazy("/ikemen", ["data/", "font/", "external/"], (done, total) => {
+				if (total > 0) {
+					setProgress(done / total);
+					setStatus("Downloading core data… " + fmtMB(done) + " / " + fmtMB(total));
+				}
+			});
+			const st = globalThis.__fsLazyStats;
+			console.log("fs: boot prefetch done, " + st.hydrated + "/" + st.files + " files hydrated (" + fmtMB(st.hydratedBytes) + " of " + fmtMB(st.bytes) + ")");
 		}
 		setProgress(1);
 
 		// Saved progress takes precedence over the archive's initial save files.
-		const game = await window.__ikemenLoader.applyStoredOverlay(setStatus, setProgress);
 		restoreSaves(game);
 		globalThis.process.chdir("/ikemen");
 
 		setStatus("Loading engine… (" + (mode === "lazy" ? "streaming content on demand" : "full bundle downloaded") + ")");
 		const go = new Go();
 		go.argv = ["ikemen"];
-		let result;
-		try {
-			result = await WebAssembly.instantiateStreaming(fetch("ikemen.wasm"), go.importObject);
-		} catch (e) {
-			// Fallback for servers without application/wasm MIME.
-			const resp = await fetch("ikemen.wasm");
-			if (!resp.ok) throw new Error("ikemen.wasm: HTTP " + resp.status);
-			result = await WebAssembly.instantiate(await resp.arrayBuffer(), go.importObject);
-		}
+		const wasm = await fetch("ikemen.wasm");
+		if (!wasm.ok) throw new Error("ikemen.wasm: HTTP " + wasm.status);
+		// Static hosts may serve the module with a generic content type.
+		const result = WebAssembly.instantiateStreaming && wasm.headers.get("Content-Type") === "application/wasm"
+			? await WebAssembly.instantiateStreaming(wasm, go.importObject)
+			: await WebAssembly.instantiate(await wasm.arrayBuffer(), go.importObject);
 
 		overlay.classList.add("hidden");
 		showControlsHint();
@@ -120,6 +116,7 @@ window.__ikemenBootLog = [];
 			closeAudio(window.__ikemenAudioContext);
 			delete window.__ikemenResumeAudio;
 			delete window.__ikemenCloseAudio;
+			delete window.__ikemenOpenVideo;
 			delete window.__ikemenPlayVideo;
 			delete window.__ikemenRumble;
 			// Go 1.27's wasm_exec.js can leave a pending timer after os.Exit.
@@ -151,6 +148,23 @@ window.__ikemenBootLog = [];
 	}
 	window.__ikemenResumeAudio = resumeAudio;
 	window.__ikemenCloseAudio = closeAudio;
+	window.__ikemenOpenVideo = (data, type, loop) => {
+		const video = document.createElement("video");
+		video.playsInline = true;
+		video.loop = loop;
+		video.preload = "auto";
+		video.src = URL.createObjectURL(new Blob([data], { type }));
+		function close() {
+			events.signal.removeEventListener("abort", close);
+			video.pause();
+			URL.revokeObjectURL(video.src);
+			video.removeAttribute("src");
+			video.load();
+		}
+		// A looping background can outlive the Go runtime.
+		events.signal.addEventListener("abort", close);
+		return { video, close };
+	};
 	window.__ikemenPlayVideo = async (video, blocked) => {
 		try {
 			await video.play();
@@ -164,7 +178,8 @@ window.__ikemenBootLog = [];
 			else await actuator.reset?.();
 		} catch { /* Vibration is optional. */ }
 	};
-	window.addEventListener("pointerdown", resumeAudio, { signal: events.signal });
+	// A touch grants user activation on release.
+	window.addEventListener("pointerup", resumeAudio, { signal: events.signal });
 	window.addEventListener("keydown", resumeAudio, { signal: events.signal });
 
 	// Build stamp (written by build/wasm/build_web.sh at package time): shown in the

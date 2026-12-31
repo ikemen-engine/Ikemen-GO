@@ -77,7 +77,7 @@ func (r *FontRenderer_GLES32) Init(renderer interface{}) {
 }
 
 // Builds the font structure
-func (r *FontRenderer_GLES32) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (interface{}, error) {
+func (r *FontRenderer_GLES32) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (Font, error) {
 	fd, err := os.Open(file)
 	if err != nil {
 		return nil, err

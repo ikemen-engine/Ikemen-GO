@@ -8,6 +8,9 @@
 	layout(location = 0) out vec4 FragColor;
 #else
 	// OPENGL / GLES PATH
+	#ifdef GL_ES
+		precision highp float;
+	#endif
 	uniform float CurrentTime;
 	uniform sampler2D Texture;
 	in vec4 TexCoord[7];

@@ -314,9 +314,10 @@ installation, including the scripts, fonts, motif, characters and stages.
 The packager includes `chars`, `data`, `external`, `font`, `modules`, `music`,
 `sound`, `stages` and `video`. Use a clean copy of those directories.
 
-Both screenpacks and complete games can supply `resources/defaultConfig.ini`
-to override the built-in defaults. The packager skips other files in
-`resources` and leaves out the player's `save` directory.
+To set defaults for a screenpack or complete game, copy
+`src/resources/defaultConfig.ini` to `resources/defaultConfig.ini` in the
+game directory and edit the copy. It replaces the entire built-in configuration.
+The packager skips other files in `resources` and the player's `save` directory.
 
 ```bash
 ./build/build.sh Web /path/to/game

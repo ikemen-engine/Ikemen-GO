@@ -5,7 +5,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"errors"
 	"math"
 	"sync"
@@ -31,11 +30,10 @@ type JSSpeaker struct {
 	ctx     js.Value // AudioContext
 	ctxRate float64  // ctx.sampleRate (authoritative output rate)
 
-	// Per-channel scratch: Go byte slices holding little-endian float32
-	// samples, mirrored into persistent JS Float32Arrays each chunk.
-	chanBytes [2][]byte
-	jsU8      [2]js.Value
-	jsF32     [2]js.Value
+	// Deinterleave into two reusable Web Audio channels.
+	channels [2][]float32
+	jsU8     [2]js.Value
+	jsF32    [2]js.Value
 
 	// End time (in AudioContext.currentTime seconds) of the last scheduled
 	// buffer; 0 forces a reschedule from the current clock.
@@ -45,17 +43,6 @@ type JSSpeaker struct {
 	suspended  bool
 	suspAnchor time.Time
 	suspPulled int64
-}
-
-// Runs f and reports whether it completed without a JS exception.
-func jsTry(f func()) (ok bool) {
-	defer func() {
-		if recover() != nil {
-			ok = false
-		}
-	}()
-	f()
-	return true
 }
 
 func (s *JSSpeaker) Init(sampleRate beep.SampleRate, bufferSize int) error {
@@ -92,7 +79,7 @@ func (s *JSSpeaker) Init(sampleRate beep.SampleRate, bufferSize int) error {
 	// Persistent JS-side scratch (one Float32Array per channel, plus a byte
 	// view for js.CopyBytesToJS).
 	for c := 0; c < 2; c++ {
-		s.chanBytes[c] = make([]byte, bufferSize*4)
+		s.channels[c] = make([]float32, bufferSize)
 		s.jsU8[c] = js.Global().Get("Uint8Array").New(bufferSize * 4)
 		s.jsF32[c] = js.Global().Get("Float32Array").New(s.jsU8[c].Get("buffer"))
 	}
@@ -160,22 +147,17 @@ func (s *JSSpeaker) FillAudio() {
 		return
 	}
 
-	frames := s.bufferSize
-	n, _ := s.mixer.Stream(s.buf[:frames])
+	n, _ := s.mixer.Stream(s.buf)
 	if n == 0 {
 		return
 	}
 
-	// Deinterleave to per-channel little-endian float32 (JS typed arrays are
-	// host-endian; wasm hosts are little-endian).
-	for i := 0; i < n; i++ {
-		binary.LittleEndian.PutUint32(s.chanBytes[0][i*4:], math.Float32bits(clampF32(s.buf[i][0])))
-		binary.LittleEndian.PutUint32(s.chanBytes[1][i*4:], math.Float32bits(clampF32(s.buf[i][1])))
-	}
-
 	ab := s.ctx.Call("createBuffer", 2, n, s.ctxRate)
-	for c := 0; c < 2; c++ {
-		js.CopyBytesToJS(s.jsU8[c], s.chanBytes[c][:n*4])
+	for c, channel := range s.channels {
+		for i := range n {
+			channel[i] = float32(Clamp(s.buf[i][c], -1, 1))
+		}
+		js.CopyBytesToJS(s.jsU8[c], slice32ToBytes(channel[:n]))
 		if n == s.bufferSize {
 			ab.Call("copyToChannel", s.jsF32[c], c)
 		} else {
@@ -222,15 +204,6 @@ func (s *JSSpeaker) discardRealtime() {
 		s.suspAnchor = time.Now()
 		s.suspPulled = 0
 	}
-}
-
-func clampF32(v float64) float32 {
-	if v > 1 {
-		v = 1
-	} else if v < -1 {
-		v = -1
-	}
-	return float32(v)
 }
 
 func (s *JSSpeaker) Play(st beep.Streamer) {

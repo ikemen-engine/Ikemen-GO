@@ -1,10 +1,51 @@
 package main
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 )
+
+// Gamepad buttons in SDL's GameController order, which every backend uses.
+// Axis bindings start at CB_Count.
+const (
+	CB_A = iota
+	CB_B
+	CB_X
+	CB_Y
+	CB_BACK
+	CB_GUIDE
+	CB_START
+	CB_LS
+	CB_RS
+	CB_LB
+	CB_RB
+	CB_DP_U
+	CB_DP_D
+	CB_DP_L
+	CB_DP_R
+	CB_Count
+)
+
+type ControllerState struct {
+	Axes      [6]int8
+	Buttons   [CB_Count]byte
+	HasRumble bool
+}
+
+var input Input
+var KeyToStringLUT map[Key]string
+var StringToKeyLUT map[string]Key
+var StringToButtonLUT map[string]int
+var ButtonToStringLUT = [...]string{
+	"A", "B", "X", "Y", "BACK", "HOME", "START", "LS", "RS", "LB", "RB",
+	"DP_U", "DP_D", "DP_L", "DP_R",
+	"LS_Y-", "LS_X-", "LS_X+", "LS_Y+", "LT", "RT",
+	"RS_Y-", "RS_X-", "RS_X+", "RS_Y+", "Not used",
+}
 
 var ModAlt ModifierKey
 var ModCtrlAlt ModifierKey
@@ -76,6 +117,45 @@ type ShortcutScript struct {
 type ShortcutKey struct {
 	Key Key
 	Mod ModifierKey
+}
+
+func initLUTs() {
+	input = Input{}
+	initPlatformInput()
+	StringToKeyLUT = make(map[string]Key, len(KeyToStringLUT))
+	for key, name := range KeyToStringLUT {
+		StringToKeyLUT[name] = key
+	}
+	StringToButtonLUT = make(map[string]int, len(ButtonToStringLUT))
+	for button, name := range ButtonToStringLUT {
+		StringToButtonLUT[name] = button
+	}
+}
+
+func StringToKey(s string) Key {
+	return StringToKeyLUT[s]
+}
+
+func KeyToString(k Key) string {
+	return KeyToStringLUT[k]
+}
+
+func NewModifierKey(ctrl, alt, shift bool) (mod ModifierKey) {
+	if ctrl {
+		// Convert Ctrl to Command (⌘) key for macOS if user prefers it
+		if runtime.GOOS == "darwin" && sys.cfg.Debug.MacOSUseCommandKey {
+			mod |= KModGui
+		} else {
+			mod |= KModCtrl
+		}
+	}
+	if alt {
+		mod |= KModAlt
+	}
+	if shift {
+		mod |= KModShift
+	}
+	return
 }
 
 func NewShortcutKey(key Key, ctrl, alt, shift bool) *ShortcutKey {
@@ -169,6 +249,59 @@ func OnKeyPressed(key Key, mk ModifierKey) {
 
 func OnTextEntered(s string) {
 	sys.keyString = s
+}
+
+func (input *Input) GetMaxJoystickCount() int {
+	return len(input.controllers)
+}
+
+func (input *Input) GetJoystickAxes(joy int) [6]float32 {
+	if joy < 0 || joy >= len(input.controllerstate) {
+		return [6]float32{}
+	}
+	return NormalizeAxes(&input.controllerstate[joy].Axes)
+}
+
+func (input *Input) GetJoystickButtons(joy int) []byte {
+	if joy < 0 || joy >= len(input.controllerstate) {
+		return nil
+	}
+	return input.controllerstate[joy].Buttons[:]
+}
+
+func joystickGUID(vendor, product, version uint16) string {
+	var guid [16]byte
+	guid[0] = 0x03
+	binary.LittleEndian.PutUint16(guid[4:6], vendor)
+	binary.LittleEndian.PutUint16(guid[8:10], product)
+	binary.LittleEndian.PutUint16(guid[12:14], version)
+	return hex.EncodeToString(guid[:])
+}
+
+func (input *Input) RumbleController(joy int, lo, hi uint16, ticks uint32) {
+	if sys.inRollback() || joy < 0 || joy >= len(input.controllers) || joy >= len(sys.joystickConfig) {
+		return
+	}
+	if !input.controllerstate[joy].HasRumble || !sys.joystickConfig[joy].rumbleOn || sys.turbo <= 0 {
+		return
+	}
+	if ticks == 0 {
+		input.rumble(joy, 0, 0, 0)
+		return
+	}
+	tickRate := float64(sys.gameRenderSpeed()) * float64(sys.turbo)
+	// Half a tick of overlap keeps consecutive rumble requests continuous.
+	duration := math.Ceil((float64(ticks) + 0.5) * 1000 / tickRate)
+	input.rumble(joy, lo, hi, uint32(min(duration, math.MaxUint32)))
+}
+
+func CheckAxisForTrigger(axes *[6]float32) string {
+	for i := 4; i < len(axes); i++ {
+		if axes[i] > 0 {
+			return ButtonToStringLUT[15+i]
+		}
+	}
+	return ""
 }
 
 func CheckAxisForDpad(axes *[6]float32, base int) string {
@@ -564,9 +697,6 @@ func (ir *InputReader) LocalAnalogInput(in int) [6]int8 {
 
 	joy := sys.joystickConfig[in].Joy
 	if joy < 0 || joy >= len(input.controllerstate) {
-		return [6]int8{}
-	}
-	if input.controllerstate[joy] == nil {
 		return [6]int8{}
 	}
 
@@ -3228,15 +3358,7 @@ func (cl *CommandList) IsControllerButtonPressed(token string, controllerIdx int
 
 	// Digital buttons / DPAD: direct state check.
 	buttons := input.GetJoystickButtons(joyIdx)
-	if len(buttons) == 0 {
-		return false
-	}
-	for i, b := range buttonOrder {
-		if int(b) == idx {
-			return i < len(buttons) && buttons[i] != 0
-		}
-	}
-	return false
+	return idx >= 0 && idx < len(buttons) && buttons[idx] != 0
 }
 
 /*

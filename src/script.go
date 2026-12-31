@@ -3472,7 +3472,8 @@ func systemScriptInit(l *lua.LState) {
 	})
 	luaRegister(l, "getKeyText", func(*lua.LState) int {
 		s := ""
-		if sys.keyInput != KeyUnknown {
+		// Browsers can deliver text (e.g. paste) without a physical key.
+		if sys.keyInput != KeyUnknown || runtime.GOOS == "js" {
 			s = sys.keyString
 		}
 		l.Push(lua.LString(s))

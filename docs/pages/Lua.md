@@ -2547,6 +2547,8 @@ getClipboardString()
 
 Get the current system clipboard string.
 
+In the browser (nightly build only), this returns an empty string. Use [getKeyText](#getkeytext) to receive pasted text.
+
 **Returns**
 
 | Name | Type | Description |
@@ -2875,6 +2877,8 @@ getKeyText()
 ```
 
 Get the last input text associated with the current key event.
+
+In the browser (nightly build only), this combines all text received in the last input poll, including paste events.
 
 **Returns**
 

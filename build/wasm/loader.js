@@ -1,5 +1,4 @@
 // Store one game archive per deployment and overlay it at boot.
-// Character packs without a select.def extend the default roster.
 "use strict";
 (() => {
 	const DB_NAME = "ikemen-loader:" + new URL(".", location.href).pathname;
@@ -9,7 +8,7 @@
 
 	// Folders that legitimately sit at the root of a content zip. A lone root
 	// folder with one of these names is content, not a wrapper dir to strip.
-	const CONTENT_ROOTS = new Set(["chars", "stages", "data", "font", "sound", "music", "save", "external", "modules", "video"]);
+	const CONTENT_ROOTS = new Set(["chars", "stages", "data", "font", "sound", "music", "save", "external", "modules", "video", "resources"]);
 
 	// ---- IndexedDB (single record, replaced on each install) ---------------
 	function idbOpen() {
@@ -44,7 +43,7 @@
 			globalThis.fs[name](...args, (err, res) => err ? reject(err) : resolve(res));
 		});
 	}
-	async function readFileText(path) {
+	async function readFile(path) {
 		const fd = await fsCall("open", path, 0, 0);
 		try {
 			const st = await fsCall("fstat", fd);
@@ -55,13 +54,12 @@
 				if (n <= 0) break;
 				off += n;
 			}
-			return new TextDecoder().decode(buf.subarray(0, off));
+			return buf.subarray(0, off);
 		} finally {
 			await fsCall("close", fd);
 		}
 	}
-	async function writeFileText(path, text) {
-		const data = new TextEncoder().encode(text);
+	async function writeFile(path, data) {
 		// O_WRONLY | O_CREAT | O_TRUNC
 		const fd = await fsCall("open", path, 1 | 64 | 512, 0o644);
 		try {
@@ -71,138 +69,176 @@
 		}
 	}
 
-	// ---- zip enumeration (reuses fs-shim's central-directory parser) -------
-	// mapName -> null means "list, don't extract": nothing is inflated or
-	// written, we just collect the entry names.
-	async function listZipEntries(bytes) {
-		const names = [];
-		await globalThis.mountZipBuffer(bytes, "/", {
-			mapName: (n) => { names.push(n); return null; },
-		});
-		return names;
-	}
-
 	// ---- layout analysis ----------------------------------------------------
 	function cleanName(n) {
-		n = String(n).replace(/\\/g, "/").replace(/^\/+/, "");
-		if (!n || n.startsWith("__MACOSX/")) return "";
+		n = String(n).replace(/\\/g, "/").replace(/^(?:\.?\/)+/, "");
+		if (!n || n.startsWith("__MACOSX/") || n.split("/").includes("..")) return "";
 		const base = n.split("/").pop();
 		if (base === ".DS_Store" || base === "Thumbs.db") return "";
 		return n;
 	}
 
-	// Returns { prefix, hasSelect, charLines, stageLines, fileCount }.
 	// prefix is the single wrapper folder ("MyGame/") to strip, or "".
-	function analyzeZip(names) {
-		const entries = names.map(cleanName).filter(Boolean);
-		if (entries.length === 0) throw new Error("zip contains no usable files");
+	async function analyzeZip(zip, verify = false) {
+		const files = [];
+		for (const entry of zip.entries) {
+			const name = cleanName(entry.name);
+			if (name && !name.endsWith("/")) files.push({ name, entry });
+		}
+		if (!files.length) throw new Error("zip contains no usable files");
 
-		// Wrapper detection: everything under one root folder that is not
-		// itself a known content dir -> strip it.
+		// A README can sit next to a wrapper. A loose DEF belongs with its own subfolders.
 		let prefix = "";
-		const firsts = new Set(entries.map((n) => n.split("/")[0]));
-		if (firsts.size === 1) {
-			const f = firsts.values().next().value;
-			if (!CONTENT_ROOTS.has(f.toLowerCase()) && entries.some((n) => n.startsWith(f + "/"))) {
-				prefix = f + "/";
-			}
-		}
-		const stripped = entries
-			.map((n) => (prefix && n.startsWith(prefix)) ? n.slice(prefix.length) : n)
-			.filter(Boolean);
-
-		const hasSelect = stripped.some((n) => /^data\/(?:.+\/)?select\.def$/i.test(n));
-
-		// Merge-mode candidates: chars/<dir>/<file>.def and stages/<file>.def.
-		const charDefs = new Map(); // dirname -> [def filenames]
-		const stageLines = [];
-		for (const n of stripped) {
-			const parts = n.split("/");
-			const l = n.toLowerCase();
-			if (parts.length === 3 && l.startsWith("chars/") && l.endsWith(".def")) {
-				if (!charDefs.has(parts[1])) charDefs.set(parts[1], []);
-				charDefs.get(parts[1]).push(parts[2]);
-			} else if (parts.length === 2 && l.startsWith("stages/") && l.endsWith(".def")) {
-				stageLines.push("stages/" + parts[1]);
-			}
-		}
-		const charLines = [];
-		for (const [dir, defs] of charDefs) {
-			// Prefer the .def named after the dir (the engine resolves the
-			// bare dir name to it); otherwise reference the first .def.
-			const own = defs.find((d) => d.toLowerCase() === dir.toLowerCase() + ".def");
-			charLines.push(own ? dir : dir + "/" + defs[0]);
-		}
-
-		// Bare folder: the zip IS a char or stage dir (its root holds a .def
-		// and sprite data, no chars/stages/select.def layout). Remount it
-		// under chars/<name>/ or stages/ via mapTo instead of matching
-		// nothing. Characters always carry state/command/anim files
-		// (.cmd/.cns/.air); a .def + .sff without them is a stage.
-		let mapTo = "";
-		if (!hasSelect && charLines.length === 0 && stageLines.length === 0) {
-			const topDefs = stripped.filter((n) => !n.includes("/") && n.toLowerCase().endsWith(".def"));
-			const hasSpriteData = stripped.some((n) => /\.(sff|air)$/i.test(n));
-			const looksLikeChar = stripped.some((n) => /\.(cmd|cns|air)$/i.test(n));
-			if (topDefs.length > 0 && hasSpriteData) {
-				if (looksLikeChar) {
-					const rawName = prefix ? prefix.slice(0, -1) : topDefs[0].slice(0, -4);
-					const dir = rawName.replace(/[^\w .-]+/g, "_").trim() || "customchar";
-					mapTo = "chars/" + dir + "/";
-					const own = topDefs.find((d) => d.toLowerCase() === (dir + ".def").toLowerCase());
-					charLines.push(own ? dir : dir + "/" + topDefs[0]);
-				} else {
-					mapTo = "stages/";
-					stageLines.push(...topDefs.map((d) => "stages/" + d));
+		const roots = new Set(files.filter((f) => f.name.includes("/")).map((f) => f.name.split("/")[0]));
+		if (roots.size === 1 && !files.some((f) => /^[^/]+\.def$/i.test(f.name))) {
+			const [root] = roots;
+			if (!CONTENT_ROOTS.has(root.toLowerCase())) {
+				prefix = root + "/";
+				for (const f of files) {
+					if (f.name.startsWith(prefix)) f.name = f.name.slice(prefix.length);
 				}
 			}
 		}
 
-		return {
-			prefix,
-			mapTo,
-			hasSelect,
-			charLines,
-			stageLines,
-			fileCount: stripped.filter((n) => !n.endsWith("/")).length,
-		};
+		const hasSelect = files.some((f) => /^data\/(?:.+\/)?select\.def$/i.test(f.name));
+		const charDefs = new Map();
+		const charLines = [];
+		const stageLines = [];
+		const looseChars = [];
+		const looseStages = [];
+		const decoder = new TextDecoder();
+		for (const { name, entry } of files) {
+			const def = !hasSelect && /\.def$/i.test(name);
+			// On install check every payload before replacing the current game.
+			if (!verify && !def) continue;
+			const data = await zip.readEntry(entry);
+			if (!def) continue;
+
+			// A stage can include an attached character with its own DEF, AIR and states.
+			const text = decoder.decode(data);
+			const parts = name.split("/");
+			const root = parts[0].toLowerCase();
+			if (/^\s*\[\s*(?:[\w-]+\.)?(?:stageinfo|bgdef|camera)\s*\]/im.test(text)) {
+				if (parts.length === 1) looseStages.push(name);
+				else if (root === "stages") stageLines.push(name);
+				continue;
+			}
+			// Intro and ending storyboards often sit beside the character DEF.
+			if (!/^\s*\[\s*(?:[\w-]+\.)?files\s*\]/im.test(text)) continue;
+			if (parts.length === 1) {
+				looseChars.push(name);
+			} else if (root === "chars") {
+				if (parts.length === 2) {
+					charLines.push(parts[1]);
+					continue;
+				}
+				const dir = parts.slice(1, -1).join("/");
+				const own = parts.at(-1).toLowerCase() === parts.at(-2).toLowerCase() + ".def";
+				// Prefer the DEF named after its folder, including in grouped rosters.
+				const key = dir.toLowerCase();
+				if (own || !charDefs.has(key)) charDefs.set(key, own ? dir : dir + "/" + parts.at(-1));
+			}
+		}
+		for (const [dir, line] of charDefs) {
+			// Ignore definitions in a character's own subfolders.
+			const parents = dir.split("/");
+			parents.pop();
+			while (parents.length && !charDefs.has(parents.join("/"))) parents.pop();
+			if (!parents.length) charLines.push(line);
+		}
+
+		let mapTo = "";
+		if (!hasSelect && !charLines.length && !stageLines.length) {
+			if (looseStages.length) {
+				mapTo = "stages/";
+				stageLines.push(...looseStages.map((d) => "stages/" + d));
+			} else if (looseChars.length && files.some((f) => /\.(sff|air)$/i.test(f.name))) {
+				const rawName = prefix ? prefix.slice(0, -1) : looseChars[0].slice(0, -4);
+				const dir = rawName.replace(/[^\w .-]+/g, "_").trim() || "customchar";
+				mapTo = "chars/" + dir + "/";
+				const own = looseChars.some((d) => d.toLowerCase() === dir.toLowerCase() + ".def");
+				charLines.push(own ? dir : dir + "/" + looseChars[0]);
+			}
+		}
+
+		if (!mapTo && !files.some((f) => f.name.includes("/") && CONTENT_ROOTS.has(f.name.split("/")[0].toLowerCase()))) {
+			throw new Error("no game folders, characters or stages found");
+		}
+		return { prefix, mapTo, hasSelect, charLines, stageLines, fileCount: files.length };
 	}
 
 	// ---- select.def merge ---------------------------------------------------
-	// Appends newLines at the end of the named section (after its last
-	// non-comment entry), skipping lines whose first field already exists.
-	function mergeSelectDef(text, charLines, stageLines) {
-		const nl = text.includes("\r\n") ? "\r\n" : "\n";
-		const lines = text.split(/\r?\n/);
+	// Insert into the original bytes so legacy encodings and comments survive the edit.
+	async function appendToSection(data, section, newLines) {
+		if (!newLines.length) return data;
+		const root = section === "Characters" ? "chars/" : "stages/";
+		async function entryKey(name) {
+			name = name.replace(/\\/g, "/").replace(/\/$/, "");
+			const preferFolder = section === "Characters" && !name.includes("/");
+			if (name.toLowerCase().startsWith(root)) name = name.slice(root.length);
+			if (/\.(def|zip)$/i.test(name)) return name.toLowerCase();
 
-		function appendToSection(section, newLines) {
-			if (!newLines.length) return;
-			let inSec = false;
-			let insertAt = -1;
-			let lastContent = -1;
-			const existing = new Set();
-			for (let i = 0; i < lines.length; i++) {
-				const t = lines[i].trim();
-				if (t.startsWith("[")) {
-					if (inSec) { insertAt = i; break; }
-					if (t.toLowerCase().startsWith("[" + section)) { inSec = true; insertAt = lines.length; }
-					continue;
-				}
-				if (inSec && t && !t.startsWith(";")) {
-					lastContent = i;
-					existing.add(t.split(",")[0].trim().toLowerCase());
-				}
-			}
-			if (!inSec) return; // section missing in this select.def; leave as-is
-			const add = newLines.filter((l) => !existing.has(l.split(",")[0].trim().toLowerCase()));
-			if (!add.length) return;
-			const pos = (lastContent >= 0 && lastContent < insertAt) ? lastContent + 1 : insertAt;
-			lines.splice(pos, 0, ...add);
+			// Match resolveCharDef and resolveStageDef when a slot omits the extension.
+			const file = name + ".def";
+			const folder = name + "/" + name.split("/").at(-1) + ".def";
+			const [first, fallback] = preferFolder ? [folder, file] : [file, folder];
+			const stat = await fsCall("stat", "/ikemen/" + root + first).catch(() => null);
+			return (stat?.isFile() ? first : fallback).toLowerCase();
 		}
 
-		appendToSection("characters", charLines);
-		appendToSection("extrastages", stageLines);
-		return lines.join(nl);
+		const CR = 13, LF = 10;
+		const decoder = new TextDecoder();
+		const existing = new Set();
+		let pos = -1;
+		let nl = "\n";
+		for (let start = 0; start < data.length;) {
+			let end = start;
+			while (end < data.length && data[end] !== LF && data[end] !== CR) end++;
+			const text = decoder.decode(data.subarray(start, end)).split(";", 1)[0].trim();
+			start = end;
+			if (data[start] === CR) start++;
+			if (data[start] === LF) start++;
+			if (start > end) nl = decoder.decode(data.subarray(end, start));
+
+			if (text.startsWith("[") && text.endsWith("]")) {
+				if (pos >= 0) break;
+				if (text.slice(1, -1).trim().toLowerCase() === section.toLowerCase()) pos = start;
+			} else if (pos >= 0 && text) {
+				pos = start;
+				const line = text.replace(/^slot\s*\{/i, "").replace(/\}$/, "");
+				const name = line.split(",", 1)[0].trim();
+				if (name) existing.add(await entryKey(name));
+			}
+		}
+		const add = [];
+		for (const name of newLines) {
+			const key = await entryKey(name);
+			if (!existing.has(key)) add.push(name);
+			existing.add(key);
+		}
+		if (!add.length) return data;
+		if (pos < 0) {
+			pos = data.length;
+			add.unshift("", "[" + section + "]");
+		}
+		if (pos && data[pos - 1] !== LF && data[pos - 1] !== CR) add.unshift("");
+		const result = new Blob([data.subarray(0, pos), add.join(nl) + nl, data.subarray(pos)]);
+		return new Uint8Array(await result.arrayBuffer());
+	}
+
+	// Motifs can keep their own select.def alongside system.def.
+	async function extendRosters(dir, info) {
+		for (const name of await fsCall("readdir", dir)) {
+			const path = dir + "/" + name;
+			if ((await fsCall("stat", path)).isDirectory()) {
+				await extendRosters(path, info);
+			} else if (name.toLowerCase() === "select.def") {
+				const data = await readFile(path);
+				const chars = await appendToSection(data, "Characters", info.charLines);
+				const merged = await appendToSection(chars, "ExtraStages", info.stageLines);
+				if (merged !== data) await writeFile(path, merged);
+			}
+		}
 	}
 
 	// ---- boot-time overlay (called by main.js before go.run) ----------------
@@ -216,10 +252,12 @@
 		}
 		if (!rec || !rec.buf) return;
 		try {
-			const bytes = new Uint8Array(rec.buf);
-			const info = analyzeZip(await listZipEntries(bytes));
+			resetEl.style.display = "inline";
+			pillEl.textContent = "Load game… (current: " + rec.name + ")";
+			const zip = openZip(new Uint8Array(rec.buf));
+			const info = await analyzeZip(zip);
 			if (setStatus) setStatus("Installing " + rec.name + " — " + info.fileCount + " files…");
-			const { game } = await globalThis.mountZipBuffer(bytes, "/ikemen", {
+			await mountZipBuffer(zip, "/ikemen", {
 				mapName: (n) => {
 					n = cleanName(n);
 					if (!n) return null;
@@ -231,12 +269,10 @@
 				},
 			});
 			if (!info.hasSelect && (info.charLines.length || info.stageLines.length)) {
-				const sel = await readFileText("/ikemen/data/select.def");
-				await writeFileText("/ikemen/data/select.def", mergeSelectDef(sel, info.charLines, info.stageLines));
+				await extendRosters("/ikemen/data", info);
 			}
-			if (setStatus) setStatus("Loaded " + rec.name + " — starting engine…");
 			if (setProgress) setProgress(1);
-			return game;
+			return zip.game;
 		} catch (e) {
 			// Extraction can already have changed the file tree. Only a fresh boot is safe.
 			throw new Error("Could not load " + rec.name + ". Choose Reset to default game or load another ZIP. " + e.message);
@@ -246,6 +282,14 @@
 	// ---- install / reset -----------------------------------------------------
 	function fmtMB(n) { return (n / (1024 * 1024)).toFixed(1) + " MB"; }
 
+	// A second drop or a reset must not race an install still checking its files.
+	async function runAction(action, ...args) {
+		if (ui.inert) return;
+		ui.inert = true;
+		if (await action(...args)) location.reload();
+		else ui.inert = false;
+	}
+
 	async function installBlob(blob) {
 		const name = (blob && blob.name) || "game.zip";
 		try {
@@ -254,19 +298,18 @@
 				showStatus("\"" + name + "\" is " + fmtMB(blob.size) + " — the limit is 500 MB.");
 				return false;
 			}
+			showStatus("Checking " + name + "…", true);
 			const buf = await blob.arrayBuffer();
 			const bytes = new Uint8Array(buf);
 			if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
 				showStatus("\"" + name + "\" doesn't look like a zip file. Drop a .zip of MUGEN/Ikemen content.");
 				return false;
 			}
-			// Full central-directory parse up front: rejects corrupt zips
-			// before anything is persisted.
-			const info = analyzeZip(await listZipEntries(bytes));
-			showStatus("Installing " + name + " — " + info.fileCount + " files…", true);
-			await idbPut({ name, size: bytes.length, time: Date.now(), buf });
+			const zip = openZip(bytes);
+			const info = await analyzeZip(zip, true);
+			await idbPut({ name, buf });
 			showStatus("Installed " + name + " (" + info.fileCount + " files) — restarting…", true);
-			setTimeout(() => location.reload(), 600);
+			await new Promise((resolve) => setTimeout(resolve, 600));
 			return true;
 		} catch (e) {
 			console.error("loader: install failed", e);
@@ -276,18 +319,14 @@
 	}
 
 	async function reset() {
+		showStatus("Removing custom game — restarting…", true);
 		try {
 			await idbClear();
 		} catch (e) {
 			showStatus("Could not remove the installed game. Check browser storage permissions.");
-			return;
+			return false;
 		}
-		location.reload();
-	}
-
-	async function getStored() {
-		const rec = await idbGet();
-		return rec ? { name: rec.name, size: rec.size, time: rec.time } : null;
+		return true;
 	}
 
 	// ---- UI -------------------------------------------------------------------
@@ -327,7 +366,7 @@
 	pillEl.id = "loader-pill";
 	pillEl.type = "button";
 	pillEl.textContent = "Load game…";
-	pillEl.title = "Install a zip of MUGEN/Ikemen content (F8)";
+	pillEl.title = "Install a zip of MUGEN/Ikemen content (Shift+F8)";
 	const resetEl = document.createElement("a");
 	resetEl.id = "loader-reset";
 	resetEl.textContent = "Reset to default game";
@@ -387,22 +426,12 @@
 		syncVisibility();
 	}
 
-	async function refreshStoredUI() {
-		let rec = null;
-		try { rec = await getStored(); } catch (e) { /* no IndexedDB */ }
-		resetEl.style.display = rec ? "inline" : "none";
-		pillEl.textContent = rec ? "Load game… (current: " + rec.name + ")" : "Load game…";
-	}
-
 	pillEl.addEventListener("click", () => inputEl.click());
 	inputEl.addEventListener("change", () => {
-		if (inputEl.files && inputEl.files[0]) installBlob(inputEl.files[0]);
+		if (inputEl.files && inputEl.files[0]) runAction(installBlob, inputEl.files[0]);
 		inputEl.value = "";
 	});
-	resetEl.addEventListener("click", () => {
-		showStatus("Removing custom game — restarting…", true);
-		reset();
-	});
+	resetEl.addEventListener("click", () => runAction(reset));
 
 	// Wait for complete responses before reloading, even on a slow connection.
 	async function updateGame() {
@@ -431,11 +460,11 @@
 			}));
 		} catch (e) {
 			showStatus("Could not download the update. Check your connection and try again.");
-			return;
+			return false;
 		}
-		location.reload();
+		return true;
 	}
-	updateEl.addEventListener("click", updateGame);
+	updateEl.addEventListener("click", () => runAction(updateGame));
 
 	// Whole-page drag & drop.
 	function dragHasFiles(e) {
@@ -445,6 +474,7 @@
 	window.addEventListener("dragenter", (e) => {
 		if (!dragHasFiles(e)) return;
 		e.preventDefault();
+		if (ui.inert) return;
 		dragDepth++;
 		dropEl.classList.add("active");
 	});
@@ -462,10 +492,9 @@
 		dragDepth = 0;
 		dropEl.classList.remove("active");
 		const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-		if (f) installBlob(f);
+		if (f) runAction(installBlob, f);
 	});
 
-	refreshStoredUI();
 	syncVisibility();
 
 	window.__ikemenLoader = { applyStoredOverlay, showStatus };

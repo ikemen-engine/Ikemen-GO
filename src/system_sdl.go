@@ -152,10 +152,6 @@ func (s *System) newWindow(w, h int) (*Window, error) {
 		}
 	}
 
-	for i := range input.controllers {
-		input.controllerstate[i] = &ControllerState{Buttons: make(map[sdl.GameControllerButton]byte)}
-	}
-
 	return &Window{
 		Window:          window,
 		title:           s.cfg.Config.WindowTitle,
@@ -221,40 +217,6 @@ func (w *Window) GetSize() (int, int) {
 	return int(w2), int(h2)
 }
 
-// Calculates a position and size for the viewport to fill the window while centered (see render_gl.go)
-// Returns x, y, width, height respectively
-func (w *Window) GetScaledViewportSize() (int32, int32, int32, int32) {
-	winWidth, winHeight := w.GetDrawablePixelSize() //w.GetSize()
-
-	// If aspect ratio should not be kept, just return full window
-	if !sys.cfg.Video.KeepAspect {
-		return 0, 0, int32(winWidth), int32(winHeight)
-	}
-
-	var x, y, resizedWidth, resizedHeight int32 = 0, 0, int32(winWidth), int32(winHeight)
-
-	// Select stage or default aspect ratio
-	aspectGame := sys.getCurrentAspect()
-	aspectWindow := float32(winWidth) / float32(winHeight)
-
-	// Keep aspect ratio
-	if aspectWindow > aspectGame {
-		// Window is wider: black bars on sides
-		resizedHeight = int32(winHeight)
-		resizedWidth = int32(float32(resizedHeight) * aspectGame)
-		x = (int32(winWidth) - resizedWidth) / 2
-		y = 0
-	} else {
-		// Window is taller: black bars on top and bottom
-		resizedWidth = int32(winWidth)
-		resizedHeight = int32(float32(resizedWidth) / aspectGame)
-		x = 0
-		y = (int32(winHeight) - resizedHeight) / 2
-	}
-
-	return x, y, resizedWidth, resizedHeight
-}
-
 func (w *Window) GetClipboardString() string {
 	s, err := sdl.GetClipboardText()
 	if err != nil {
@@ -303,21 +265,6 @@ func convertI16toI8(val int16) (converted int8) {
 	}
 }
 
-// Zero out controller state and ensure maps stay allocated so stale values do not leak between devices.
-func resetControllerState(idx int) {
-	if idx < 0 || idx >= len(input.controllerstate) {
-		return
-	}
-	if input.controllerstate[idx] == nil {
-		input.controllerstate[idx] = &ControllerState{Buttons: make(map[sdl.GameControllerButton]byte)}
-	}
-	input.controllerstate[idx].Axes = [6]int8{}
-	for k := range input.controllerstate[idx].Buttons {
-		delete(input.controllerstate[idx].Buttons, k)
-	}
-	input.controllerstate[idx].HasRumble = false
-}
-
 // Helper to find the array index based on the SDL Instance ID
 func findControllerIndex(instanceID sdl.JoystickID) int {
 	for i, ctrl := range input.controllers {
@@ -362,8 +309,7 @@ func attachController(deviceIndex int) {
 	}
 
 	input.controllers[slot] = controller
-	resetControllerState(slot)
-	input.controllerstate[slot].HasRumble = controller.HasRumble()
+	input.controllerstate[slot] = ControllerState{HasRumble: controller.HasRumble()}
 }
 
 func (w *Window) UpdateDebugFPS() {
@@ -397,7 +343,10 @@ func (w *Window) pollEvents() {
 		case sdl.ControllerButtonEvent:
 			// FIX: Map Instance ID (t.Which) to Array Index
 			if idx := findControllerIndex(t.Which); idx != -1 {
-				input.controllerstate[idx].Buttons[t.Button] = byte(t.State)
+				buttons := &input.controllerstate[idx].Buttons
+				if t.Button >= 0 && int(t.Button) < len(buttons) {
+					buttons[t.Button] = byte(t.State)
+				}
 			}
 		case sdl.QuitEvent:
 			w.closeflag = true
@@ -434,7 +383,7 @@ func (w *Window) pollEvents() {
 				if controller := input.controllers[idx]; controller != nil {
 					controller.Close()
 					input.controllers[idx] = nil // Clear the reference
-					resetControllerState(idx)
+					input.controllerstate[idx] = ControllerState{}
 				}
 			}
 		}

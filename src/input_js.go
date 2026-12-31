@@ -5,11 +5,9 @@
 package main
 
 import (
-	"encoding/binary"
-	"encoding/hex"
-	"math"
 	"regexp"
-	"strings"
+	"slices"
+	"strconv"
 	"syscall/js"
 )
 
@@ -148,403 +146,157 @@ const (
 	KeyRGui
 )
 
-var KeyToStringLUT map[Key]string
-var StringToKeyLUT map[string]Key
-var ButtonToStringLUT map[int]string
-var buttonOrder []int
-var StringToButtonLUT map[string]int
-
 // Maps KeyboardEvent.code values to backend keycodes.
 var jsCodeToKeyLUT map[string]Key
-
-type ControllerState struct {
-	Axes      [6]int8
-	Buttons   map[int]byte
-	HasRumble bool
-}
 
 type Input struct {
 	// Holds browser Gamepad indices (navigator.getGamepads()
 	// slot numbers); -1 means no controller attached to this player slot.
 	controllers     [MaxPlayerNo]int
-	controllerstate [MaxPlayerNo]*ControllerState
+	pads            js.Value
+	controllerstate [MaxPlayerNo]ControllerState
 }
 
-var input Input
-
-// SDL GameController button order, reproduced for the js backend.
-const (
-	jsButtonA = iota
-	jsButtonB
-	jsButtonX
-	jsButtonY
-	jsButtonBack
-	jsButtonGuide
-	jsButtonStart
-	jsButtonLeftStick
-	jsButtonRightStick
-	jsButtonLeftShoulder
-	jsButtonRightShoulder
-	jsButtonDpadUp
-	jsButtonDpadDown
-	jsButtonDpadLeft
-	jsButtonDpadRight
-)
-
-func initLUTs() {
-	KeyToStringLUT = map[Key]string{
-		KeyEnter:        "RETURN",
-		KeyEscape:       "ESCAPE",
-		KeyBackspace:    "BACKSPACE",
-		KeyTab:          "TAB",
-		KeySpace:        "SPACE",
-		KeyQuote:        "QUOTE",
-		KeyComma:        "COMMA",
-		KeyMinus:        "MINUS",
-		KeyPeriod:       "PERIOD",
-		KeySlash:        "SLASH",
-		Key0:            "0",
-		Key1:            "1",
-		Key2:            "2",
-		Key3:            "3",
-		Key4:            "4",
-		Key5:            "5",
-		Key6:            "6",
-		Key7:            "7",
-		Key8:            "8",
-		Key9:            "9",
-		KeySemicolon:    "SEMICOLON",
-		KeyEquals:       "EQUALS",
-		KeyLBracket:     "LBRACKET",
-		KeyBackslash:    "BACKSLASH",
-		KeyRBracket:     "RBRACKET",
-		KeyBackquote:    "BACKQUOTE",
-		KeyA:            "a",
-		KeyB:            "b",
-		KeyC:            "c",
-		KeyD:            "d",
-		KeyE:            "e",
-		KeyF:            "f",
-		KeyG:            "g",
-		KeyH:            "h",
-		KeyI:            "i",
-		KeyJ:            "j",
-		KeyK:            "k",
-		KeyL:            "l",
-		KeyM:            "m",
-		KeyN:            "n",
-		KeyO:            "o",
-		KeyP:            "p",
-		KeyQ:            "q",
-		KeyR:            "r",
-		KeyS:            "s",
-		KeyT:            "t",
-		KeyU:            "u",
-		KeyV:            "v",
-		KeyW:            "w",
-		KeyX:            "x",
-		KeyY:            "y",
-		KeyZ:            "z",
-		KeyCapsLock:     "CAPSLOCK",
-		KeyF1:           "F1",
-		KeyF2:           "F2",
-		KeyF3:           "F3",
-		KeyF4:           "F4",
-		KeyF5:           "F5",
-		KeyF6:           "F6",
-		KeyF7:           "F7",
-		KeyF8:           "F8",
-		KeyF9:           "F9",
-		KeyF10:          "F10",
-		KeyF11:          "F11",
-		KeyF12:          "F12",
-		KeyPrintScreen:  "PRINTSCREEN",
-		KeyScrollLock:   "SCROLLLOCK",
-		KeyPause:        "PAUSE",
-		KeyInsert:       "INSERT",
-		KeyHome:         "HOME",
-		KeyPageUp:       "PAGEUP",
-		KeyDelete:       "DELETE",
-		KeyEnd:          "END",
-		KeyPageDown:     "PAGEDOWN",
-		KeyRight:        "RIGHT",
-		KeyLeft:         "LEFT",
-		KeyDown:         "DOWN",
-		KeyUp:           "UP",
-		KeyNumLockClear: "NUMLOCKCLEAR",
-		KeyKPDivide:     "KP_DIVIDE",
-		KeyKPMultiply:   "KP_MULTIPLY",
-		KeyKPMinus:      "KP_MINUS",
-		KeyKPPlus:       "KP_PLUS",
-		KeyKPEnter:      "KP_ENTER",
-		KeyKP1:          "KP_1",
-		KeyKP2:          "KP_2",
-		KeyKP3:          "KP_3",
-		KeyKP4:          "KP_4",
-		KeyKP5:          "KP_5",
-		KeyKP6:          "KP_6",
-		KeyKP7:          "KP_7",
-		KeyKP8:          "KP_8",
-		KeyKP9:          "KP_9",
-		KeyKP0:          "KP_0",
-		KeyKPPeriod:     "KP_PERIOD",
-		KeyKPEquals:     "KP_EQUALS",
-		KeyF13:          "F13",
-		KeyF14:          "F14",
-		KeyF15:          "F15",
-		KeyF16:          "F16",
-		KeyF17:          "F17",
-		KeyF18:          "F18",
-		KeyF19:          "F19",
-		KeyF20:          "F20",
-		KeyF21:          "F21",
-		KeyF22:          "F22",
-		KeyF23:          "F23",
-		KeyF24:          "F24",
-		KeyMenu:         "MENU",
-		KeyLCtrl:        "LCTRL",
-		KeyLShift:       "LSHIFT",
-		KeyLAlt:         "LALT",
-		KeyLGui:         "LGUI",
-		KeyRCtrl:        "RCTRL",
-		KeyRShift:       "RSHIFT",
-		KeyRAlt:         "RALT",
-		KeyRGui:         "RGUI",
+func initPlatformInput() {
+	keys := [...]struct{ code, name string }{
+		KeyEnter:        {"Enter", "RETURN"},
+		KeyEscape:       {"Escape", "ESCAPE"},
+		KeyBackspace:    {"Backspace", "BACKSPACE"},
+		KeyTab:          {"Tab", "TAB"},
+		KeySpace:        {"Space", "SPACE"},
+		KeyQuote:        {"Quote", "QUOTE"},
+		KeyComma:        {"Comma", "COMMA"},
+		KeyMinus:        {"Minus", "MINUS"},
+		KeyPeriod:       {"Period", "PERIOD"},
+		KeySlash:        {"Slash", "SLASH"},
+		Key0:            {"Digit0", "0"},
+		Key1:            {"Digit1", "1"},
+		Key2:            {"Digit2", "2"},
+		Key3:            {"Digit3", "3"},
+		Key4:            {"Digit4", "4"},
+		Key5:            {"Digit5", "5"},
+		Key6:            {"Digit6", "6"},
+		Key7:            {"Digit7", "7"},
+		Key8:            {"Digit8", "8"},
+		Key9:            {"Digit9", "9"},
+		KeySemicolon:    {"Semicolon", "SEMICOLON"},
+		KeyEquals:       {"Equal", "EQUALS"},
+		KeyLBracket:     {"BracketLeft", "LBRACKET"},
+		KeyBackslash:    {"Backslash", "BACKSLASH"},
+		KeyRBracket:     {"BracketRight", "RBRACKET"},
+		KeyBackquote:    {"Backquote", "BACKQUOTE"},
+		KeyA:            {"KeyA", "a"},
+		KeyB:            {"KeyB", "b"},
+		KeyC:            {"KeyC", "c"},
+		KeyD:            {"KeyD", "d"},
+		KeyE:            {"KeyE", "e"},
+		KeyF:            {"KeyF", "f"},
+		KeyG:            {"KeyG", "g"},
+		KeyH:            {"KeyH", "h"},
+		KeyI:            {"KeyI", "i"},
+		KeyJ:            {"KeyJ", "j"},
+		KeyK:            {"KeyK", "k"},
+		KeyL:            {"KeyL", "l"},
+		KeyM:            {"KeyM", "m"},
+		KeyN:            {"KeyN", "n"},
+		KeyO:            {"KeyO", "o"},
+		KeyP:            {"KeyP", "p"},
+		KeyQ:            {"KeyQ", "q"},
+		KeyR:            {"KeyR", "r"},
+		KeyS:            {"KeyS", "s"},
+		KeyT:            {"KeyT", "t"},
+		KeyU:            {"KeyU", "u"},
+		KeyV:            {"KeyV", "v"},
+		KeyW:            {"KeyW", "w"},
+		KeyX:            {"KeyX", "x"},
+		KeyY:            {"KeyY", "y"},
+		KeyZ:            {"KeyZ", "z"},
+		KeyCapsLock:     {"CapsLock", "CAPSLOCK"},
+		KeyF1:           {"F1", "F1"},
+		KeyF2:           {"F2", "F2"},
+		KeyF3:           {"F3", "F3"},
+		KeyF4:           {"F4", "F4"},
+		KeyF5:           {"F5", "F5"},
+		KeyF6:           {"F6", "F6"},
+		KeyF7:           {"F7", "F7"},
+		KeyF8:           {"F8", "F8"},
+		KeyF9:           {"F9", "F9"},
+		KeyF10:          {"F10", "F10"},
+		KeyF11:          {"F11", "F11"},
+		KeyF12:          {"F12", "F12"},
+		KeyPrintScreen:  {"PrintScreen", "PRINTSCREEN"},
+		KeyScrollLock:   {"ScrollLock", "SCROLLLOCK"},
+		KeyPause:        {"Pause", "PAUSE"},
+		KeyInsert:       {"Insert", "INSERT"},
+		KeyHome:         {"Home", "HOME"},
+		KeyPageUp:       {"PageUp", "PAGEUP"},
+		KeyDelete:       {"Delete", "DELETE"},
+		KeyEnd:          {"End", "END"},
+		KeyPageDown:     {"PageDown", "PAGEDOWN"},
+		KeyRight:        {"ArrowRight", "RIGHT"},
+		KeyLeft:         {"ArrowLeft", "LEFT"},
+		KeyDown:         {"ArrowDown", "DOWN"},
+		KeyUp:           {"ArrowUp", "UP"},
+		KeyNumLockClear: {"NumLock", "NUMLOCKCLEAR"},
+		KeyKPDivide:     {"NumpadDivide", "KP_DIVIDE"},
+		KeyKPMultiply:   {"NumpadMultiply", "KP_MULTIPLY"},
+		KeyKPMinus:      {"NumpadSubtract", "KP_MINUS"},
+		KeyKPPlus:       {"NumpadAdd", "KP_PLUS"},
+		KeyKPEnter:      {"NumpadEnter", "KP_ENTER"},
+		KeyKP1:          {"Numpad1", "KP_1"},
+		KeyKP2:          {"Numpad2", "KP_2"},
+		KeyKP3:          {"Numpad3", "KP_3"},
+		KeyKP4:          {"Numpad4", "KP_4"},
+		KeyKP5:          {"Numpad5", "KP_5"},
+		KeyKP6:          {"Numpad6", "KP_6"},
+		KeyKP7:          {"Numpad7", "KP_7"},
+		KeyKP8:          {"Numpad8", "KP_8"},
+		KeyKP9:          {"Numpad9", "KP_9"},
+		KeyKP0:          {"Numpad0", "KP_0"},
+		KeyKPPeriod:     {"NumpadDecimal", "KP_PERIOD"},
+		KeyKPEquals:     {"NumpadEqual", "KP_EQUALS"},
+		KeyF13:          {"F13", "F13"},
+		KeyF14:          {"F14", "F14"},
+		KeyF15:          {"F15", "F15"},
+		KeyF16:          {"F16", "F16"},
+		KeyF17:          {"F17", "F17"},
+		KeyF18:          {"F18", "F18"},
+		KeyF19:          {"F19", "F19"},
+		KeyF20:          {"F20", "F20"},
+		KeyF21:          {"F21", "F21"},
+		KeyF22:          {"F22", "F22"},
+		KeyF23:          {"F23", "F23"},
+		KeyF24:          {"F24", "F24"},
+		KeyMenu:         {"ContextMenu", "MENU"},
+		KeyLCtrl:        {"ControlLeft", "LCTRL"},
+		KeyLShift:       {"ShiftLeft", "LSHIFT"},
+		KeyLAlt:         {"AltLeft", "LALT"},
+		KeyLGui:         {"MetaLeft", "LGUI"},
+		KeyRCtrl:        {"ControlRight", "RCTRL"},
+		KeyRShift:       {"ShiftRight", "RSHIFT"},
+		KeyRAlt:         {"AltRight", "RALT"},
+		KeyRGui:         {"MetaRight", "RGUI"},
+	}
+	jsCodeToKeyLUT = make(map[string]Key, len(keys))
+	KeyToStringLUT = make(map[Key]string, len(keys))
+	for key, entry := range keys {
+		if Key(key) == KeyUnknown {
+			continue
+		}
+		jsCodeToKeyLUT[entry.code] = Key(key)
+		KeyToStringLUT[Key(key)] = entry.name
 	}
 
-	buttonOrder = []int{
-		jsButtonA,
-		jsButtonB,
-		jsButtonX,
-		jsButtonY,
-		jsButtonBack,
-		jsButtonGuide,
-		jsButtonStart,
-		jsButtonLeftStick,
-		jsButtonRightStick,
-		jsButtonLeftShoulder,
-		jsButtonRightShoulder,
-		jsButtonDpadUp,
-		jsButtonDpadDown,
-		jsButtonDpadLeft,
-		jsButtonDpadRight,
-	}
-
-	ButtonToStringLUT = map[int]string{
-		jsButtonA:             "A",
-		jsButtonB:             "B",
-		jsButtonX:             "X",
-		jsButtonY:             "Y",
-		jsButtonBack:          "BACK",
-		jsButtonGuide:         "HOME",
-		jsButtonStart:         "START",
-		jsButtonLeftStick:     "LS",
-		jsButtonRightStick:    "RS",
-		jsButtonLeftShoulder:  "LB",
-		jsButtonRightShoulder: "RB",
-		jsButtonDpadUp:        "DP_U",
-		jsButtonDpadDown:      "DP_D",
-		jsButtonDpadLeft:      "DP_L",
-		jsButtonDpadRight:     "DP_R",
-		15:                    "LS_Y-",
-		16:                    "LS_X-",
-		17:                    "LS_X+",
-		18:                    "LS_Y+",
-		19:                    "LT",
-		20:                    "RT",
-		21:                    "RS_Y-",
-		22:                    "RS_X-",
-		23:                    "RS_X+",
-		24:                    "RS_Y+",
-		25:                    "Not used",
-	}
-
-	// Explicitly allocate the maps here
-	StringToKeyLUT = make(map[string]Key)
-	StringToButtonLUT = make(map[string]int)
-
-	for k, v := range KeyToStringLUT {
-		StringToKeyLUT[v] = k
-	}
-	for k, v := range ButtonToStringLUT {
-		StringToButtonLUT[v] = k
-	}
-
-	// KeyboardEvent.code -> Key
-	jsCodeToKeyLUT = map[string]Key{
-		"Enter":          KeyEnter,
-		"Escape":         KeyEscape,
-		"Backspace":      KeyBackspace,
-		"Tab":            KeyTab,
-		"Space":          KeySpace,
-		"Quote":          KeyQuote,
-		"Comma":          KeyComma,
-		"Minus":          KeyMinus,
-		"Period":         KeyPeriod,
-		"Slash":          KeySlash,
-		"Digit0":         Key0,
-		"Digit1":         Key1,
-		"Digit2":         Key2,
-		"Digit3":         Key3,
-		"Digit4":         Key4,
-		"Digit5":         Key5,
-		"Digit6":         Key6,
-		"Digit7":         Key7,
-		"Digit8":         Key8,
-		"Digit9":         Key9,
-		"Semicolon":      KeySemicolon,
-		"Equal":          KeyEquals,
-		"BracketLeft":    KeyLBracket,
-		"Backslash":      KeyBackslash,
-		"BracketRight":   KeyRBracket,
-		"Backquote":      KeyBackquote,
-		"KeyA":           KeyA,
-		"KeyB":           KeyB,
-		"KeyC":           KeyC,
-		"KeyD":           KeyD,
-		"KeyE":           KeyE,
-		"KeyF":           KeyF,
-		"KeyG":           KeyG,
-		"KeyH":           KeyH,
-		"KeyI":           KeyI,
-		"KeyJ":           KeyJ,
-		"KeyK":           KeyK,
-		"KeyL":           KeyL,
-		"KeyM":           KeyM,
-		"KeyN":           KeyN,
-		"KeyO":           KeyO,
-		"KeyP":           KeyP,
-		"KeyQ":           KeyQ,
-		"KeyR":           KeyR,
-		"KeyS":           KeyS,
-		"KeyT":           KeyT,
-		"KeyU":           KeyU,
-		"KeyV":           KeyV,
-		"KeyW":           KeyW,
-		"KeyX":           KeyX,
-		"KeyY":           KeyY,
-		"KeyZ":           KeyZ,
-		"CapsLock":       KeyCapsLock,
-		"F1":             KeyF1,
-		"F2":             KeyF2,
-		"F3":             KeyF3,
-		"F4":             KeyF4,
-		"F5":             KeyF5,
-		"F6":             KeyF6,
-		"F7":             KeyF7,
-		"F8":             KeyF8,
-		"F9":             KeyF9,
-		"F10":            KeyF10,
-		"F11":            KeyF11,
-		"F12":            KeyF12,
-		"F13":            KeyF13,
-		"F14":            KeyF14,
-		"F15":            KeyF15,
-		"F16":            KeyF16,
-		"F17":            KeyF17,
-		"F18":            KeyF18,
-		"F19":            KeyF19,
-		"F20":            KeyF20,
-		"F21":            KeyF21,
-		"F22":            KeyF22,
-		"F23":            KeyF23,
-		"F24":            KeyF24,
-		"PrintScreen":    KeyPrintScreen,
-		"ScrollLock":     KeyScrollLock,
-		"Pause":          KeyPause,
-		"Insert":         KeyInsert,
-		"Home":           KeyHome,
-		"PageUp":         KeyPageUp,
-		"Delete":         KeyDelete,
-		"End":            KeyEnd,
-		"PageDown":       KeyPageDown,
-		"ArrowRight":     KeyRight,
-		"ArrowLeft":      KeyLeft,
-		"ArrowDown":      KeyDown,
-		"ArrowUp":        KeyUp,
-		"NumLock":        KeyNumLockClear,
-		"NumpadDivide":   KeyKPDivide,
-		"NumpadMultiply": KeyKPMultiply,
-		"NumpadSubtract": KeyKPMinus,
-		"NumpadAdd":      KeyKPPlus,
-		"NumpadEnter":    KeyKPEnter,
-		"Numpad1":        KeyKP1,
-		"Numpad2":        KeyKP2,
-		"Numpad3":        KeyKP3,
-		"Numpad4":        KeyKP4,
-		"Numpad5":        KeyKP5,
-		"Numpad6":        KeyKP6,
-		"Numpad7":        KeyKP7,
-		"Numpad8":        KeyKP8,
-		"Numpad9":        KeyKP9,
-		"Numpad0":        KeyKP0,
-		"NumpadDecimal":  KeyKPPeriod,
-		"NumpadEqual":    KeyKPEquals,
-		"ContextMenu":    KeyMenu,
-		"ControlLeft":    KeyLCtrl,
-		"ShiftLeft":      KeyLShift,
-		"AltLeft":        KeyLAlt,
-		"MetaLeft":       KeyLGui,
-		"ControlRight":   KeyRCtrl,
-		"ShiftRight":     KeyRShift,
-		"AltRight":       KeyRAlt,
-		"MetaRight":      KeyRGui,
-	}
-
-	input = Input{}
 	for i := range input.controllers {
 		input.controllers[i] = -1
 	}
 }
 
-// Converts a KeyboardEvent.code string to a backend keycode.
-func jsCodeToKey(code string) Key {
-	if k, ok := jsCodeToKeyLUT[code]; ok {
-		return k
-	}
-	return KeyUnknown
-}
-
 // Builds a ModifierKey mask from a KeyboardEvent.
 func modifierFromEvent(e js.Value) (mod ModifierKey) {
-	if e.Get("ctrlKey").Truthy() {
-		mod |= KModCtrl
-	}
-	if e.Get("altKey").Truthy() {
-		mod |= KModAlt
-	}
-	if e.Get("shiftKey").Truthy() {
-		mod |= KModShift
-	}
+	mod = NewModifierKey(e.Get("ctrlKey").Truthy(), e.Get("altKey").Truthy(), e.Get("shiftKey").Truthy())
 	if e.Get("metaKey").Truthy() {
 		mod |= KModGui
-	}
-	return
-}
-
-func StringToKey(s string) Key {
-	if key, ok := StringToKeyLUT[s]; ok {
-		return key
-	}
-	return KeyUnknown
-}
-
-func KeyToString(k Key) string {
-	if s, ok := KeyToStringLUT[k]; ok {
-		return s
-	}
-	return ""
-}
-
-func NewModifierKey(ctrl, alt, shift bool) (mod ModifierKey) {
-	if ctrl {
-		mod |= KModCtrl
-	}
-	if alt {
-		mod |= KModAlt
-	}
-	if shift {
-		mod |= KModShift
 	}
 	return
 }
@@ -562,29 +314,8 @@ func getGamepads() js.Value {
 	return pads
 }
 
-// Returns the live Gamepad object for a player slot, or the zero
-// value if none is attached.
-func getGamepad(joy int) js.Value {
-	if joy < 0 || joy >= len(input.controllers) || input.controllers[joy] < 0 {
-		return js.Value{}
-	}
-	pads := getGamepads()
-	if !pads.Truthy() || input.controllers[joy] >= pads.Length() {
-		return js.Value{}
-	}
-	pad := pads.Index(input.controllers[joy])
-	if !pad.Truthy() {
-		return js.Value{}
-	}
-	return pad
-}
-
 func axisFloatToI8(v float64) int8 {
-	if v < -1 {
-		v = -1
-	} else if v > 1 {
-		v = 1
-	}
+	v = Clamp(v, -1, 1)
 	if v < 0 {
 		return int8(v * 128)
 	}
@@ -595,234 +326,138 @@ func axisFloatToI8(v float64) int8 {
 // Called every frame from Window.pollEvents.
 func pollGamepads() {
 	pads := getGamepads()
-	if !pads.Truthy() {
-		return
+	input.pads = pads
+	count := 0
+	if pads.Truthy() {
+		count = pads.Length()
 	}
-
-	// Attach newly connected pads / detach removed ones
-	seen := make(map[int]bool)
-	for i := 0; i < pads.Length(); i++ {
-		pad := pads.Index(i)
-		if !pad.Truthy() || !pad.Get("connected").Truthy() {
+	// Keep player slots stable when a lower-indexed device disconnects.
+	for slot, index := range input.controllers {
+		if index < 0 {
 			continue
 		}
-		seen[i] = true
-		// Already attached?
-		attached := false
-		for slot := range input.controllers {
-			if input.controllers[slot] == i {
-				attached = true
-				break
-			}
-		}
-		if !attached {
-			for slot := range input.controllers {
-				if input.controllers[slot] < 0 {
-					input.controllers[slot] = i
-					input.controllerstate[slot] = &ControllerState{Buttons: make(map[int]byte)}
-					input.controllerstate[slot].HasRumble = pad.Get("vibrationActuator").Truthy()
-					break
-				}
-			}
-		}
-	}
-	for slot := range input.controllers {
-		if input.controllers[slot] >= 0 && !seen[input.controllers[slot]] {
-			input.controllers[slot] = -1
-			if input.controllerstate[slot] != nil {
-				input.controllerstate[slot].Axes = [6]int8{}
-				for k := range input.controllerstate[slot].Buttons {
-					delete(input.controllerstate[slot].Buttons, k)
-				}
-				input.controllerstate[slot].HasRumble = false
-			}
+		if index >= count || !pads.Index(index).Truthy() || !pads.Index(index).Get("connected").Truthy() {
+			detachPad(slot)
 		}
 	}
 
 	// Standard-mapping browser button index -> SDL-style button index
 	stdToButton := [17]int{
-		jsButtonA, jsButtonB, jsButtonX, jsButtonY,
-		jsButtonLeftShoulder, jsButtonRightShoulder,
+		CB_A, CB_B, CB_X, CB_Y,
+		CB_LB, CB_RB,
 		-1, -1, // 6/7 = triggers, handled as axes below
-		jsButtonBack, jsButtonStart,
-		jsButtonLeftStick, jsButtonRightStick,
-		jsButtonDpadUp, jsButtonDpadDown, jsButtonDpadLeft, jsButtonDpadRight,
-		jsButtonGuide,
+		CB_BACK, CB_START,
+		CB_LS, CB_RS,
+		CB_DP_U, CB_DP_D, CB_DP_L, CB_DP_R,
+		CB_GUIDE,
 	}
 
-	for slot := range input.controllers {
-		if input.controllers[slot] < 0 || input.controllerstate[slot] == nil {
+	for i := 0; i < count; i++ {
+		pad := pads.Index(i)
+		if !pad.Truthy() || !pad.Get("connected").Truthy() {
 			continue
 		}
-		pad := pads.Index(input.controllers[slot])
-		if !pad.Truthy() {
-			continue
+		slot := slices.Index(input.controllers[:], i)
+		if slot < 0 {
+			if slot = attachPad(i); slot < 0 {
+				continue
+			}
 		}
-		state := input.controllerstate[slot]
 
+		state := ControllerState{HasRumble: pad.Get("vibrationActuator").Truthy()}
 		axes := pad.Get("axes")
-		for a := 0; a < 4 && a < axes.Length(); a++ {
+		for a := range min(4, axes.Length()) {
 			state.Axes[a] = axisFloatToI8(axes.Index(a).Float())
 		}
 
 		buttons := pad.Get("buttons")
-		for b := 0; b < buttons.Length() && b < len(stdToButton); b++ {
+		for b := range min(len(stdToButton), buttons.Length()) {
 			btn := buttons.Index(b)
-			pressed := btn.Get("pressed").Truthy()
 			switch b {
-			case 6: // left trigger
+			case 6:
 				state.Axes[4] = axisFloatToI8(btn.Get("value").Float())
-			case 7: // right trigger
+			case 7:
 				state.Axes[5] = axisFloatToI8(btn.Get("value").Float())
 			default:
-				if idx := stdToButton[b]; idx >= 0 {
-					if pressed {
-						state.Buttons[idx] = 1
-					} else {
-						state.Buttons[idx] = 0
-					}
+				if btn.Get("pressed").Truthy() {
+					state.Buttons[stdToButton[b]] = 1
 				}
 			}
 		}
+		input.controllerstate[slot] = state
 	}
+}
+
+// Puts a newly connected browser gamepad in the first free slot, like attachController in
+// system_sdl.go. Returns the slot, or -1 when all are taken.
+func attachPad(index int) int {
+	slot := slices.Index(input.controllers[:], -1)
+	if slot >= 0 {
+		input.controllers[slot] = index
+		input.controllerstate[slot] = ControllerState{}
+	}
+	return slot
+}
+
+// Frees the slot of a disconnected gamepad.
+func detachPad(slot int) {
+	input.controllers[slot] = -1
+	input.controllerstate[slot] = ControllerState{}
 }
 
 // The browser applies the standard mapping.
 func (input *Input) UpdateGamepadMappings(path string) {}
 
-func (input *Input) GetMaxJoystickCount() int {
-	return len(input.controllers)
-}
-
 func (input *Input) IsJoystickPresent(joy int) bool {
-	if joy < 0 || joy >= len(input.controllers) {
-		return false
-	}
-	return getGamepad(joy).Truthy()
+	return joy >= 0 && joy < len(input.controllers) && input.controllers[joy] >= 0
 }
 
 func (input *Input) GetJoystickName(joy int) string {
-	pad := getGamepad(joy)
-	if !pad.Truthy() {
+	if !input.IsJoystickPresent(joy) {
 		return ""
 	}
-	return pad.Get("id").String()
+	return input.pads.Index(input.controllers[joy]).Get("id").String()
 }
 
-func (input *Input) GetJoystickAxes(joy int) [6]float32 {
-	if joy < 0 || joy >= len(input.controllerstate) {
-		return [6]float32{0, 0, 0, 0, 0, 0}
-	}
-	if input.controllerstate[joy] == nil {
-		return [6]float32{0, 0, 0, 0, 0, 0}
-	}
-	axes := NormalizeAxes(&input.controllerstate[joy].Axes)
-	return axes
-}
+// Chrome names pads "Name (... Vendor: 054c Product: 0ce6)". Firefox and Safari's HID path
+// use "54c-ce6-Name" (Firefox may pad to "054c-0ce6-Name"). Pads Safari reads through Apple's
+// GameController framework, all of them on iOS and most on macOS, get only a name such as
+// "DualSense Wireless Controller Extended Gamepad".
+var jsChromeIDRe = regexp.MustCompile(`(?i)vendor:\s*([0-9a-f]{4})\s+product:\s*([0-9a-f]{4})`)
+var jsFirefoxIDRe = regexp.MustCompile(`(?i)^([0-9a-f]{1,4})-([0-9a-f]{1,4})-`)
 
-func (input *Input) GetJoystickButtons(joy int) []byte {
-	if joy < 0 || joy >= len(input.controllerstate) {
-		return []byte{}
+// USB vendor and product IDs from the browser's gamepad id, or zero.
+func (input *Input) vendorProduct(joy int) (vendor, product uint16) {
+	id := input.GetJoystickName(joy)
+	m := jsChromeIDRe.FindStringSubmatch(id)
+	if m == nil {
+		m = jsFirefoxIDRe.FindStringSubmatch(id)
 	}
-	if input.controllerstate[joy] == nil {
-		return []byte{}
+	if m == nil {
+		return 0, 0
 	}
-	buttons := make([]byte, len(buttonOrder))
-	for i, button := range buttonOrder {
-		buttons[i] = input.controllerstate[joy].Buttons[button]
-	}
-	return buttons
+	v, _ := strconv.ParseUint(m[1], 16, 16)
+	p, _ := strconv.ParseUint(m[2], 16, 16)
+	return uint16(v), uint16(p)
 }
-
-func (input *Input) GetJoystickPath(joy int) string {
-	// Browsers do not expose a device path; reuse the id string.
-	return input.GetJoystickName(joy)
-}
-
-var jsGUIDVendorRe = regexp.MustCompile(`(?i)vendor:\s*([0-9a-f]{4})`)
-var jsGUIDProductRe = regexp.MustCompile(`(?i)product:\s*([0-9a-f]{4})`)
 
 func (input *Input) GetJoystickGUID(joy int) string {
-	pad := getGamepad(joy)
-	if !pad.Truthy() {
+	if !input.IsJoystickPresent(joy) {
 		return ""
 	}
-	id := pad.Get("id").String()
-
-	parseHex16 := func(re *regexp.Regexp) uint16 {
-		if m := re.FindStringSubmatch(id); m != nil {
-			var v uint16
-			for _, c := range strings.ToLower(m[1]) {
-				v <<= 4
-				switch {
-				case c >= '0' && c <= '9':
-					v |= uint16(c - '0')
-				case c >= 'a' && c <= 'f':
-					v |= uint16(c-'a') + 10
-				}
-			}
-			return v
-		}
-		return 0
-	}
-
-	vid := parseHex16(jsGUIDVendorRe)
-	pid := parseHex16(jsGUIDProductRe)
-	guid := make([]byte, 16)
-
-	guid[0] = 0x03
-	binary.LittleEndian.PutUint16(guid[4:6], vid)
-	binary.LittleEndian.PutUint16(guid[8:10], pid)
-	return hex.EncodeToString(guid[:])
+	vendor, product := input.vendorProduct(joy)
+	return joystickGUID(vendor, product, 0)
 }
 
-func (input *Input) RumbleController(joy int, lo, hi uint16, ticks uint32) {
-	if joy < 0 || joy >= len(input.controllers) || joy >= len(sys.joystickConfig) {
+func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
+	actuator := input.pads.Index(input.controllers[joy]).Get("vibrationActuator")
+	if duration == 0 {
+		js.Global().Call("__ikemenRumble", actuator, nil)
 		return
 	}
-	if input.controllerstate[joy] == nil {
-		return
-	}
-
-	// Only if Rumble Enabled for this config
-	if input.controllerstate[joy].HasRumble && sys.joystickConfig[joy].rumbleOn {
-		pad := getGamepad(joy)
-		if !pad.Truthy() {
-			return
-		}
-		actuator := pad.Get("vibrationActuator")
-		if !actuator.Truthy() {
-			return
-		}
-
-		gls := sys.gameLogicSpeed()
-		if gls > 0 && sys.turbo > 0 {
-			var framerate_ms uint32 = uint32(math.Ceil(1.0 / float64(gls) * float64(sys.turbo) * 1000.0))
-			var buffertime_ms uint32 = framerate_ms >> 1 // makes rumble feel more consistent between frames
-
-			if ticks > 0 {
-				duration := (ticks * framerate_ms) + buffertime_ms
-				js.Global().Call("__ikemenRumble", actuator, map[string]interface{}{
-					"duration":        int(duration),
-					"strongMagnitude": float64(lo) / 65535.0,
-					"weakMagnitude":   float64(hi) / 65535.0,
-				})
-			} else {
-				js.Global().Call("__ikemenRumble", actuator, nil)
-			}
-		}
-	}
-}
-
-func CheckAxisForTrigger(axes *[6]float32) string {
-	var s string = ""
-	axesList := [2]int{4, 5} // left trigger, right trigger
-	for _, i := range axesList {
-		// No need for "stuck axis" behavior anymore
-		if (*axes)[i] > 0 {
-			s = ButtonToStringLUT[15+i]
-			break
-		}
-	}
-	return s
+	js.Global().Call("__ikemenRumble", actuator, map[string]interface{}{
+		"duration":        duration,
+		"strongMagnitude": float64(lo) / 65535,
+		"weakMagnitude":   float64(hi) / 65535,
+	})
 }

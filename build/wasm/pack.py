@@ -39,9 +39,9 @@ def main(output, content, screenpack):
     files = {}
     if content:
         root = Path(content).resolve()
-        if root in Path(output).resolve().parents:
-            sys.exit("The game directory must not contain the Web build output.")
         collect_game(files, root, GAME_DIRS)
+        if Path(output).resolve() in files.values():
+            sys.exit("The content ZIP cannot include itself.")
         if not files:
             sys.exit("The game directory has no files to package.")
     else:

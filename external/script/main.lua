@@ -1814,6 +1814,22 @@ local function enterSyncedNetplayMenu()
 	main.menu.submenu.server.loop()
 end
 
+local function startNetplay(server, str)
+	if getRuntimeOS() == 'js' then
+		main.f_warning('Netplay is unavailable in the browser.', motif[main.group], motif[main.background])
+		return
+	end
+	if main.f_connect(server, str) then
+		if synchronize() then
+			enterSyncedNetplayMenu()
+		end
+		replayStop()
+		exitNetPlay()
+		exitReplay()
+		showSessionWarning()
+	end
+end
+
 local function isValidIp(address)
 	local a, b, c, d = address:match('^(%d+)%.(%d+)%.(%d+)%.(%d+)$')
 	if a ~= nil then
@@ -2206,15 +2222,7 @@ main.t_itemname = {
 		local doneSnd = motif[main.group].cursor.done.snd.serverconnect or motif[main.group].cursor.done.snd.default
 		sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
 		hook.run("main.t_itemname", t, item)
-		if main.f_connect(gameOption('Netplay.IP.' .. t[item].itemname:gsub('^ip_', '')), t[item].displayname) then
-			if synchronize() then
-				enterSyncedNetplayMenu()
-			end
-			replayStop()
-			exitNetPlay()
-			exitReplay()
-			showSessionWarning()
-		end
+		startNetplay(gameOption('Netplay.IP.' .. t[item].itemname:gsub('^ip_', '')), t[item].displayname)
 		return nil
 	end,
 	-- SERVER HOST
@@ -2222,15 +2230,7 @@ main.t_itemname = {
 		local doneSnd = motif[main.group].cursor.done.snd.serverhost or motif[main.group].cursor.done.snd.default
 		sndPlay(motif.Snd, doneSnd[1], doneSnd[2])
 		hook.run("main.t_itemname", t, item)
-		if main.f_connect("", gameOption('Netplay.ListenPort')) then
-			if synchronize() then
-				enterSyncedNetplayMenu()
-			end
-			replayStop()
-			exitNetPlay()
-			exitReplay()
-			showSessionWarning()
-		end
+		startNetplay("", gameOption('Netplay.ListenPort'))
 		return nil
 	end,
 	-- STORY MODE ARC
@@ -3150,10 +3150,6 @@ function main.f_replay()
 end
 
 function main.f_connect(server, str)
-	if getRuntimeOS() == 'js' then
-		main.f_warning('Netplay is unavailable in the browser.', motif[main.group], motif[main.background])
-		return false
-	end
 	enterNetPlay(server)
 	while not connected() do
 		if esc() or getInput(-1, motif.title_info.menu.cancel.key) then

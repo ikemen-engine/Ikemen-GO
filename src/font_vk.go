@@ -325,7 +325,7 @@ func (r *FontRenderer_VK) Init(rendererVk interface{}) {
 	}
 }
 
-func (r *FontRenderer_VK) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (interface{}, error) {
+func (r *FontRenderer_VK) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (Font, error) {
 
 	fd, err := os.Open(file)
 	if err != nil {

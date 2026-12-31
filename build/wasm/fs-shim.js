@@ -16,7 +16,6 @@
 	const sitePrefix = "ikemenfs:" + new URL(".", location.href).pathname + ":";
 	let savePrefix = sitePrefix;
 
-	const enc = new TextEncoder();
 	const dec = new TextDecoder();
 
 	let inoCounter = 1;
@@ -140,13 +139,15 @@
 		return /^\/ikemen\/save\/(?!(logs|replays)\/)/i.test(p);
 	}
 	function persist(path, node) {
-		if (!isSavePath(path) || node.type !== "file" || node.lazy) return;
+		if (!isSavePath(path) || node.type !== "file" || node.lazy) return true;
 		try {
 			localStorage.setItem(savePrefix + path, b64FromBytes(fileData(node)));
+			return true;
 		} catch (e) {
 			console.warn("fs-shim: persist failed for " + path, e);
-			globalThis.__ikemenLoader?.showStatus("Could not save changes. Check browser storage and available space.");
-			throw errnoError("ENOSPC", path);
+			// The in-memory file is still usable even if the browser blocks storage.
+			globalThis.__ikemenLoader?.showStatus("Could not save changes. They will be lost when you reload this page.");
+			return false;
 		}
 	}
 	function flush(f) {
@@ -465,11 +466,11 @@
 			if (rt.notDir) throw errnoError("ENOTDIR", to);
 			if (!rt.parent && rt.node !== root) throw errnoError("ENOENT", to);
 			if (rt.node && rt.node.type === "dir" && rt.node.children.size > 0) throw errnoError("ENOTEMPTY", to);
-			if (rf.node.type === "file") persist(rt.realPath, rf.node);
+			const saved = rf.node.type === "file" && persist(rt.realPath, rf.node);
 			rf.parent.children.delete(rf.name);
 			// rt.name is the case-corrected name when the target exists.
 			rt.parent.children.set(rt.name, rf.node);
-			unpersist(rf.realPath);
+			if (saved) unpersist(rf.realPath);
 			for (const f of fds.values()) {
 				if (f.node === rf.node) f.path = rt.realPath;
 			}
@@ -554,19 +555,6 @@
 		},
 	};
 
-	const pathShim = {
-		resolve(...segments) {
-			let out = "";
-			for (const seg of segments) {
-				if (seg === "") continue;
-				if (String(seg).startsWith("/")) out = String(seg);
-				else out = out + "/" + seg;
-			}
-			if (!out.startsWith("/")) out = cwd + "/" + out;
-			return normalize(out);
-		},
-	};
-
 	// ---- zip mounting -------------------------------------------------------
 	async function fetchWithProgress(url, onProgress, response) {
 		const resp = response || await fetch(url);
@@ -624,7 +612,10 @@
 		let eocd = -1;
 		const scanStart = Math.max(0, bytes.length - 65557);
 		for (let i = bytes.length - 22; i >= scanStart; i--) {
-			if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+			if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === bytes.length) {
+				eocd = i;
+				break;
+			}
 		}
 		if (eocd < 0) throw new Error("zip: end of central directory not found");
 		const count = view.getUint16(eocd + 10, true);
@@ -643,7 +634,9 @@
 		let off = 0;
 		for (let i = 0; i < count; i++) {
 			if (view.getUint32(off, true) !== 0x02014b50) throw new Error("zip: bad central directory entry");
+			if (view.getUint16(off + 8, true) & 1) throw new Error("zip: encrypted entries are unsupported");
 			const method = view.getUint16(off + 10, true);
+			if (method !== 0 && method !== 8) throw new Error("zip: unsupported compression method " + method);
 			const crc = view.getUint32(off + 16, true);
 			const compSize = view.getUint32(off + 20, true);
 			const size = view.getUint32(off + 24, true);
@@ -652,20 +645,45 @@
 			const commentLen = view.getUint16(off + 32, true);
 			const localOff = view.getUint32(off + 42, true);
 			if (compSize === 0xffffffff || size === 0xffffffff || localOff === 0xffffffff) throw new Error("zip: zip64 entries not supported");
+			if (off + 46 + nameLen + extraLen + commentLen > cd.length) throw new Error("zip: truncated central directory");
 			entries.push({ name: dec.decode(cd.subarray(off + 46, off + 46 + nameLen)), method, crc, compSize, size, localOff });
 			off += 46 + nameLen + extraLen + commentLen;
 		}
 		return entries;
 	}
 
-	// Minimal zip extractor driven by the central directory.
-	// opts (optional): { mapName(name) -> newName|null to skip,
-	//                    onProgress(entriesDone, entriesTotal) }
-	async function extractZip(bytes, mountPoint, opts) {
-		opts = opts || {};
+	async function unpackEntry(raw, entry, name) {
+		const data = entry.method === 0 ? raw.slice() : await inflateRaw(raw);
+		if (data.length !== entry.size || crc32(data) !== entry.crc) {
+			throw new Error("zip: checksum mismatch for " + name);
+		}
+		return data;
+	}
+
+	function openZip(bytes) {
+		const { cdOffset, cdSize, count } = findEOCD(bytes);
+		const directory = bytes.subarray(cdOffset, cdOffset + cdSize);
+		const entries = parseCentralDirectory(directory, count);
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		const eocd = findEOCD(bytes);
-		const entries = parseCentralDirectory(bytes.subarray(eocd.cdOffset), eocd.count);
+		// Check the local headers before replacing the installed game.
+		for (const entry of entries) {
+			const off = entry.localOff;
+			if (off + 30 > cdOffset || view.getUint32(off, true) !== 0x04034b50) {
+				throw new Error("zip: bad local header for " + entry.name);
+			}
+			entry.start = off + 30 + view.getUint16(off + 26, true) + view.getUint16(off + 28, true);
+			if (entry.start + entry.compSize > cdOffset) throw new Error("zip: truncated entry " + entry.name);
+		}
+		function readEntry(e) {
+			return unpackEntry(bytes.subarray(e.start, e.start + e.compSize), e, e.name);
+		}
+		// The directory includes file names and checksums. Reinstalling the same ZIP reuses its saves.
+		return { entries, readEntry, game: bytes.length + "-" + crc32(directory) };
+	}
+
+	async function mountZipBuffer({ entries, readEntry }, mountPoint, opts = {}) {
+		mountPoint = absPath(mountPoint);
+		mkdirAt(mountPoint);
 		let files = 0;
 		for (let i = 0; i < entries.length; i++) {
 			const e = entries[i];
@@ -679,46 +697,16 @@
 				mkdirAt(target);
 				continue;
 			}
-			// Local header repeats name/extra with possibly different extra len.
-			if (view.getUint32(e.localOff, true) !== 0x04034b50) throw new Error("zip: bad local header for " + name);
-			const lNameLen = view.getUint16(e.localOff + 26, true);
-			const lExtraLen = view.getUint16(e.localOff + 28, true);
-			const dataStart = e.localOff + 30 + lNameLen + lExtraLen;
-			const raw = bytes.subarray(dataStart, dataStart + e.compSize);
-			let data;
-			if (e.method === 0) data = raw.slice();
-			else if (e.method === 8) data = await inflateRaw(raw);
-			else throw new Error("zip: unsupported compression method " + e.method + " for " + name);
-			if (data.length !== e.size || crc32(data) !== e.crc) {
-				throw new Error("zip: checksum mismatch for " + name);
-			}
-			writeFileAt(target, data);
+			writeFileAt(target, await readEntry(e));
 			files++;
 		}
 		return files;
 	}
 
 	async function mountZip(url, mountPoint, onProgress, response) {
-		mountPoint = absPath(mountPoint);
-		mkdirAt(mountPoint);
 		const bytes = await fetchWithProgress(url, onProgress, response);
-		const files = await extractZip(bytes, mountPoint);
+		const files = await mountZipBuffer(openZip(bytes), mountPoint);
 		return { files, bytes: bytes.length };
-	}
-
-	// Mount from an in-memory zip (ArrayBuffer or Uint8Array), e.g. a
-	// user-supplied file. opts may be a progress callback
-	// (entriesDone, entriesTotal) or the extractZip options object.
-	async function mountZipBuffer(buf, mountPoint, opts) {
-		if (typeof opts === "function") opts = { onProgress: opts };
-		mountPoint = absPath(mountPoint);
-		mkdirAt(mountPoint);
-		const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-		const files = await extractZip(bytes, mountPoint, opts);
-		// The directory includes file names and checksums. Reinstalling the same ZIP reuses its saves.
-		const { cdOffset, cdSize } = findEOCD(bytes);
-		const game = bytes.length + "-" + crc32(bytes.subarray(cdOffset, cdOffset + cdSize));
-		return { files, game };
 	}
 
 	// ---- lazy zip mounting ---------------------------------------------------
@@ -732,17 +720,27 @@
 	const lazyState = { files: 0, hydrated: 0, bytes: 0, hydratedBytes: 0 };
 	globalThis.__fsLazyStats = lazyState;
 
-	async function fetchRange(url, start, end, ifRange) {
+	async function fetchRange(archive, start, end) {
 		const headers = { "Range": "bytes=" + start + "-" + end };
-		if (ifRange) headers["If-Range"] = ifRange;
+		if (archive.ifRange) headers["If-Range"] = archive.ifRange;
 		for (let attempt = 0; ; attempt++) {
 			try {
-				const resp = await fetch(url, { headers });
-				if (!resp.ok) throw new Error("fetch " + url + ": HTTP " + resp.status);
-				return { buf: new Uint8Array(await resp.arrayBuffer()), partial: resp.status === 206 };
+				if (!archive.full) {
+					const resp = await fetch(archive.url, { headers });
+					if (!resp.ok) throw new Error("fetch " + archive.url + ": HTTP " + resp.status);
+					if (resp.status === 206) return new Uint8Array(await resp.arrayBuffer());
+					// The host stopped honoring Range. Share one download across all files.
+					if (archive.full) {
+						resp.body.cancel();
+					} else {
+						archive.full = resp.arrayBuffer().catch((err) => {
+							archive.full = null;
+							throw err;
+						});
+					}
+				}
+				return new Uint8Array(await archive.full).subarray(start, end + 1);
 			} catch (err) {
-				// Retry once: a transient network failure would otherwise
-				// surface to the engine as EIO on open.
 				if (attempt >= 1) throw err;
 			}
 		}
@@ -762,35 +760,23 @@
 				// name/extra fields (their lengths can differ from the
 				// central directory's); a second request fetches any
 				// missing tail if the slack was insufficient.
-				const first = await fetchRange(l.url, l.hdrOffset, l.hdrOffset + LOCAL_HDR_SLACK + l.compSize - 1, l.ifRange);
-				// 200 means the host ignored Range (or If-Range detected a
-				// changed archive): the body is the whole file.
-				const off0 = first.partial ? l.hdrOffset : 0;
-				const buf = first.buf;
+				const buf = await fetchRange(l.archive, l.hdrOffset, l.hdrOffset + LOCAL_HDR_SLACK + l.compSize - 1);
 				const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-				const hdr = l.hdrOffset - off0;
-				if (buf.length < hdr + 30 || view.getUint32(hdr, true) !== 0x04034b50) {
+				if (buf.length < 30 || view.getUint32(0, true) !== 0x04034b50) {
 					throw new Error("zip: bad local header for " + path + " (changed archive?)");
 				}
-				const dataStart = hdr + 30 + view.getUint16(hdr + 26, true) + view.getUint16(hdr + 28, true);
-				let raw = buf.subarray(dataStart, Math.min(dataStart + l.compSize, buf.length));
+				const dataStart = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+				let raw = buf.subarray(dataStart, dataStart + l.compSize);
 				if (raw.length < l.compSize) {
-					// First missing data byte is at dataStart + raw.length
-					// (past the end of buf, or past a giant extra field).
-					const rest = await fetchRange(l.url, off0 + dataStart + raw.length, off0 + dataStart + l.compSize - 1, l.ifRange);
-					if (!rest.partial) throw new Error("zip: archive changed mid-hydration for " + path);
-					if (raw.length + rest.buf.length < l.compSize) throw new Error("zip: short range response for " + path);
+					const start = l.hdrOffset + dataStart;
+					const rest = await fetchRange(l.archive, start + raw.length, start + l.compSize - 1);
+					if (raw.length + rest.length !== l.compSize) throw new Error("zip: short range response for " + path);
 					const joined = new Uint8Array(l.compSize);
-					joined.set(raw, 0);
-					joined.set(rest.buf.subarray(0, l.compSize - raw.length), raw.length);
+					joined.set(raw);
+					joined.set(rest, raw.length);
 					raw = joined;
 				}
-				if (l.method === 0) data = raw.slice();
-				else if (l.method === 8) data = await inflateRaw(raw);
-				else throw new Error("zip: unsupported compression method " + l.method + " for " + path);
-				if (data.length !== l.size || crc32(data) !== l.crc) {
-					throw new Error("zip: checksum mismatch for " + path + " (stale cache or changed archive?)");
-				}
+				data = await unpackEntry(raw, l, path);
 			}
 			if (node.lazy === l) { // node not truncated/replaced meanwhile
 				node.buf = data;
@@ -835,20 +821,20 @@
 		const m = /bytes (\d+)-(\d+)\/(\d+)/.exec(resp.headers.get("Content-Range") || "");
 		if (!m) throw new Error("unparseable Content-Range: " + resp.headers.get("Content-Range"));
 		const total = Number(m[3]);
+		if (Number(m[1]) === 0 && Number(m[2]) + 1 === total) return { response: resp };
 		const tail = new Uint8Array(await resp.arrayBuffer());
 		const tailStart = total - tail.length;
-		// Validator for later Range requests: a redeploy mid-session makes
-		// If-Range return the full (new) body instead of stale-offset bytes.
-		const ifRange = resp.headers.get("ETag") || resp.headers.get("Last-Modified") || null;
+		// If-Range requires a strong validator.
+		const etag = resp.headers.get("ETag");
+		const archive = { url, ifRange: etag?.startsWith('"') ? etag : resp.headers.get("Last-Modified") };
 		const eocd = findEOCD(tail);
 		let cd;
 		if (eocd.cdOffset >= tailStart) {
 			cd = tail.subarray(eocd.cdOffset - tailStart, eocd.cdOffset - tailStart + eocd.cdSize);
 		} else {
-			const r = await fetchRange(url, eocd.cdOffset, eocd.cdOffset + eocd.cdSize - 1, ifRange);
-			cd = r.partial ? r.buf : r.buf.subarray(eocd.cdOffset, eocd.cdOffset + eocd.cdSize);
+			cd = await fetchRange(archive, eocd.cdOffset, eocd.cdOffset + eocd.cdSize - 1);
 		}
-		return { entries: parseCentralDirectory(cd, eocd.count), total, ifRange };
+		return { entries: parseCentralDirectory(cd, eocd.count), total, archive };
 	}
 
 	// Lazy mount: returns { lazy: true, files, total } on success;
@@ -881,8 +867,8 @@
 				continue;
 			}
 			setFileAt(target, makeLazyFile({
-				url, hdrOffset: e.localOff, compSize: e.compSize, size: e.size,
-				method: e.method, crc: e.crc, ifRange: idx.ifRange,
+				archive: idx.archive, hdrOffset: e.localOff, compSize: e.compSize, size: e.size,
+				method: e.method, crc: e.crc,
 			}));
 			lazyState.files++;
 			lazyState.bytes += e.compSize;
@@ -928,9 +914,10 @@
 	// globalThis.fs lazily at call time.
 	globalThis.fs = fsShim;
 	globalThis.process = processShim;
-	globalThis.path = pathShim;
+	globalThis.path = { resolve: absPath };
 	globalThis.restoreSaves = restoreSaves;
 	globalThis.mountZip = mountZip;
+	globalThis.openZip = openZip;
 	globalThis.mountZipBuffer = mountZipBuffer;
 	globalThis.mountZipIndex = mountZipIndex;
 	globalThis.prefetchLazy = prefetchLazy;

@@ -5,15 +5,12 @@
 package main
 
 import (
-	"encoding/binary"
 	"fmt"
-	"math"
 	"syscall/js"
 )
 
 // WebGL2 constants (numeric values match GLES 3.0).
 const (
-	gl_NONE                        = 0
 	gl_LINES                       = 0x0001
 	gl_LINE_LOOP                   = 0x0002
 	gl_LINE_STRIP                  = 0x0003
@@ -89,6 +86,8 @@ const (
 	gl_COLOR_ATTACHMENT0           = 0x8CE0
 	gl_DEPTH_ATTACHMENT            = 0x8D00
 	gl_FRAMEBUFFER_COMPLETE        = 0x8CD5
+	gl_SYNC_GPU_COMMANDS_COMPLETE  = 0x9117
+	gl_TIMEOUT_EXPIRED             = 0x911B
 	gl_MAX_TEXTURE_IMAGE_UNITS     = 0x8872
 	gl_MAX_SAMPLES                 = 0x8D57
 	gl_VERSION                     = 0x1F02
@@ -104,13 +103,10 @@ var (
 	glLocs    map[int32]js.Value
 	glNextLoc int32
 
-	// Shared scratch: one Uint8Array plus a Float32Array view over the same
-	// ArrayBuffer, grown on demand, plus a Go-side staging slice for
-	// float32 -> byte conversion.
+	// Both views share one buffer for transfers to WebGL.
 	glU8         js.Value
 	glF32        js.Value
 	glScratchCap int
-	glStage      []byte
 
 	glHasColorBufferFloat bool
 	glDebug               bool
@@ -180,20 +176,8 @@ func glBytesF32(b []byte) js.Value {
 	return glF32.Call("subarray", 0, len(b)/4)
 }
 
-// Converts f to little-endian bytes (wasm is little-endian, as are
-// JS typed arrays on all supported platforms) and returns a Float32Array view.
 func glFloats(f []float32) js.Value {
-	n := len(f) * 4
-	if cap(glStage) < n {
-		glStage = make([]byte, n*2)
-	}
-	s := glStage[:n]
-	for i, v := range f {
-		binary.LittleEndian.PutUint32(s[i*4:], math.Float32bits(v))
-	}
-	glEnsureScratch(n)
-	js.CopyBytesToJS(glU8, s)
-	return glF32.Call("subarray", 0, len(f))
+	return glBytesF32(slice32ToBytes(f))
 }
 
 // Object table helpers.
@@ -411,14 +395,6 @@ func glTexImage2D(target uint32, level, internalFormat, width, height int32, for
 		}
 	}
 	glCtx.Call("texImage2D", int(target), level, int(internalFormat), width, height, 0, int(format), int(xtype), view)
-}
-
-func glTexImage2Df(target uint32, level, internalFormat, width, height int32, format uint32, data []float32) {
-	var view js.Value = js.Null()
-	if data != nil {
-		view = glFloats(data)
-	}
-	glCtx.Call("texImage2D", int(target), level, int(internalFormat), width, height, 0, int(format), gl_FLOAT, view)
 }
 
 // Uploads a DOM TexImageSource (HTMLVideoElement,

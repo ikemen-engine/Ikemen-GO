@@ -17,16 +17,15 @@ import (
 const videoHaveCurrentData = 2
 
 type bgVideo struct {
-	texture   Texture
-	muted     bool
-	volume    int
-	speed     float64
-	scaleMode BgVideoScaleMode
-	el        js.Value // hidden, detached <video> element
-	blobURL   js.Value // URL.createObjectURL result; revoked in Close
-	loop      bool
-	playing   bool
-	visible   bool
+	texture Texture
+	muted   bool
+	volume  int
+	speed   float64
+	el      js.Value // hidden, detached <video> element
+	close   js.Value // also called by the page on engine exit
+	loop    bool
+	playing bool
+	visible bool
 	// Mirrors the native mixer attachment: after MixerCleared the
 	// audio stays muted until SetPlaying(true) "re-attaches" it.
 	inMixer bool
@@ -60,7 +59,6 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 		return err
 	}
 
-	bgv.scaleMode = sm
 	bgv.loop = loop
 	bgv.volume = volume
 	bgv.speed = 1
@@ -82,20 +80,9 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 	global := js.Global()
 	u8 := global.Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(u8, data)
-	blob := global.Get("Blob").New(
-		[]interface{}{u8},
-		map[string]interface{}{"type": videoMIMEType(filename)},
-	)
-	bgv.blobURL = global.Get("URL").Call("createObjectURL", blob)
-
-	el := global.Get("document").Call("createElement", "video")
-	el.Set("playsInline", true)
-	el.Call("setAttribute", "playsinline", "")
-	el.Set("loop", loop)
-	el.Set("preload", "auto")
-	el.Set("src", bgv.blobURL)
-	el.Call("load")
-	bgv.el = el
+	media := global.Call("__ikemenOpenVideo", u8, videoMIMEType(filename), loop)
+	bgv.el = media.Get("video")
+	bgv.close = media.Get("close")
 
 	// Rejection handler: autoplay with sound was blocked. Retry muted and
 	// unmute on the first user gesture.
@@ -114,6 +101,11 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 		return nil
 	})
 	bgv.gestureCb = js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		// The touch pad also sends synthetic key events before the gesture completes.
+		if !args[0].Get("isTrusted").Bool() {
+			return nil
+		}
+		bgv.removeGestureHook()
 		if bgv.opened && bgv.gestureMuted {
 			bgv.gestureMuted = false
 			bgv.updateAudioVolume()
@@ -130,11 +122,11 @@ func (bgv *bgVideo) Open(filename string, volume int, sm BgVideoScaleMode, sf Bg
 }
 
 func (bgv *bgVideo) SetSpeed(speed float64) {
-	speed = Clamp(speed, 0.05, 4.0)
+	// Chromium rejects playback rates below 1/16, including the native minimum of 0.05.
+	speed = Clamp(speed, 1.0/16, 4.0)
 	if bgv.opened && math.Abs(speed-bgv.speed) >= 0.001 {
 		bgv.speed = speed
-		// Some browsers reject very slow playback rates.
-		jsTry(func() { bgv.el.Set("playbackRate", speed) })
+		jsTrySet(bgv.el, "playbackRate", speed)
 	}
 }
 
@@ -159,8 +151,8 @@ func (bgv *bgVideo) installGestureHook() {
 	}
 	bgv.hookOn = true
 	window := js.Global()
-	opts := map[string]interface{}{"once": true, "signal": window.Get("__ikemenEventSignal")}
-	window.Call("addEventListener", "pointerdown", bgv.gestureCb, opts)
+	opts := map[string]interface{}{"signal": window.Get("__ikemenEventSignal")}
+	window.Call("addEventListener", "pointerup", bgv.gestureCb, opts)
 	window.Call("addEventListener", "keydown", bgv.gestureCb, opts)
 }
 
@@ -170,7 +162,7 @@ func (bgv *bgVideo) removeGestureHook() {
 	}
 	bgv.hookOn = false
 	window := js.Global()
-	window.Call("removeEventListener", "pointerdown", bgv.gestureCb)
+	window.Call("removeEventListener", "pointerup", bgv.gestureCb)
 	window.Call("removeEventListener", "keydown", bgv.gestureCb)
 }
 
@@ -266,7 +258,7 @@ func (bgv *bgVideo) Reset() {
 	if !bgv.opened {
 		return
 	}
-	jsTry(func() { bgv.el.Set("currentTime", 0) })
+	jsTrySet(bgv.el, "currentTime", 0)
 	bgv.texture = nil
 	bgv.lastTime = -1
 }
@@ -287,16 +279,11 @@ func (bgv *bgVideo) Close() {
 	}
 	bgv.opened = false
 	bgv.playing = false
-	jsTry(func() {
-		bgv.el.Call("pause")
-		bgv.el.Call("removeAttribute", "src")
-		bgv.el.Call("load") // release the media resource
-	})
+	bgv.close.Invoke()
 	bgv.removeGestureHook()
-	jsTry(func() { js.Global().Get("URL").Call("revokeObjectURL", bgv.blobURL) })
 	bgv.playFail.Release()
 	bgv.gestureCb.Release()
 	bgv.el = js.Undefined()
-	bgv.blobURL = js.Undefined()
+	bgv.close = js.Undefined()
 	bgv.texture = nil
 }
