@@ -1,0 +1,37 @@
+on:
+  workflow_run:
+    workflows: [ releases ]
+    types: [ completed ]
+
+# GitHub cancels a job that waits about 15 minutes without getting a runner, which
+# often happens to macOS arm64 jobs. This reruns such jobs. Jobs that got a runner
+# and then failed are real failures and are left alone.
+permissions:
+  actions: write
+
+name: releases-retry
+jobs:
+  retry:
+    name: rerun jobs that never got a runner
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # A job that never got a runner has an empty runner name.
+          jobs="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")
+                  | "\(.runner_name // "")|\(.name)"')"
+          echo "$jobs"
+          if [ -z "$jobs" ] || grep -qv '^|' <<< "$jobs"; then
+            echo "Some failed jobs ran on a runner, so the failure is real. Not rerunning."
+            exit 0
+          fi
+          echo "All failed jobs waited for a runner and were cancelled. Rerunning attempt $ATTEMPT."
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"

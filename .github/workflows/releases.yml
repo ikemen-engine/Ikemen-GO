@@ -184,6 +184,8 @@ jobs:
     if: ${{ github.actor != 'dependabot[bot]' }}
     needs: tag
     strategy:
+      # Let the other platforms finish when one fails, so a rerun only rebuilds the failed one.
+      fail-fast: false
       matrix:
         cfg:
           - runner_os: windows
@@ -252,14 +254,7 @@ jobs:
             mingw-w64-ucrt-x86_64-tools
             mingw-w64-ucrt-x86_64-SDL2
             mingw-w64-ucrt-x86_64-libxmp
-      - name: Prepare Vulkan SDK
-        # iOS uses the headers bundled with the Vulkan bindings and MoltenVK from its release.
-        if: ${{ matrix.cfg.runner_os != 'ios' }}
-        uses: humbletim/setup-vulkan-sdk@v1.2.1
-        with:
-          vulkan-query-version: 1.4.304.1
-          vulkan-components: Vulkan-Headers, Vulkan-Loader
-          vulkan-use-cache: true
+
       - name: Install dependencies
         if: ${{ matrix.cfg.runner_os != 'android' }}
         shell: bash
