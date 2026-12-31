@@ -2838,6 +2838,7 @@ type Projectile struct {
 	stagebound      int32
 	heightbound     [2]int32
 	depthbound      int32
+	groundLevel     float32
 	pos             [3]float32
 	interPos        [3]float32
 	facing          float32
@@ -2917,6 +2918,7 @@ func (p *Projectile) initFromChar(c *Char) *Projectile {
 		stagebound:      int32(40 / localscl),
 		heightbound:     [2]int32{int32(-240 / localscl), int32(1 / localscl)},
 		depthbound:      math.MaxInt32,
+		groundLevel:     c.groundLevel * (c.localscl / localscl),
 		facing:          1,
 		//aimg:            *newAfterImage(),
 		projection:    Projection_Orthographic,
@@ -3004,14 +3006,15 @@ func (p *Projectile) update() {
 			// Stage bounds always use the custom range when enabled
 			stageLeft, stageRight := bounds.X.values(sys.cam.XMin, sys.cam.XMax)
 			ztop, zbottom := bounds.depthLimits()
+			y := p.pos[1] - p.groundLevel
 			if p.removetime == 0 ||
 				p.removetime <= -2 && (p.anim == nil || p.anim.loopend) ||
 				p.pos[0] < edgeLeft/p.localscl-float32(p.edgebound) ||
 				p.pos[0] > edgeRight/p.localscl+float32(p.edgebound) ||
 				p.velocity[0]*p.facing < 0 && p.pos[0] < stageLeft/p.localscl-float32(p.stagebound) ||
 				p.velocity[0]*p.facing > 0 && p.pos[0] > stageRight/p.localscl+float32(p.stagebound) ||
-				p.velocity[1] > 0 && p.pos[1] > float32(p.heightbound[1]) ||
-				p.velocity[1] < 0 && p.pos[1] < float32(p.heightbound[0]) ||
+				p.velocity[1] > 0 && y > float32(p.heightbound[1]) ||
+				p.velocity[1] < 0 && y < float32(p.heightbound[0]) ||
 				p.pos[2] < (ztop/p.localscl-float32(p.depthbound)) ||
 				p.pos[2] > (zbottom/p.localscl+float32(p.depthbound)) {
 				p.status = ProjRem
