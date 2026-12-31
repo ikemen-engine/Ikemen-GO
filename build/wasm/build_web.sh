@@ -30,8 +30,16 @@ CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath \
 	-o "$out/ikemen.wasm" ./src
 # A downloaded toolchain can mark its files read-only on Windows.
 cat "$(go env GOROOT)/lib/wasm/wasm_exec.js" > "$out/wasm_exec.js"
-for file in index.html main.js fs-shim.js loader.js touch.js serve.py; do
+for file in index.html main.js fs-shim.js loader.js touch.js serve.py pack.py; do
 	cp "$web/$file" "$out/"
+done
+
+# Double-click launchers that serve this folder and open the browser.
+echo "==> Building launchers"
+for target in windows/amd64/Ikemen_GO_Web.exe darwin/arm64/Ikemen_GO_Web_MacOSARM linux/amd64/Ikemen_GO_Web_Linux; do
+	IFS=/ read -r goos goarch name <<< "$target"
+	CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-s -w" \
+		-o "$out/$name" ./build/wasm/launcher
 done
 
 cp LICENCE.txt "$out/LICENCE.txt"

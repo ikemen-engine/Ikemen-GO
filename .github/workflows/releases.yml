@@ -701,10 +701,56 @@ jobs:
           path: release-files/*
           if-no-files-found: error
 
+  # The browser build needs no native libraries, so it skips the build matrix steps.
+  build-web:
+    name: prepare release (web)
+    if: ${{ github.actor != 'dependabot[bot]' }}
+    needs: tag
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Build
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.tag.outputs.version }}
+          APP_BUILDTIME: ${{ needs.tag.outputs.buildTime }}
+          SCREENPACK_REF: ${{ github.event.inputs.screenpackBranch || 'master' }}
+        run: ./build/build.sh Web
+
+      - name: Prepare release artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.tag.outputs.releaseKind }}" = "nightly" ]; then
+            ARTIFACT_NAME=Ikemen_GO-dev-web.zip
+          else
+            ARTIFACT_NAME=Ikemen_GO-${{ needs.tag.outputs.artifactVersion }}-web.zip
+          fi
+          mkdir -p release-files
+          (cd bin/Ikemen_GO-Web && zip -rq "../../release-files/$ARTIFACT_NAME" .)
+          ls -lah release-files/
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-web
+          path: release-files/*
+          if-no-files-found: error
+
   release:
     name: publish release
     if: ${{ github.actor != 'dependabot[bot]' }}
-    needs: [tag, build]
+    needs: [tag, build, build-web]
     runs-on: ubuntu-latest
     steps:
       - name: Check out source for rolling tag update
@@ -867,3 +913,12 @@ jobs:
           removeArtifacts: false
           skipIfReleaseExists: false
           updateOnlyUnreleased: false
+
+      - name: Update the browser preview
+        # ikemen-engine.github.io deploys this nightly's web build to /play/.
+        if: ${{ needs.tag.outputs.releaseKind == 'nightly' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.IKEMEN_TOKEN }}
+        run: |
+          gh api repos/ikemen-engine/ikemen-engine.github.io/dispatches -f event_type=nightly

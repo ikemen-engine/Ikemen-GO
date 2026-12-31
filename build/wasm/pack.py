@@ -35,7 +35,7 @@ def collect_game(files, root, dirs):
         files["resources/defaultConfig.ini"] = config
 
 
-def main(output, content, screenpack):
+def main(output, content, screenpack=""):
     files = {}
     if content:
         root = Path(content).resolve()

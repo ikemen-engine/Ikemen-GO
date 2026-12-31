@@ -10,7 +10,9 @@ The latest release version of Ikemen GO is available for download on the [releas
 
 ## <a name="web">Playing in a browser</a> (nightly build only)
 
-Build the [Web target](https://github.com/ikemen-engine/Ikemen-GO/blob/develop/BUILDING.md#web-webassembly) and open the hosted page in a browser with WebAssembly and WebGL 2. The game runs locally in the tab. Click, tap or press a key to enable audio.
+Play the nightly at <https://ikemen-engine.github.io/play/> in a browser with WebAssembly and WebGL 2. The game runs locally in the tab. Click, tap or press a key to enable audio.
+
+To play offline, download `Ikemen_GO-dev-web.zip` from the nightly release, extract it and run `Ikemen_GO_Web.exe` on Windows, `Ikemen_GO_Web_MacOSARM` on macOS or `Ikemen_GO_Web_Linux` on Linux. The launcher opens the game in your default browser. Keep its window open while playing. Opening `index.html` directly does not work, because browsers block game files loaded from disk. To host the game on your own site, see the [Web target](https://github.com/ikemen-engine/Ikemen-GO/blob/develop/BUILDING.md#web-webassembly).
 
 To customize the browser defaults, copy `src/resources/defaultConfig.ini` to `resources/defaultConfig.ini` in the screenpack or game directory. Keep the whole file, including settings you leave unchanged. The build leaves out the player's `save` directory.
 
