@@ -322,6 +322,7 @@ type BgDefProperties struct {
 	BgClearAlpha   [2]int32 `ini:"bgclearalpha" default:"255,0"`
 	BgClearLayerno int16    `ini:"bgclearlayerno" default:"0"`
 	StartLayer     int32    `ini:"startlayer" default:"0"`
+	ModelOnTop     bool     `ini:"modelontop"`
 	Localcoord     [2]int32 `ini:"localcoord"`
 	RectData       *Rect
 	ResetBg        map[string]bool `ini:"resetbg"`
@@ -2693,6 +2694,7 @@ func (m *Motif) loadOrBorrowBgDef(bg *BgDefProperties, sec, bgname string, src *
 	}
 	bg.BGDef, bg.Sff = src.BGDef, src.Sff
 	bg.Spr, bg.StartLayer = src.Spr, src.StartLayer
+	bg.ModelOnTop = src.ModelOnTop
 	if !defined["bgclearcolor"] {
 		bg.BgClearColor = src.BgClearColor
 	}
