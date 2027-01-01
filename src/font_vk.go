@@ -839,7 +839,6 @@ func (f *Font_VK) printfCustom(x, y float32, xscl, yscl float32, spacingXAdd flo
 
 	gfx.SetUniformI("isFlat", 0)
 	gfx.SetUniformI("isRgba", 0) // Atlas is 8-bit: go through the palette path
-	gfx.SetTexture("pal", fr.coveragePalTex)
 	gfx.SetUniformI("mask", 0)
 	gfx.SetUniformI("isTrapez", 0)
 	gfx.SetUniformI("neg", int(Btoi(f.shaderPalFX.neg)))
@@ -855,13 +854,8 @@ func (f *Font_VK) printfCustom(x, y float32, xscl, yscl float32, spacingXAdd flo
 	gfx.SetUniformF("hue", f.shaderPalFX.hue)
 	gfx.SetUniformF("scroll", f.shaderPalFX.scroll)
 	gfx.SetUniformFv("tint", []float32{0, 0, 0, 0})
-	if f.customShader.tex1 != nil {
-		gfx.SetTexture("tex1", f.customShader.tex1)
-	}
-	if f.customShader.tex2 != nil {
-		gfx.SetTexture("tex2", f.customShader.tex2)
-	}
-	f.customShader.setUniforms()
+	f.customShader.setTexturesAndUniforms()
+	gfx.SetTexture("pal", fr.coveragePalTex)
 
 	// Use glyphs made at the on-screen size, k scales them back to font units
 	rscl := yscl

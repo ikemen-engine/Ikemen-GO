@@ -407,7 +407,22 @@ func (cs *CustomShader) renderData(act bool) CustomShaderRenderData {
 	}
 }
 
-func (cs CustomShaderRenderData) setUniforms() {
+// Bind once per sprite or text draw, before the main texture and palette
+// Vulkan resets texture bindings when resolving the back buffer
+func (cs CustomShaderRenderData) setTexturesAndUniforms() {
+	if gfx.NeedsGrabPass() {
+		grabTex := gfx.ResolveBackBuffer()
+		if grabTex != nil {
+			gfx.SetTexture("bgl_RenderedTexture", grabTex)
+		}
+	}
+	if cs.tex1 != nil {
+		gfx.SetTexture("tex1", cs.tex1)
+	}
+	if cs.tex2 != nil {
+		gfx.SetTexture("tex2", cs.tex2)
+	}
+
 	var timeSec float32
 	if sys.middleOfMatch() {
 		// Global shader time is interpolated between game ticks
@@ -999,19 +1014,7 @@ func RenderSprite(rp RenderParams) {
 	}
 
 	if rp.customShader.name != "" {
-		if gfx.NeedsGrabPass() {
-			grabTex := gfx.ResolveBackBuffer()
-			if grabTex != nil {
-				gfx.SetTexture("bgl_RenderedTexture", grabTex)
-			}
-		}
-		if rp.customShader.tex1 != nil {
-			gfx.SetTexture("tex1", rp.customShader.tex1)
-		}
-		if rp.customShader.tex2 != nil {
-			gfx.SetTexture("tex2", rp.customShader.tex2)
-		}
-		rp.customShader.setUniforms()
+		rp.customShader.setTexturesAndUniforms()
 	}
 	// Texture binding
 	gfx.SetTexture("tex", rp.tex)
