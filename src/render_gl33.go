@@ -768,7 +768,8 @@ func (r *Renderer_GL33) InitModelShader() error {
 // Render initialization.
 // Creates the default shaders, the framebuffer and enables MSAA.
 func (r *Renderer_GL33) Init() {
-	chk(gl.Init())
+	// Without a proper graphics driver, Windows only offers a very old OpenGL version
+	chkEX(gl.Init(), "OpenGL 3.3 is not available. Please install or update your graphics driver.\n\nMissing function: ", true)
 	LogMessage("Using OpenGL %v (%v)", gl.GoStr(gl.GetString(gl.VERSION)), gl.GoStr(gl.GetString(gl.RENDERER)))
 
 	r.InitStateCache()

@@ -1674,6 +1674,16 @@ func loadglTFModel(filepath string) (_ *Model, err error) {
 				for _, val := range vecs.([]float32) {
 					sampler.output = append(sampler.output, val)
 				}
+			case gltf.AccessorVec2:
+				var vecBuffer [][2]float32
+				vecs, err := modeler.ReadAccessor(doc, doc.Accessors[s.Output], vecBuffer)
+				if err != nil {
+					return nil, err
+				}
+				sampler.output = make([]float32, 0, len(vecs.([][2]float32))*2)
+				for _, vec := range vecs.([][2]float32) {
+					sampler.output = append(sampler.output, vec[0], vec[1])
+				}
 			case gltf.AccessorVec3:
 				var vecBuffer [][3]float32
 				vecs, err := modeler.ReadAccessor(doc, doc.Accessors[s.Output], vecBuffer)
@@ -1694,6 +1704,8 @@ func loadglTFModel(filepath string) (_ *Model, err error) {
 				for _, vec := range vecs.([][4]float32) {
 					sampler.output = append(sampler.output, vec[0], vec[1], vec[2], vec[3])
 				}
+			default:
+				return nil, Error(fmt.Sprintf("animation %d %q uses an unsupported data type", idx, a.Name))
 			}
 		}
 		extras := newGLTFExtras(a.Extras)
@@ -2365,7 +2377,8 @@ func drawNodeShadow(mdl *Model, scene *Scene, n *Node, camOffset [3]float32, dra
 		}
 		gfx.SetShadowMapUniformMatrix3("texTransform", mat.textureTransform[:])
 		for i := 0; i < numLights; i++ {
-			culled := true
+			// Animated meshes can leave their bounding box, so they are never culled
+			culled := n.skin == nil && p.morphTargetCount == 0
 			if n.skin == nil && p.morphTargetCount == 0 {
 				if lightTypes[i] == PointLight {
 					for j := 0; j < 6; j++ {
@@ -2801,22 +2814,31 @@ func (channel *GLTFAnimationChannel) parseAnimationPointer(m *Model, pointer str
 			case "roughnessFactor":
 				channel.target = &material.roughness
 				channel.targetType = AnimFloat
-			case "extensions":
-				switch components[5] {
-				case "KHR_texture_transform":
-					switch components[6] {
-					case "offset":
-						channel.target = &material.metallicRoughnessMapOffset
-						channel.targetType = AnimVec2
-					case "scale":
-						channel.target = &material.metallicRoughnessMapScale
-						channel.targetType = AnimVec2
-					case "rotation":
-						channel.target = &material.metallicRoughnessMapRotation
-						channel.targetType = AnimFloat
-					default:
-						return Error("invalid/unsupported JSON pointer: " + pointer)
-					}
+			case "baseColorTexture":
+				switch strings.Join(components[5:], "/") {
+				case "extensions/KHR_texture_transform/offset":
+					channel.target = &material.textureOffset
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/scale":
+					channel.target = &material.textureScale
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/rotation":
+					channel.target = &material.textureRotation
+					channel.targetType = AnimFloat
+				default:
+					return Error("invalid/unsupported JSON pointer: " + pointer)
+				}
+			case "metallicRoughnessTexture":
+				switch strings.Join(components[5:], "/") {
+				case "extensions/KHR_texture_transform/offset":
+					channel.target = &material.metallicRoughnessMapOffset
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/scale":
+					channel.target = &material.metallicRoughnessMapScale
+					channel.targetType = AnimVec2
+				case "extensions/KHR_texture_transform/rotation":
+					channel.target = &material.metallicRoughnessMapRotation
+					channel.targetType = AnimFloat
 				default:
 					return Error("invalid/unsupported JSON pointer: " + pointer)
 				}

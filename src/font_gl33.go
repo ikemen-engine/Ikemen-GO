@@ -568,7 +568,7 @@ func (f *Font_GL33) GenerateGlyphs(low, high rune) error {
 
 		for {
 			if textureIndex >= len(f.textures) {
-				f.textures = append(f.textures, CreateTextureAtlas(sys.cfg.Video.FontTextureAtlasSize, sys.cfg.Video.FontTextureAtlasSize, 32, true))
+				f.textures = append(f.textures, ttfNewAtlas(w, h, 32))
 			}
 
 			var inserted bool

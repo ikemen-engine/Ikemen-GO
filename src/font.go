@@ -72,6 +72,14 @@ func ttfPickRasterSize[T any](sets map[int32]T, size int32) int32 {
 	return best
 }
 
+// Creates a texture page for glyphs, made larger if a glyph of this size wouldn't fit
+// Without this, a glyph too big for the page would keep adding new pages forever
+func ttfNewAtlas(w, h, depth int32) *TextureAtlas {
+	size := sys.cfg.Video.FontTextureAtlasSize
+	// AddImage needs 1 free pixel on each side
+	return CreateTextureAtlas(Max(size, w+2), Max(size, h+2), depth, true)
+}
+
 type color struct {
 	r float32
 	g float32

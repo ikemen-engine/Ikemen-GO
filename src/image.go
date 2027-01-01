@@ -2106,7 +2106,7 @@ func readSff(filename string, sffType SffType, isMainThread bool, isActPal bool,
 	}
 
 	// Load SFFv2 palettes
-	if _, err := s.loadPalettes(f, lofs); err != nil {
+	if _, err := s.loadPalettes(f, lofs, true); err != nil {
 		return nil, err
 	}
 
@@ -2452,7 +2452,7 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 	}
 
 	// Load SFFv2 palettes
-	palKeys, err := sff.loadPalettes(f, lofs)
+	palKeys, err := sff.loadPalettes(f, lofs, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2685,7 +2685,7 @@ func preloadSff(filename string, sffType SffType, preloadSpr map[[2]uint16]bool,
 // Returns palette keys in physical header order, including duplicates
 // We also load all of them when preloading to avoid issues
 // https://github.com/ikemen-engine/Ikemen-GO/issues/3460
-func (s *Sff) loadPalettes(f io.ReadSeeker, lofs uint32) ([][2]uint16, error) {
+func (s *Sff) loadPalettes(f io.ReadSeeker, lofs uint32, log bool) ([][2]uint16, error) {
 	if s.header.Version[0] == 1 {
 		return nil, nil
 	}
@@ -2732,7 +2732,9 @@ func (s *Sff) loadPalettes(f io.ReadSeeker, lofs uint32) ([][2]uint16, error) {
 			// Duplicate key
 			idx = old
 			pal = s.palList.Get(old)
-			LogMessage("WARNING: Duplicate palette key in %v: %v,%v (%v/%v)", s.filename, gn[0], gn[1], i+1, s.header.NumberOfPalettes)
+			if log {
+				LogMessage("WARNING: Duplicate palette key in %v: %v,%v (%v/%v)", s.filename, gn[0], gn[1], i+1, s.header.NumberOfPalettes)
+			}
 		} else if plSize == 0 {
 			// Linked palette
 			idx = int(link)

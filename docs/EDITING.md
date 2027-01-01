@@ -86,13 +86,15 @@ Accepts the [PalFX](State-controllers-(changed).md#changed_palfx) parameters wit
 
 The comment is invisible on the wiki. It tells the coverage check where the parameters are documented, so they are not reported as missing. The name after `inherit:` is the controller name in lowercase, as used in CNS.
 
-## New features
+## New features and changes
 
-Mark new features with `(nightly build only)`:
+Mark new features and changed behavior with `(nightly build only)`:
 
 - at the end of the heading, after the anchor: `## <a name="new_bindid">BindID</a> (nightly build only)`;
 - after a parameter line: `**index = *index* (int)** (nightly build only)`;
 - as a label for a paragraph inside an existing entry: `**Nightly build only:**`.
+
+When behavior changes, keep the text for the stable version and describe the change in a `**Nightly build only:**` paragraph below it.
 
 ## Links
 

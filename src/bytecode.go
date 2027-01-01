@@ -17661,21 +17661,21 @@ func (sc shiftInput) Run(c *Char, _ []int32) bool {
 	// Reset all mappings if both are none. Or do nothing if only source is none
 	if src < 0 {
 		if dst < 0 {
-			c.inputShift = nil
+			crun.inputShift = nil
 		}
 		return false
 	}
 
 	// Reuse mapping if source already exists
-	for i := range c.inputShift {
-		if c.inputShift[i][0] == src {
-			c.inputShift[i][1] = dst
+	for i := range crun.inputShift {
+		if crun.inputShift[i][0] == src {
+			crun.inputShift[i][1] = dst
 			return false
 		}
 	}
 
-	// Otherise add new mapping
-	c.inputShift = append(c.inputShift, [2]int{src, dst})
+	// Otherwise add new mapping
+	crun.inputShift = append(crun.inputShift, [2]int{src, dst})
 
 	return false
 }

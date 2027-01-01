@@ -462,7 +462,7 @@ func (f *Font_VK) GenerateGlyphs(low, high rune) error {
 		for uv, ok = f.textures[textureIndex].AddImage(int32(rgba.Rect.Dx()), int32(rgba.Rect.Dy()), stride, pix); !ok; uv, ok = f.textures[textureIndex].AddImage(int32(rgba.Rect.Dx()), int32(rgba.Rect.Dy()), stride, pix) {
 			textureIndex += 1
 			if textureIndex >= len(f.textures) {
-				f.addAtlas()
+				f.addAtlas(int32(rgba.Rect.Dx()), int32(rgba.Rect.Dy()))
 			}
 		}
 
@@ -489,10 +489,10 @@ func (f *Font_VK) GenerateGlyphs(low, high rune) error {
 	return nil
 }
 
-// Adds a glyph atlas page with its descriptor set
-func (f *Font_VK) addAtlas() {
+// Adds a glyph atlas page with its descriptor set. The page fits at least a glyph of the given size
+func (f *Font_VK) addAtlas(w, h int32) {
 	r := gfxFont.(*FontRenderer_VK)
-	atlas := CreateTextureAtlas(sys.cfg.Video.FontTextureAtlasSize, sys.cfg.Video.FontTextureAtlasSize, 8, true)
+	atlas := ttfNewAtlas(w, h, 8)
 	atlas.texture.MarkNonSwappable()
 	f.textures = append(f.textures, atlas)
 	descriptorSet := r.freeDescriptors.Front()
@@ -539,7 +539,7 @@ func (f *Font_VK) rasterFont(yscl float32) *Font_VK {
 		ttf:      f.ttf,
 		scale:    size,
 	}
-	rf.addAtlas()
+	rf.addAtlas(0, 0)
 	runtime.SetFinalizer(rf, func(rf *Font_VK) {
 		r := gfxFont.(*FontRenderer_VK)
 		for i := range rf.descriptors {
@@ -572,7 +572,7 @@ func (r *FontRenderer_VK) LoadTrueTypeFont(reader io.Reader, scale int32, low, h
 	f.scale = scale
 	f.SetColor(1.0, 1.0, 1.0, 1.0) //set default white
 	f.SetPalFX(NewShaderPalFX())
-	f.addAtlas()
+	f.addAtlas(0, 0)
 	err = f.GenerateGlyphs(low, high)
 	if err != nil {
 		return nil, err
