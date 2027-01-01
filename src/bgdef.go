@@ -388,7 +388,7 @@ func (s *BGDef) draw(layer int32, x, y, scl float32, transform *bgDrawTransform)
 		s.step()
 	}
 
-	if s.model != nil && s.sceneNumber >= 0 {
+	if s.model != nil && s.sceneNumber >= 0 && gfx.IsModelEnabled() {
 		drawFOV := s.fov * math.Pi / 180
 		outlineConst := float32(0.003 * math.Tan(float64(drawFOV)))
 		proj := gfx.PerspectiveProjectionMatrix(drawFOV, float32(sys.scrrect[2])/float32(sys.scrrect[3]), s.near, s.far)
