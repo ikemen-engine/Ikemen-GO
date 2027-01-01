@@ -63,29 +63,21 @@ external/script/wip/*
 .idea/*
 
 # Android build outputs (generated)
-bin/*.apk
-bin/libmain.so
-bin/libmain.h
 lib/*.so
 lib/*.so.*
 build/android-apk/
-
-# Web (WebAssembly) build output (generated)
-bin/Ikemen_GO-Web/
 
 # Screenpack clone used for packaging (generated)
 build/screenpack/
 
 # iOS and macOS build outputs (generated)
-bin/libikemen.h
-bin/libikemen.a
-bin/*.ipa
 lib/*.dylib
 
 # macOS System Files
 .DS_Store
 
 # Binaries
+bin/
 build/android-deps/
 build/ios-deps/
 build/ios-app/
