@@ -83,7 +83,6 @@ MSYS_ENV_STAMP="$BUILDDIR/.msys-env"
 # Screenpack assets
 SCREENPACK_REPO="${SCREENPACK_REPO:-https://github.com/ikemen-engine/Ikemen-GO-Screenpack.git}"
 SCREENPACK_REF="${SCREENPACK_REF:-master}"
-SCREENPACK_DIR="$REPO_ROOT/$BUILDDIR/screenpack"
 
 # Android APK packaging (ikemen-droid)
 BUILD_ANDROID_APK="${BUILD_ANDROID_APK:-1}"  # 1=yes, 0=no
@@ -382,6 +381,16 @@ require_moltenvk() {
 
 # Main function.
 function main() {
+	# Web has no native dependencies or cgo initialization.
+	if [[ "$(tolower "$targetOS")" == "web" ]]; then
+		ensure_go_env
+		"$REPO_ROOT/$BUILDDIR/wasm/build_web.sh" "${2:-}"
+		return
+	fi
+
+	# Native builds manage their own checkout.
+	SCREENPACK_DIR="$REPO_ROOT/$BUILDDIR/screenpack"
+
 	# Enable CGO.
 	export CGO_ENABLED=1
 
@@ -464,7 +473,7 @@ function main() {
 		;;
 		*)
 			echo "Unknown target: ${targetOS}"
-			echo "Valid targets: Win64 MacOS MacOSARM Linux LinuxARM Android iOS"
+			echo "Valid targets: Win64 MacOS MacOSARM Linux LinuxARM Android iOS Web"
 			exit 1
 		;;
 	esac

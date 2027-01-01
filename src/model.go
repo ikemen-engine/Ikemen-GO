@@ -12,6 +12,7 @@ import (
 	_ "image/jpeg"
 	"io"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -567,7 +568,8 @@ func prepareModelTexture(img image.Image) *preparedModelTexture {
 		draw.Draw(rgba, rect, img, rect.Min, draw.Src)
 	}
 	p := &preparedModelTexture{rgba: scaleTextureToLimit(rgba, maxModelTextureDim)}
-	if strings.HasPrefix(gfx.GetName(), "OpenGL") {
+	// WebGL generates the mip chain on the GPU.
+	if runtime.GOOS != "js" && strings.HasPrefix(gfx.GetName(), "OpenGL") {
 		p.mipmaps = buildMipmaps(p.rgba)
 	}
 	return p

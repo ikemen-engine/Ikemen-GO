@@ -1,3 +1,5 @@
+//go:build !js
+
 // This replaces the "final mix" from a beep speaker
 // and wraps it in a similar interface for use with SDL
 package main
@@ -11,17 +13,9 @@ import (
 	"github.com/veandco/go-sdl2/sdl"
 )
 
-type AudioSink interface {
-	Init(sr beep.SampleRate, bufferSize int) error
-	Play(s beep.Streamer)
-	Lock()
-	Unlock()
-	Close()
-	FillAudio()
-	SampleDelayLocked(at time.Time) int64
+func newSpeaker() AudioSink {
+	return &SDLSpeaker{}
 }
-
-var speaker AudioSink
 
 type SDLSpeaker struct {
 	dev          sdl.AudioDeviceID

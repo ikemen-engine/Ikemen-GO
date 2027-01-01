@@ -1,4 +1,4 @@
-//go:build !android && !ios
+//go:build !android && !ios && !js
 
 package main
 
@@ -75,7 +75,7 @@ func (r *FontRenderer_GL33) Init(renderer interface{}) {
 }
 
 // Loads the specified font at the given scale.
-func (r *FontRenderer_GL33) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (interface{}, error) {
+func (r *FontRenderer_GL33) LoadFont(file string, scale int32, windowWidth int, windowHeight int) (Font, error) {
 	fd, err := os.Open(file)
 	if err != nil {
 		return nil, err

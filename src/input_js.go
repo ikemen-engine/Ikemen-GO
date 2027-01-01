@@ -1,0 +1,463 @@
+//go:build js
+
+// Browser (js/wasm) input backend: keyboard via KeyboardEvent.code,
+// controllers via the browser Gamepad API (standard mapping).
+package main
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"syscall/js"
+)
+
+type Key int32
+
+type ModifierKey int32
+
+// Backend-provided modifier key masks (see ShortcutKey.Test in input.go)
+const (
+	KModShift ModifierKey = 1 << iota
+	KModCtrl
+	KModAlt
+	KModGui
+)
+
+// Keycodes. The numeric values are private to the js backend; only the
+// string names in KeyToStringLUT are persisted in config files.
+const (
+	KeyUnknown Key = iota
+	KeyEnter
+	KeyEscape
+	KeyBackspace
+	KeyTab
+	KeySpace
+	KeyQuote
+	KeyComma
+	KeyMinus
+	KeyPeriod
+	KeySlash
+	Key0
+	Key1
+	Key2
+	Key3
+	Key4
+	Key5
+	Key6
+	Key7
+	Key8
+	Key9
+	KeySemicolon
+	KeyEquals
+	KeyLBracket
+	KeyBackslash
+	KeyRBracket
+	KeyBackquote
+	KeyA
+	KeyB
+	KeyC
+	KeyD
+	KeyE
+	KeyF
+	KeyG
+	KeyH
+	KeyI
+	KeyJ
+	KeyK
+	KeyL
+	KeyM
+	KeyN
+	KeyO
+	KeyP
+	KeyQ
+	KeyR
+	KeyS
+	KeyT
+	KeyU
+	KeyV
+	KeyW
+	KeyX
+	KeyY
+	KeyZ
+	KeyCapsLock
+	KeyF1
+	KeyF2
+	KeyF3
+	KeyF4
+	KeyF5
+	KeyF6
+	KeyF7
+	KeyF8
+	KeyF9
+	KeyF10
+	KeyF11
+	KeyF12
+	KeyPrintScreen
+	KeyScrollLock
+	KeyPause
+	KeyInsert
+	KeyHome
+	KeyPageUp
+	KeyDelete
+	KeyEnd
+	KeyPageDown
+	KeyRight
+	KeyLeft
+	KeyDown
+	KeyUp
+	KeyNumLockClear
+	KeyKPDivide
+	KeyKPMultiply
+	KeyKPMinus
+	KeyKPPlus
+	KeyKPEnter
+	KeyKP1
+	KeyKP2
+	KeyKP3
+	KeyKP4
+	KeyKP5
+	KeyKP6
+	KeyKP7
+	KeyKP8
+	KeyKP9
+	KeyKP0
+	KeyKPPeriod
+	KeyKPEquals
+	KeyF13
+	KeyF14
+	KeyF15
+	KeyF16
+	KeyF17
+	KeyF18
+	KeyF19
+	KeyF20
+	KeyF21
+	KeyF22
+	KeyF23
+	KeyF24
+	KeyMenu
+	KeyLCtrl
+	KeyLShift
+	KeyLAlt
+	KeyLGui
+	KeyRCtrl
+	KeyRShift
+	KeyRAlt
+	KeyRGui
+)
+
+// Maps KeyboardEvent.code values to backend keycodes.
+var jsCodeToKeyLUT map[string]Key
+
+type Input struct {
+	// Holds browser Gamepad indices (navigator.getGamepads()
+	// slot numbers); -1 means no controller attached to this player slot.
+	controllers     [MaxPlayerNo]int
+	pads            js.Value
+	controllerstate [MaxPlayerNo]ControllerState
+}
+
+func initPlatformInput() {
+	keys := [...]struct{ code, name string }{
+		KeyEnter:        {"Enter", "RETURN"},
+		KeyEscape:       {"Escape", "ESCAPE"},
+		KeyBackspace:    {"Backspace", "BACKSPACE"},
+		KeyTab:          {"Tab", "TAB"},
+		KeySpace:        {"Space", "SPACE"},
+		KeyQuote:        {"Quote", "QUOTE"},
+		KeyComma:        {"Comma", "COMMA"},
+		KeyMinus:        {"Minus", "MINUS"},
+		KeyPeriod:       {"Period", "PERIOD"},
+		KeySlash:        {"Slash", "SLASH"},
+		Key0:            {"Digit0", "0"},
+		Key1:            {"Digit1", "1"},
+		Key2:            {"Digit2", "2"},
+		Key3:            {"Digit3", "3"},
+		Key4:            {"Digit4", "4"},
+		Key5:            {"Digit5", "5"},
+		Key6:            {"Digit6", "6"},
+		Key7:            {"Digit7", "7"},
+		Key8:            {"Digit8", "8"},
+		Key9:            {"Digit9", "9"},
+		KeySemicolon:    {"Semicolon", "SEMICOLON"},
+		KeyEquals:       {"Equal", "EQUALS"},
+		KeyLBracket:     {"BracketLeft", "LBRACKET"},
+		KeyBackslash:    {"Backslash", "BACKSLASH"},
+		KeyRBracket:     {"BracketRight", "RBRACKET"},
+		KeyBackquote:    {"Backquote", "BACKQUOTE"},
+		KeyA:            {"KeyA", "a"},
+		KeyB:            {"KeyB", "b"},
+		KeyC:            {"KeyC", "c"},
+		KeyD:            {"KeyD", "d"},
+		KeyE:            {"KeyE", "e"},
+		KeyF:            {"KeyF", "f"},
+		KeyG:            {"KeyG", "g"},
+		KeyH:            {"KeyH", "h"},
+		KeyI:            {"KeyI", "i"},
+		KeyJ:            {"KeyJ", "j"},
+		KeyK:            {"KeyK", "k"},
+		KeyL:            {"KeyL", "l"},
+		KeyM:            {"KeyM", "m"},
+		KeyN:            {"KeyN", "n"},
+		KeyO:            {"KeyO", "o"},
+		KeyP:            {"KeyP", "p"},
+		KeyQ:            {"KeyQ", "q"},
+		KeyR:            {"KeyR", "r"},
+		KeyS:            {"KeyS", "s"},
+		KeyT:            {"KeyT", "t"},
+		KeyU:            {"KeyU", "u"},
+		KeyV:            {"KeyV", "v"},
+		KeyW:            {"KeyW", "w"},
+		KeyX:            {"KeyX", "x"},
+		KeyY:            {"KeyY", "y"},
+		KeyZ:            {"KeyZ", "z"},
+		KeyCapsLock:     {"CapsLock", "CAPSLOCK"},
+		KeyF1:           {"F1", "F1"},
+		KeyF2:           {"F2", "F2"},
+		KeyF3:           {"F3", "F3"},
+		KeyF4:           {"F4", "F4"},
+		KeyF5:           {"F5", "F5"},
+		KeyF6:           {"F6", "F6"},
+		KeyF7:           {"F7", "F7"},
+		KeyF8:           {"F8", "F8"},
+		KeyF9:           {"F9", "F9"},
+		KeyF10:          {"F10", "F10"},
+		KeyF11:          {"F11", "F11"},
+		KeyF12:          {"F12", "F12"},
+		KeyPrintScreen:  {"PrintScreen", "PRINTSCREEN"},
+		KeyScrollLock:   {"ScrollLock", "SCROLLLOCK"},
+		KeyPause:        {"Pause", "PAUSE"},
+		KeyInsert:       {"Insert", "INSERT"},
+		KeyHome:         {"Home", "HOME"},
+		KeyPageUp:       {"PageUp", "PAGEUP"},
+		KeyDelete:       {"Delete", "DELETE"},
+		KeyEnd:          {"End", "END"},
+		KeyPageDown:     {"PageDown", "PAGEDOWN"},
+		KeyRight:        {"ArrowRight", "RIGHT"},
+		KeyLeft:         {"ArrowLeft", "LEFT"},
+		KeyDown:         {"ArrowDown", "DOWN"},
+		KeyUp:           {"ArrowUp", "UP"},
+		KeyNumLockClear: {"NumLock", "NUMLOCKCLEAR"},
+		KeyKPDivide:     {"NumpadDivide", "KP_DIVIDE"},
+		KeyKPMultiply:   {"NumpadMultiply", "KP_MULTIPLY"},
+		KeyKPMinus:      {"NumpadSubtract", "KP_MINUS"},
+		KeyKPPlus:       {"NumpadAdd", "KP_PLUS"},
+		KeyKPEnter:      {"NumpadEnter", "KP_ENTER"},
+		KeyKP1:          {"Numpad1", "KP_1"},
+		KeyKP2:          {"Numpad2", "KP_2"},
+		KeyKP3:          {"Numpad3", "KP_3"},
+		KeyKP4:          {"Numpad4", "KP_4"},
+		KeyKP5:          {"Numpad5", "KP_5"},
+		KeyKP6:          {"Numpad6", "KP_6"},
+		KeyKP7:          {"Numpad7", "KP_7"},
+		KeyKP8:          {"Numpad8", "KP_8"},
+		KeyKP9:          {"Numpad9", "KP_9"},
+		KeyKP0:          {"Numpad0", "KP_0"},
+		KeyKPPeriod:     {"NumpadDecimal", "KP_PERIOD"},
+		KeyKPEquals:     {"NumpadEqual", "KP_EQUALS"},
+		KeyF13:          {"F13", "F13"},
+		KeyF14:          {"F14", "F14"},
+		KeyF15:          {"F15", "F15"},
+		KeyF16:          {"F16", "F16"},
+		KeyF17:          {"F17", "F17"},
+		KeyF18:          {"F18", "F18"},
+		KeyF19:          {"F19", "F19"},
+		KeyF20:          {"F20", "F20"},
+		KeyF21:          {"F21", "F21"},
+		KeyF22:          {"F22", "F22"},
+		KeyF23:          {"F23", "F23"},
+		KeyF24:          {"F24", "F24"},
+		KeyMenu:         {"ContextMenu", "MENU"},
+		KeyLCtrl:        {"ControlLeft", "LCTRL"},
+		KeyLShift:       {"ShiftLeft", "LSHIFT"},
+		KeyLAlt:         {"AltLeft", "LALT"},
+		KeyLGui:         {"MetaLeft", "LGUI"},
+		KeyRCtrl:        {"ControlRight", "RCTRL"},
+		KeyRShift:       {"ShiftRight", "RSHIFT"},
+		KeyRAlt:         {"AltRight", "RALT"},
+		KeyRGui:         {"MetaRight", "RGUI"},
+	}
+	jsCodeToKeyLUT = make(map[string]Key, len(keys))
+	KeyToStringLUT = make(map[Key]string, len(keys))
+	for key, entry := range keys {
+		if Key(key) == KeyUnknown {
+			continue
+		}
+		jsCodeToKeyLUT[entry.code] = Key(key)
+		KeyToStringLUT[Key(key)] = entry.name
+	}
+
+	for i := range input.controllers {
+		input.controllers[i] = -1
+	}
+}
+
+// Builds a ModifierKey mask from a KeyboardEvent.
+func modifierFromEvent(e js.Value) (mod ModifierKey) {
+	mod = NewModifierKey(e.Get("ctrlKey").Truthy(), e.Get("altKey").Truthy(), e.Get("shiftKey").Truthy())
+	if e.Get("metaKey").Truthy() {
+		mod |= KModGui
+	}
+	return
+}
+
+// Returns the navigator.getGamepads() array, or the zero value
+// when the Gamepad API is unavailable.
+func getGamepads() js.Value {
+	navigator := js.Global().Get("navigator")
+	if !navigator.Truthy() || !navigator.Get("getGamepads").Truthy() {
+		return js.Value{}
+	}
+	// An embedded game may lack permission to use the Gamepad API.
+	var pads js.Value
+	jsTry(func() { pads = navigator.Call("getGamepads") })
+	return pads
+}
+
+func axisFloatToI8(v float64) int8 {
+	v = Clamp(v, -1, 1)
+	if v < 0 {
+		return int8(v * 128)
+	}
+	return int8(v * 127)
+}
+
+// Snapshots the browser gamepads into input.controllerstate.
+// Called every frame from Window.pollEvents.
+func pollGamepads() {
+	pads := getGamepads()
+	input.pads = pads
+	count := 0
+	if pads.Truthy() {
+		count = pads.Length()
+	}
+	// Keep player slots stable when a lower-indexed device disconnects.
+	for slot, index := range input.controllers {
+		if index < 0 {
+			continue
+		}
+		if index >= count || !pads.Index(index).Truthy() || !pads.Index(index).Get("connected").Truthy() {
+			detachPad(slot)
+		}
+	}
+
+	// Standard-mapping browser button index -> SDL-style button index
+	stdToButton := [17]int{
+		CB_A, CB_B, CB_X, CB_Y,
+		CB_LB, CB_RB,
+		-1, -1, // 6/7 = triggers, handled as axes below
+		CB_BACK, CB_START,
+		CB_LS, CB_RS,
+		CB_DP_U, CB_DP_D, CB_DP_L, CB_DP_R,
+		CB_GUIDE,
+	}
+
+	for i := 0; i < count; i++ {
+		pad := pads.Index(i)
+		if !pad.Truthy() || !pad.Get("connected").Truthy() {
+			continue
+		}
+		slot := slices.Index(input.controllers[:], i)
+		if slot < 0 {
+			if slot = attachPad(i); slot < 0 {
+				continue
+			}
+		}
+
+		state := ControllerState{HasRumble: pad.Get("vibrationActuator").Truthy()}
+		axes := pad.Get("axes")
+		for a := range min(4, axes.Length()) {
+			state.Axes[a] = axisFloatToI8(axes.Index(a).Float())
+		}
+
+		buttons := pad.Get("buttons")
+		for b := range min(len(stdToButton), buttons.Length()) {
+			btn := buttons.Index(b)
+			switch b {
+			case 6:
+				state.Axes[4] = axisFloatToI8(btn.Get("value").Float())
+			case 7:
+				state.Axes[5] = axisFloatToI8(btn.Get("value").Float())
+			default:
+				if btn.Get("pressed").Truthy() {
+					state.Buttons[stdToButton[b]] = 1
+				}
+			}
+		}
+		input.controllerstate[slot] = state
+	}
+}
+
+// Puts a newly connected browser gamepad in the first free slot, like attachController in
+// system_sdl.go. Returns the slot, or -1 when all are taken.
+func attachPad(index int) int {
+	slot := slices.Index(input.controllers[:], -1)
+	if slot >= 0 {
+		input.controllers[slot] = index
+		input.controllerstate[slot] = ControllerState{}
+	}
+	return slot
+}
+
+// Frees the slot of a disconnected gamepad.
+func detachPad(slot int) {
+	input.controllers[slot] = -1
+	input.controllerstate[slot] = ControllerState{}
+}
+
+// The browser applies the standard mapping.
+func (input *Input) UpdateGamepadMappings(path string) {}
+
+func (input *Input) IsJoystickPresent(joy int) bool {
+	return joy >= 0 && joy < len(input.controllers) && input.controllers[joy] >= 0
+}
+
+func (input *Input) GetJoystickName(joy int) string {
+	if !input.IsJoystickPresent(joy) {
+		return ""
+	}
+	return input.pads.Index(input.controllers[joy]).Get("id").String()
+}
+
+// Chrome names pads "Name (... Vendor: 054c Product: 0ce6)". Firefox and Safari's HID path
+// use "54c-ce6-Name" (Firefox may pad to "054c-0ce6-Name"). Pads Safari reads through Apple's
+// GameController framework, all of them on iOS and most on macOS, get only a name such as
+// "DualSense Wireless Controller Extended Gamepad".
+var jsChromeIDRe = regexp.MustCompile(`(?i)vendor:\s*([0-9a-f]{4})\s+product:\s*([0-9a-f]{4})`)
+var jsFirefoxIDRe = regexp.MustCompile(`(?i)^([0-9a-f]{1,4})-([0-9a-f]{1,4})-`)
+
+// USB vendor and product IDs from the browser's gamepad id, or zero.
+func (input *Input) vendorProduct(joy int) (vendor, product uint16) {
+	id := input.GetJoystickName(joy)
+	m := jsChromeIDRe.FindStringSubmatch(id)
+	if m == nil {
+		m = jsFirefoxIDRe.FindStringSubmatch(id)
+	}
+	if m == nil {
+		return 0, 0
+	}
+	v, _ := strconv.ParseUint(m[1], 16, 16)
+	p, _ := strconv.ParseUint(m[2], 16, 16)
+	return uint16(v), uint16(p)
+}
+
+func (input *Input) GetJoystickGUID(joy int) string {
+	if !input.IsJoystickPresent(joy) {
+		return ""
+	}
+	vendor, product := input.vendorProduct(joy)
+	return joystickGUID(vendor, product, 0)
+}
+
+func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
+	actuator := input.pads.Index(input.controllers[joy]).Get("vibrationActuator")
+	if duration == 0 {
+		js.Global().Call("__ikemenRumble", actuator, nil)
+		return
+	}
+	js.Global().Call("__ikemenRumble", actuator, map[string]interface{}{
+		"duration":        duration,
+		"strongMagnitude": float64(lo) / 65535,
+		"weakMagnitude":   float64(hi) / 65535,
+	})
+}

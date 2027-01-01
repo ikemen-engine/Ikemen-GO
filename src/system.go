@@ -450,7 +450,7 @@ func (s *System) init(w, h int32) *lua.LState {
 		}
 	}
 
-	if runtime.GOOS != "android" && runtime.GOOS != "ios" {
+	if runtime.GOOS != "android" && runtime.GOOS != "ios" && runtime.GOOS != "js" {
 		exePath, err := os.Executable()
 		if err != nil {
 			fmt.Println("Error getting executable path:", err)
@@ -479,15 +479,15 @@ func (s *System) init(w, h int32) *lua.LState {
 			shaderLocation = strings.Replace(shaderLocation, "\\", "/", -1)
 
 			if strings.HasPrefix(renderName, "OpenGL") {
-				// Load vert shaders.
 				s.externalShaders[0][i], err = os.ReadFile(shaderLocation + ".vert")
-				if err != nil {
-					chk(err)
+				if err == nil {
+					s.externalShaders[1][i], err = os.ReadFile(shaderLocation + ".frag")
 				}
-
-				// Load frag shaders.
-				s.externalShaders[1][i], err = os.ReadFile(shaderLocation + ".frag")
 				if err != nil {
+					if runtime.GOOS == "js" {
+						LogMessage("Skipping shader: %v", err)
+						continue
+					}
 					chk(err)
 				}
 			} else if strings.HasPrefix(renderName, "Vulkan") {
@@ -517,7 +517,7 @@ func (s *System) init(w, h int32) *lua.LState {
 	gfx.BeginFrame(false)
 
 	// And the audio.
-	speaker = &SDLSpeaker{}
+	speaker = newSpeaker()
 	speaker.Init(beep.SampleRate(sys.cfg.Sound.SampleRate), audioOutLen)
 	speaker.Play(NewNormalizer(s.soundMixer))
 	speaker.Play(s.videoMixer)
@@ -538,13 +538,13 @@ func (s *System) init(w, h int32) *lua.LState {
 	}
 	CreatePalTexture(2048)
 	s.whitePalTex = NewPaletteTexture()
-	s.whitePalTex.SetSubData(pal32ToBytes(whitepal))
+	s.whitePalTex.SetSubData(slice32ToBytes(whitepal))
 	s.SpriteTextureAtlas.textureSize = 2048
 
 	systemScriptInit(l)
 	s.shortcutScripts = make(map[ShortcutKey]*ShortcutScript)
 	s.loadedCustomShaders = make(map[string]bool)
-	if runtime.GOOS != "android" {
+	if runtime.GOOS != "android" && runtime.GOOS != "js" {
 		// So now that we have a window we add an icon.
 		if len(s.cfg.Config.WindowIcon) > 0 {
 			// First we initialize arrays.
@@ -665,6 +665,21 @@ func (s *System) getCurrentAspect() float32 {
 		return s.getFightAspect()
 	}
 	return s.getMotifAspect()
+}
+
+// Center the viewport in the drawable area.
+func (w *Window) GetScaledViewportSize() (int32, int32, int32, int32) {
+	width, height := w.GetDrawablePixelSize()
+	if !sys.cfg.Video.KeepAspect {
+		return 0, 0, width, height
+	}
+	aspect := sys.getCurrentAspect()
+	if float32(width)/float32(height) > aspect {
+		scaledWidth := int32(float32(height) * aspect)
+		return (width - scaledWidth) / 2, 0, scaledWidth, height
+	}
+	scaledHeight := int32(float32(width) / aspect)
+	return 0, (height - scaledHeight) / 2, width, scaledHeight
 }
 
 func aspectStateForSize(w, h int32) drawAspectState {
@@ -930,6 +945,38 @@ func (s *System) keepAlive() {
 	}
 	s.runMainThreadTask()
 	s.window.pollEvents()
+}
+
+func updateDebugFPS(now uint64, freq float64) {
+	// The first call has no previous time, so just remember "now" and wait
+	if sys.gameFPSprevcount == 0 {
+		sys.gameFPSprevcount = now
+		return
+	}
+
+	// Time since we last updated the FPS
+	dt := float64(now-sys.gameFPSprevcount) / freq
+	sys.gameFPSprevcount = now
+	if dt <= 0 {
+		return
+	}
+
+	// What this one interval was worth, with no smoothing
+	instant := float32(1.0 / dt)
+
+	// Smooth the value over about the last second
+	// More time passed: trust the new reading more
+	const tau = 1.0 / 3.0
+	a := float32(1 - math.Exp(-dt/tau))
+
+	// The average starts from the instant value
+	if sys.gameFPS <= 0 {
+		sys.gameFPS = instant
+		return
+	}
+
+	// Mix the new reading into the displayed average
+	sys.gameFPS += (instant - sys.gameFPS) * a
 }
 
 func (s *System) await(fps int) bool {
@@ -7857,6 +7904,7 @@ func (s *System) shouldHideWithBars() bool {
 	return !s.fightScreen.visible() || s.gsf(GSF_nobardisplay) || !s.fightScreen.bars
 }
 
-func pal32ToBytes(pal []uint32) []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(&pal[0])), len(pal)*4)
+// The byte slice shares the input storage and uses native byte order.
+func slice32ToBytes[T uint32 | float32](data []T) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(data))), len(data)*4)
 }

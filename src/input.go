@@ -1,12 +1,51 @@
 package main
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
-
-	"github.com/veandco/go-sdl2/sdl"
 )
+
+// Gamepad buttons in SDL's GameController order, which every backend uses.
+// Axis bindings start at CB_Count.
+const (
+	CB_A = iota
+	CB_B
+	CB_X
+	CB_Y
+	CB_BACK
+	CB_GUIDE
+	CB_START
+	CB_LS
+	CB_RS
+	CB_LB
+	CB_RB
+	CB_DP_U
+	CB_DP_D
+	CB_DP_L
+	CB_DP_R
+	CB_Count
+)
+
+type ControllerState struct {
+	Axes      [6]int8
+	Buttons   [CB_Count]byte
+	HasRumble bool
+}
+
+var input Input
+var KeyToStringLUT map[Key]string
+var StringToKeyLUT map[string]Key
+var StringToButtonLUT map[string]int
+var ButtonToStringLUT = [...]string{
+	"A", "B", "X", "Y", "BACK", "HOME", "START", "LS", "RS", "LB", "RB",
+	"DP_U", "DP_D", "DP_L", "DP_R",
+	"LS_Y-", "LS_X-", "LS_X+", "LS_Y+", "LT", "RT",
+	"RS_Y-", "RS_X-", "RS_X+", "RS_Y+", "Not used",
+}
 
 var ModAlt ModifierKey
 var ModCtrlAlt ModifierKey
@@ -80,6 +119,45 @@ type ShortcutKey struct {
 	Mod ModifierKey
 }
 
+func initLUTs() {
+	input = Input{}
+	initPlatformInput()
+	StringToKeyLUT = make(map[string]Key, len(KeyToStringLUT))
+	for key, name := range KeyToStringLUT {
+		StringToKeyLUT[name] = key
+	}
+	StringToButtonLUT = make(map[string]int, len(ButtonToStringLUT))
+	for button, name := range ButtonToStringLUT {
+		StringToButtonLUT[name] = button
+	}
+}
+
+func StringToKey(s string) Key {
+	return StringToKeyLUT[s]
+}
+
+func KeyToString(k Key) string {
+	return KeyToStringLUT[k]
+}
+
+func NewModifierKey(ctrl, alt, shift bool) (mod ModifierKey) {
+	if ctrl {
+		// Convert Ctrl to Command (⌘) key for macOS if user prefers it
+		if runtime.GOOS == "darwin" && sys.cfg.Debug.MacOSUseCommandKey {
+			mod |= KModGui
+		} else {
+			mod |= KModCtrl
+		}
+	}
+	if alt {
+		mod |= KModAlt
+	}
+	if shift {
+		mod |= KModShift
+	}
+	return
+}
+
 func NewShortcutKey(key Key, ctrl, alt, shift bool) *ShortcutKey {
 	if ModAlt == 0 {
 		ModAlt = NewModifierKey(false, true, false)
@@ -94,21 +172,29 @@ func NewShortcutKey(key Key, ctrl, alt, shift bool) *ShortcutKey {
 
 func (sk ShortcutKey) Test(k Key, m ModifierKey) bool {
 	trgtMods := sk.Mod & ModCtrlAltShift
-	var expandCurr sdl.Keymod
-	if (m & sdl.KMOD_GUI) != 0 {
-		expandCurr |= sdl.KMOD_GUI
+	var expandCurr ModifierKey
+	if (m & KModGui) != 0 {
+		expandCurr |= KModGui
 	}
-	if (m & sdl.KMOD_CTRL) != 0 {
-		expandCurr |= sdl.KMOD_CTRL
+	if (m & KModCtrl) != 0 {
+		expandCurr |= KModCtrl
 	}
-	if (m & sdl.KMOD_ALT) != 0 {
-		expandCurr |= sdl.KMOD_ALT
+	if (m & KModAlt) != 0 {
+		expandCurr |= KModAlt
 	}
-	if (m & sdl.KMOD_SHIFT) != 0 {
-		expandCurr |= sdl.KMOD_SHIFT
+	if (m & KModShift) != 0 {
+		expandCurr |= KModShift
 	}
 
 	return k == sk.Key && trgtMods == expandCurr
+}
+
+// Keep a tap available for the frame in which it arrived.
+func clearReleasedKey() {
+	if sys.keyInput != KeyUnknown && !sys.keyState[sys.keyInput] && sys.keyInputFrame != sys.frameCounter {
+		sys.keyInput = KeyUnknown
+		sys.keyString = ""
+	}
 }
 
 func OnKeyReleased(key Key, mk ModifierKey) {
@@ -163,6 +249,132 @@ func OnKeyPressed(key Key, mk ModifierKey) {
 
 func OnTextEntered(s string) {
 	sys.keyString = s
+}
+
+func (input *Input) GetMaxJoystickCount() int {
+	return len(input.controllers)
+}
+
+func (input *Input) GetJoystickAxes(joy int) [6]float32 {
+	if joy < 0 || joy >= len(input.controllerstate) {
+		return [6]float32{}
+	}
+	return NormalizeAxes(&input.controllerstate[joy].Axes)
+}
+
+func (input *Input) GetJoystickButtons(joy int) []byte {
+	if joy < 0 || joy >= len(input.controllerstate) {
+		return nil
+	}
+	return input.controllerstate[joy].Buttons[:]
+}
+
+func joystickGUID(vendor, product, version uint16) string {
+	var guid [16]byte
+	guid[0] = 0x03
+	binary.LittleEndian.PutUint16(guid[4:6], vendor)
+	binary.LittleEndian.PutUint16(guid[8:10], product)
+	binary.LittleEndian.PutUint16(guid[12:14], version)
+	return hex.EncodeToString(guid[:])
+}
+
+func (input *Input) RumbleController(joy int, lo, hi uint16, ticks uint32) {
+	if sys.inRollback() || joy < 0 || joy >= len(input.controllers) || joy >= len(sys.joystickConfig) {
+		return
+	}
+	if !input.controllerstate[joy].HasRumble || !sys.joystickConfig[joy].rumbleOn || sys.turbo <= 0 {
+		return
+	}
+	if ticks == 0 {
+		input.rumble(joy, 0, 0, 0)
+		return
+	}
+	tickRate := float64(sys.gameRenderSpeed()) * float64(sys.turbo)
+	// Half a tick of overlap keeps consecutive rumble requests continuous.
+	duration := math.Ceil((float64(ticks) + 0.5) * 1000 / tickRate)
+	input.rumble(joy, lo, hi, uint32(min(duration, math.MaxUint32)))
+}
+
+func CheckAxisForTrigger(axes *[6]float32) string {
+	for i := 4; i < len(axes); i++ {
+		if axes[i] > 0 {
+			return ButtonToStringLUT[15+i]
+		}
+	}
+	return ""
+}
+
+func CheckAxisForDpad(axes *[6]float32, base int) string {
+	var s string = ""
+
+	// Left stick
+	if (*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // right (LS)
+		s = ButtonToStringLUT[2+base]
+	} else if -(*axes)[0] > sys.cfg.Input.ControllerStickSensitivity { // left (LS)
+		s = ButtonToStringLUT[1+base]
+	}
+	if (*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // down (LS)
+		s = ButtonToStringLUT[3+base]
+	} else if -(*axes)[1] > sys.cfg.Input.ControllerStickSensitivity { // up (LS)
+		s = ButtonToStringLUT[base]
+	}
+
+	// Right stick
+	if (*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // right (RS)
+		s = ButtonToStringLUT[8+base]
+	} else if -(*axes)[2] > sys.cfg.Input.ControllerStickSensitivity { // left (RS)
+		s = ButtonToStringLUT[7+base]
+	}
+	if (*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // down (RS)
+		s = ButtonToStringLUT[9+base]
+	} else if -(*axes)[3] > sys.cfg.Input.ControllerStickSensitivity { // up (RS)
+		s = ButtonToStringLUT[6+base]
+	}
+
+	return s
+}
+
+// Return the first active button or axis and its controller index.
+func getJoystickKey(controllerIdx int) (string, int) {
+	var s string
+	min, max := 0, input.GetMaxJoystickCount()
+
+	if controllerIdx >= 0 && controllerIdx < max {
+		min, max = controllerIdx, controllerIdx+1
+	}
+
+	for joy := min; joy < max; joy++ {
+		if !input.IsJoystickPresent(joy) {
+			continue
+		}
+
+		axes := input.GetJoystickAxes(joy)
+		btns := input.GetJoystickButtons(joy)
+
+		// Prefer stick directions (LS_*/RS_* / DP_*).
+		s = CheckAxisForDpad(&axes, len(btns))
+		if s != "" {
+			return s, joy
+		}
+
+		// Then triggers (LT / RT).
+		s = CheckAxisForTrigger(&axes)
+		if s != "" {
+			return s, joy
+		}
+
+		// Finally, digital buttons (A/B/X/Y/etc.).
+		for i := range btns {
+			if btns[i] > 0 {
+				s = ButtonToStringLUT[i]
+			}
+		}
+		if s != "" && strings.ToLower(s) != "not used" {
+			return s, joy
+		}
+	}
+
+	return "", -1
 }
 
 // Return the state of all keyboard keys for a player
@@ -485,9 +697,6 @@ func (ir *InputReader) LocalAnalogInput(in int) [6]int8 {
 
 	joy := sys.joystickConfig[in].Joy
 	if joy < 0 || joy >= len(input.controllerstate) {
-		return [6]int8{}
-	}
-	if input.controllerstate[joy] == nil {
 		return [6]int8{}
 	}
 
@@ -3149,15 +3358,7 @@ func (cl *CommandList) IsControllerButtonPressed(token string, controllerIdx int
 
 	// Digital buttons / DPAD: direct state check.
 	buttons := input.GetJoystickButtons(joyIdx)
-	if len(buttons) == 0 {
-		return false
-	}
-	for i, b := range buttonOrder {
-		if int(b) == idx {
-			return i < len(buttons) && buttons[i] != 0
-		}
-	}
-	return false
+	return idx >= 0 && idx < len(buttons) && buttons[idx] != 0
 }
 
 /*

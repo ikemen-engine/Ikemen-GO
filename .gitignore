@@ -70,6 +70,12 @@ lib/*.so
 lib/*.so.*
 build/android-apk/
 
+# Web (WebAssembly) build output (generated)
+bin/Ikemen_GO-Web/
+
+# Screenpack clone used for packaging (generated)
+build/screenpack/
+
 # iOS and macOS build outputs (generated)
 bin/libikemen.h
 bin/libikemen.a

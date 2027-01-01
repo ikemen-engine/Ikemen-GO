@@ -191,7 +191,7 @@ options.t_itemname = {
 				modifyGameOption('Video.RenderMode', 'OpenGL ES 3.2')
 			elseif runtimeOS == 'ios' then
 				modifyGameOption('Video.RenderMode', 'Vulkan 1.3')
-			else
+			elseif runtimeOS ~= 'js' then
 				modifyGameOption('Video.RenderMode', "OpenGL 3.3")
 			end
 			modifyGameOption('Video.GameWidth', 1280)
@@ -1837,6 +1837,8 @@ function options.f_start()
 		excluded = {keyboard = true, gl33 = true}
 	elseif runtimeOS == 'ios' then
 		excluded = {keyboard = true, gl33 = true, gles32 = true}
+	elseif runtimeOS == 'js' then
+		excluded = {renderer = true, fullscreen = true, vsync = true, enablemodelshadow = true, menunetplay = true}
 	end
 	main.f_pruneMenu(options.menu, excluded)
 	main.f_prunePointers(options.t_vardisplayPointers, excluded)
