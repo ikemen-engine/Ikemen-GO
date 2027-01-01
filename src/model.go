@@ -2377,7 +2377,8 @@ func drawNodeShadow(mdl *Model, scene *Scene, n *Node, camOffset [3]float32, dra
 		}
 		gfx.SetShadowMapUniformMatrix3("texTransform", mat.textureTransform[:])
 		for i := 0; i < numLights; i++ {
-			culled := true
+			// Animated meshes can leave their bounding box, so they are never culled
+			culled := n.skin == nil && p.morphTargetCount == 0
 			if n.skin == nil && p.morphTargetCount == 0 {
 				if lightTypes[i] == PointLight {
 					for j := 0; j < 6; j++ {
