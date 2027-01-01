@@ -2977,9 +2977,9 @@ func (model *Model) calculateAnimQuatInterpolation(interpolation GLTFAnimationIn
 		rate := (animTime - model.animationTimeStamps[sampler.inputIndex][prevIndex]) / (model.animationTimeStamps[sampler.inputIndex][prevIndex+1] - model.animationTimeStamps[sampler.inputIndex][prevIndex])
 		q1 := mgl.Quat{W: sampler.output[prevIndex*4+3], V: mgl.Vec3{sampler.output[prevIndex*4], sampler.output[prevIndex*4+1], sampler.output[prevIndex*4+2]}}
 		q2 := mgl.Quat{W: sampler.output[(prevIndex+1)*4+3], V: mgl.Vec3{sampler.output[(prevIndex+1)*4], sampler.output[(prevIndex+1)*4+1], sampler.output[(prevIndex+1)*4+2]}}
-		dotProduct := q1.Dot(q2)
-		if dotProduct < 0 {
-			q1 = q1.Inverse()
+		// Negate the quaternion to take the shortest path without changing the rotation
+		if q1.Dot(q2) < 0 {
+			q2 = q2.Scale(-1)
 		}
 		q := mgl.QuatSlerp(q1, q2, rate)
 		newVals := [4]float32{q.X(), q.Y(), q.Z(), q.W}

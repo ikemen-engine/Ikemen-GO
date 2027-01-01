@@ -34,6 +34,7 @@ type BGDef struct {
 	modelOffset  [3]float32
 	modelRotate  [3]float32
 	modelScale   [3]float32
+	modelOnTop   bool
 }
 
 func newBGDef(def string) *BGDef {
@@ -70,6 +71,7 @@ func loadBGDef(sff *Sff, model *Model, def string, bgname string, startlayer int
 		if !sec[0].readI32ForStage("startlayer", &s.startlayer) {
 			s.startlayer = startlayer
 		}
+		sec[0].ReadBool("modelontop", &s.modelOnTop)
 		s.sceneNumber = -1
 		sec[0].readI32ForStage("scenenumber", &s.sceneNumber)
 		sec[0].readF32ForStage("fov", &s.fov)
@@ -388,16 +390,8 @@ func (s *BGDef) draw(layer int32, x, y, scl float32, transform *bgDrawTransform)
 		s.step()
 	}
 
-	if s.model != nil && s.sceneNumber >= 0 {
-		drawFOV := s.fov * math.Pi / 180
-		outlineConst := float32(0.003 * math.Tan(float64(drawFOV)))
-		proj := gfx.PerspectiveProjectionMatrix(drawFOV, float32(sys.scrrect[2])/float32(sys.scrrect[3]), s.near, s.far)
-		view := mgl.Translate3D(s.modelOffset[0], s.modelOffset[1], s.modelOffset[2])
-		view = view.Mul4(mgl.HomogRotate3DX(s.modelRotate[0]))
-		view = view.Mul4(mgl.HomogRotate3DY(s.modelRotate[1]))
-		view = view.Mul4(mgl.HomogRotate3DZ(s.modelRotate[2]))
-		view = view.Mul4(mgl.Scale3D(s.modelScale[0], s.modelScale[1], s.modelScale[2]))
-		s.model.draw(1, int(s.sceneNumber), int(layer), 0, s.modelOffset, proj, view, proj.Mul4(view), outlineConst)
+	if !s.modelOnTop {
+		s.drawModel(layer)
 	}
 
 	pos := [2]float32{x, y}
@@ -410,6 +404,23 @@ func (s *BGDef) draw(layer int32, x, y, scl float32, transform *bgDrawTransform)
 				b.drawTransformed(pos, scl, s.localscl, 1, s.scale, 0, false, [4]int32{}, transform)
 			}
 		}
+	}
+	if s.modelOnTop {
+		s.drawModel(layer)
+	}
+}
+
+func (s *BGDef) drawModel(layer int32) {
+	if s.model != nil && s.sceneNumber >= 0 && gfx.IsModelEnabled() {
+		drawFOV := s.fov * math.Pi / 180
+		outlineConst := float32(0.003 * math.Tan(float64(drawFOV)))
+		proj := gfx.PerspectiveProjectionMatrix(drawFOV, float32(sys.scrrect[2])/float32(sys.scrrect[3]), s.near, s.far)
+		view := mgl.Translate3D(s.modelOffset[0], s.modelOffset[1], s.modelOffset[2])
+		view = view.Mul4(mgl.HomogRotate3DX(s.modelRotate[0]))
+		view = view.Mul4(mgl.HomogRotate3DY(s.modelRotate[1]))
+		view = view.Mul4(mgl.HomogRotate3DZ(s.modelRotate[2]))
+		view = view.Mul4(mgl.Scale3D(s.modelScale[0], s.modelScale[1], s.modelScale[2]))
+		s.model.draw(1, int(s.sceneNumber), int(layer), 0, s.modelOffset, proj, view, proj.Mul4(view), outlineConst)
 	}
 }
 

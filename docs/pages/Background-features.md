@@ -57,6 +57,13 @@ Make sure the world origin of the model is at the camera starting point.
 
 Defaults to -1, which disables rendering the model. Requires `Model` to be defined.
 
+### <a name="new_bgdef_modelontop">ModelOnTop</a> (nightly build only)
+
+>ModelOnTop = *on_top* (bool)
+>Set to 1 to draw the 3D model after the 2D background elements on the same layer. Defaults to 0 (model first).
+
+Applies to screenpack, storyboard and Lua backgrounds. It preserves the layer assigned to each model node and has no effect on stages.
+
 ### <a name="new_bgdef_fov">FOV</a>
 
 >FOV = *field_of_view* (float)
