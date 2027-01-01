@@ -3128,6 +3128,10 @@ func (cl *CommandList) InputUpdate(char *Char, controller int) bool {
 		}
 
 		// Get B and F from L and R for SOCD resolution
+		// In Ikemen, turning simply turns "hold B" into "release B, hold F" in the next frame as you'd expect
+		// Mugen seems to have a series of arbitrary exceptions for these cases instead
+		// Replicating Mugen here would make our code more complicated for only an edge case backward compatibility gain
+		// https://github.com/ikemen-engine/Ikemen-GO/issues/4297
 		if char.fbFlip {
 			B, F = R, L
 		} else {

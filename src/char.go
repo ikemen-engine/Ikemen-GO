@@ -2351,8 +2351,8 @@ func (e *Explod) update() {
 		}
 	}
 
-	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
-	// This is also oddly one of the few updates that happen in tickFrame(), which may be wrong. But chars and projectiles do the same
+	// Load the sprite for the element the animation moved to, so drawing doesn't lag a frame
+	// Skipped while paused, like for chars and projectiles
 	if !e.pauseBool && sys.tickFrame() {
 		e.anim.UpdateSprite()
 	}
@@ -3065,9 +3065,6 @@ func (p *Projectile) update() {
 			// Active to removing transition
 			if remove {
 				p.removeDone = true
-				if p.anim != nil {
-					p.anim.UpdateSprite()
-				}
 				p.velocity = p.remvelocity
 				p.accel = [3]float32{0, 0, 0}
 				p.velmul = [3]float32{1, 1, 1}
@@ -3091,6 +3088,12 @@ func (p *Projectile) update() {
 			if p.anim == nil { // && p.id >= 0 {
 				p.id = IErr // ^p.id
 			}
+		}
+
+		// Load the sprite for the element the animation moved to, so drawing doesn't lag a frame
+		// Placed after the anim changes above, which can replace or clear the anim
+		if p.anim != nil {
+			p.anim.UpdateSprite()
 		}
 	}
 
@@ -3421,19 +3424,10 @@ func (p *Projectile) tick() {
 			p.freezeflag = true // This flag makes projectiles halt in place between multiple hits
 		}
 	}
-}
 
-// Step the animation in game logic so rollback, which doesn't draw, keeps it in sync.
-func (p *Projectile) stepAnim() {
-	if p.anim == nil || p.root().scf(SCF_disabled) || p.hitpause > 0 || p.pauseBool {
-		return
-	}
-	// TODO: Gating UpdateSprite() during pauses makes it go out of sync with the animation data
-	// In the case of projectiles this can be seen with Clsn display
-	if sys.tickFrame() {
-		p.anim.UpdateSprite()
-	}
-	if sys.tickNextFrame() {
+	// Step the animation in game logic so rollback, which doesn't draw, keeps it in sync
+	// Checked after the hitpause countdown, or the animation would resume 1 tick late
+	if p.anim != nil && !p.pauseBool && p.hitpause <= 0 {
 		p.anim.Action()
 	}
 }
@@ -13611,6 +13605,9 @@ func (c *Char) tick() {
 	}
 
 	// Step animation
+	// This is at the end of the tick, so the new element's sprite will only load on the next unpaused tick
+	// During pauses the anim data is one element ahead of the sprite, like in Mugen
+	// Stepping once at the start of the tick would be cleaner. It was tried, but at this point it's too big of a change
 	if c.acttmp > 0 || !c.pauseBool && (!c.hitPause() || c.asf(ASF_animatehitpause)) {
 		// Update reference frame first
 		c.updateCurFrame()
@@ -14204,6 +14201,12 @@ func (c *Char) cueDraw() {
 				// Ikemen works differently and as you'd expect it to
 				drawZoff := sys.posZtoYoffset(c.interPos[2], c.localscl)
 
+				// Where the sprite is drawn when the char stands on the ground
+				groundLevel := c.offsetY() * c.localscl
+				if sys.zEnabled() {
+					groundLevel = sys.drawposYfromZ(groundLevel, c.localscl, c.interPos[2], c.zScale)
+				}
+
 				// Determine shadow scale
 				// Get the Yscale defined by ModifyShadow/Reflection or keep the one from the stage
 				sdwXscale := sys.stage.sdw.xscale
@@ -14223,7 +14226,7 @@ func (c *Char) cueDraw() {
 					c.shadowOffset[0] * c.localscl,
 					(c.size.shadowoffset+c.shadowOffset[1])*c.localscl + sdwYscale*drawZoff + drawZoff,
 				}
-				ss.groundLevel = c.offsetY() + drawZoff
+				ss.groundLevel = groundLevel
 
 				// Apply shadow overrides
 				if c.shadowColor[0] >= 0 {
@@ -14235,7 +14238,9 @@ func (c *Char) cueDraw() {
 				ss.shadowXscale = sdwXscale
 				ss.shadowYscale = sdwYscale
 				ss.shadowKeeptransform = c.shadowKeeptransform
-				ss.shadowWindow = c.shadowWindow
+				for i := range c.shadowWindow {
+					ss.shadowWindow[i] = c.shadowWindow[i] * c.localscl
+				}
 				ss.shadowXshear = c.shadowXshear
 				ss.shadowRot = c.shadowRot
 				if c.shadowProjection != -1 {
@@ -14279,7 +14284,7 @@ func (c *Char) cueDraw() {
 					c.reflectOffset[0] * c.localscl,
 					(c.size.shadowoffset+c.reflectOffset[1])*c.localscl + refYscale*drawZoff + drawZoff,
 				}
-				rs.groundLevel = c.offsetY() + drawZoff
+				rs.groundLevel = groundLevel
 
 				// Apply reflection overrides
 				if c.reflectColor[0] >= 0 {
@@ -14292,7 +14297,9 @@ func (c *Char) cueDraw() {
 				rs.reflectYscale = refYscale
 				rs.reflectKeeptransform = c.reflectKeeptransform
 				rs.reflectRot = c.reflectRot
-				rs.reflectWindow = c.reflectWindow
+				for i := range c.reflectWindow {
+					rs.reflectWindow[i] = c.reflectWindow[i] * c.localscl
+				}
 				rs.reflectXshear = c.reflectXshear
 				if c.reflectProjection != -1 {
 					rs.reflectProjection = int32(c.reflectProjection)

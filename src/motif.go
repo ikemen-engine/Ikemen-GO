@@ -2778,6 +2778,8 @@ func (m *Motif) loadFiles() {
 			m.Model, err = loadglTFModel(filename)
 			if err != nil {
 				LogMessage("Failed to load %v: %v", filename, err)
+				// Run without the model, like with a missing sprite or font file
+				return nil
 			}
 			sys.mainThreadTask <- func() {
 				gfx.SetModelVertexData(1, m.Model.vertexBuffer)

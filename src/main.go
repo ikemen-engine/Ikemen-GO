@@ -316,6 +316,13 @@ func handlePanic(r interface{}) {
 		rendererDebug = gfx.DebugInfo()
 	}
 
+	// Panics forwarded from a worker goroutine keep the stack where they happened
+	originStack := ""
+	if p, ok := r.(goroutinePanic); ok {
+		r = p.value
+		originStack = p.stack
+	}
+
 	// Identify the crash type
 	crashType := "Fatal runtime error" // Default for unsafe crashes
 	if _, ok := r.(*lua.ApiError); ok {
@@ -329,6 +336,9 @@ func handlePanic(r interface{}) {
 
 	// Capture Go stack trace
 	goStack := fmt.Sprintf("Go stack traceback:\n%s", debug.Stack())
+	if originStack != "" {
+		goStack += fmt.Sprintf("\nGoroutine stack traceback:\n%s", originStack)
+	}
 
 	// Optional: print error to terminal
 	// We have to do this manually now because we recover() from the actual panic

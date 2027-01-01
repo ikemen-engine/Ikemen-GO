@@ -569,6 +569,8 @@ func loadStoryboard(def string) (*Storyboard, error) {
 }
 
 func (s *Storyboard) loadFiles() {
+	// TODO: If a file is missing, the storyboard plays without it. Maybe we should just crash
+	// Mugen skips storyboards with missing files
 	LoadFile(&s.SceneDef.Spr, []string{s.Def, "", "data/"}, "", func(filename string) error {
 		if filename != "" {
 			var err error
@@ -589,6 +591,7 @@ func (s *Storyboard) loadFiles() {
 			s.Model, err = loadglTFModel(filename)
 			if err != nil {
 				LogMessage("Failed to load %v: %v", filename, err)
+				return nil
 			}
 			sys.mainThreadTask <- func() {
 				gfx.SetModelVertexData(1, s.Model.vertexBuffer)

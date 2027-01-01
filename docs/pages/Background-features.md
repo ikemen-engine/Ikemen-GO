@@ -55,7 +55,7 @@ Make sure the world origin of the model is at the camera starting point.
 >SceneNumber = *scene_number* (int)
 >Scene to use from a 3D model file.
 
-Defaults to 0. Requires `Model` to be defined.
+Defaults to -1, which disables rendering the model. Requires `Model` to be defined.
 
 ### <a name="new_bgdef_fov">FOV</a>
 
