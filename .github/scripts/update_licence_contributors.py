@@ -20,6 +20,7 @@ from typing import Any, TypedDict
 BASE_BRANCH = "develop"
 MIN_COMMITS = 2
 MIN_ADDITIONS = 100
+MIN_SINGLE_COMMIT_ADDITIONS = 1000
 MANUAL_CONTRIBUTORS = {"Suehiro": 2016}
 EXCLUDED_LOGINS = {
     "lint-action",
@@ -202,9 +203,9 @@ def collect_contributors(
 
 
 def qualifies(contributor: Contributor) -> bool:
-    return (
+    return contributor["additions"] >= MIN_ADDITIONS and (
         contributor["commits"] >= MIN_COMMITS
-        and contributor["additions"] >= MIN_ADDITIONS
+        or contributor["additions"] >= MIN_SINGLE_COMMIT_ADDITIONS
     )
 
 
@@ -263,7 +264,8 @@ def update_licence(notice: str) -> bool:
 def print_audit(included: list[Contributor], skipped: list[Contributor]) -> None:
     print(
         f"Policy: >= {MIN_COMMITS} non-merge commits to {BASE_BRANCH} "
-        f"and >= {MIN_ADDITIONS} cumulative additions."
+        f"and >= {MIN_ADDITIONS} cumulative additions, or one commit with "
+        f">= {MIN_SINGLE_COMMIT_ADDITIONS} additions."
     )
     for heading, contributors in (
         ("Included", included),
