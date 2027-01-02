@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 
 	mgl "github.com/go-gl/mathgl/mgl32"
@@ -380,8 +381,21 @@ func (cs *CustomShader) clear() {
 	cs.afterimage = true
 }
 
-func needsPalette10(ikemenver [3]uint16, uniforms map[string]int32) bool {
-	return ikemenver == [3]uint16{1, 0, 0} && uniforms["pal"] >= 0 && uniforms["palUV"] < 0
+func shaderBindings10(ikemenver [3]uint16, uniforms map[string]int32, register func(...string)) ([]shaderParamLocation, bool) {
+	if ikemenver != [3]uint16{1, 0, 0} {
+		return nil, false
+	}
+	var params []shaderParamLocation
+	if uniforms["param"] < 0 {
+		for i := 0; i < 16; i++ {
+			name := "p" + strconv.Itoa(i)
+			register(name)
+			if loc := uniforms[name]; loc >= 0 {
+				params = append(params, shaderParamLocation{i, loc})
+			}
+		}
+	}
+	return params, uniforms["pal"] >= 0 && uniforms["palUV"] < 0
 }
 
 // GLSL ES requires float divisors for the time uniforms

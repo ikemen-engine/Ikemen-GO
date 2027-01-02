@@ -14352,6 +14352,7 @@ func (sc shaderSet) Run(c *Char, _ []int32) bool {
 
 	st := int32(1)
 	shaderPN := crun.ss.sb.playerNo
+	allowFallback10 := crun != c
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
@@ -14359,13 +14360,19 @@ func (sc shaderSet) Run(c *Char, _ []int32) bool {
 			st = exp[0].evalI(c)
 		case shaderSet_shader:
 			shader := exp[0].evalSLower(c)
-			if key, ok := sys.resolveCharShader(shaderPN, shader); ok {
+			key, ok := sys.resolveCharShader(shaderPN, shader)
+			// 1.0 char can redirect a shader that only the code owner registered
+			if !ok && allowFallback10 && c.stVersion().ikemenver == [3]uint16{1, 0, 0} {
+				key, ok = sys.resolveCharShader(sys.workingState.playerNo, shader)
+			}
+			if ok {
 				crun.customShader.set(shader, key)
 			} else {
 				sys.appendToConsole(crun.warn() + fmt.Sprintf("invalid shader: %s (playerNo: %v)", shader, shaderPN+1))
 			}
 		case shaderSet_playerno:
 			shaderPN = int(exp[0].evalI(c)) - 1
+			allowFallback10 = false
 		case shaderSet_shaderparam:
 			numParams := int(exp[0].evalI(c))
 			for j := 0; j < numParams; j++ {

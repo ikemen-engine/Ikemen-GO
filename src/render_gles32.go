@@ -2619,16 +2619,8 @@ func (r *Renderer_GLES32) LoadCustomSpriteShader(shaderName string, shaderData [
 		"alpha", "tint", "mask", "neg", "gray", "add", "mult", "isFlat", "isRgba", "isTrapez", "hue", "scroll", "supersample",
 		"spriteUV", "palUV", "tex1UV", "tex2UV", "quad", "useQuad",
 		"iTime", "iResolution", "aspectRatio", "sTime", "param")
-	if ikemenver == [3]uint16{1, 0, 0} && shader.uniforms["param"] < 0 {
-		for i := 0; i < 16; i++ {
-			loc := gl.GetUniformLocation(shader.program, shader.glStr(fmt.Sprintf("p%d", i)))
-			if loc >= 0 {
-				shader.params10 = append(shader.params10, shaderParamLocation{i, loc})
-			}
-		}
-	}
 	shader.RegisterTextures("pal", "tex", "tex1", "tex2", "bgl_RenderedTexture")
-	shader.needsPalette10 = needsPalette10(ikemenver, shader.uniforms)
+	shader.params10, shader.needsPalette10 = shaderBindings10(ikemenver, shader.uniforms, shader.RegisterUniforms)
 
 	id := r.nextShaderID
 	r.nextShaderID++
