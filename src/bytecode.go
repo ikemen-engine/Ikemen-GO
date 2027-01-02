@@ -15328,9 +15328,20 @@ const (
 	text_shader_tex2_spr
 	text_shader_playerno
 	text_shadertime
+	text_window
+	text_textwrap
+	text_trans
 	text_last = iota + palFX_last + 1 - 1
 	text_redirectid
 )
+
+// Start from the template so disabling wrapping removes only the breaks we added.
+func formatCharText(ts *TextSprite) {
+	ts.text = OldSprintf(ts.template, ts.params...)
+	if ts.textWrap != TW_none {
+		ts.wrapText(ts.text, len([]rune(ts.text)))
+	}
+}
 
 // Returns the font and the localcoord width it was made for.
 // Missing fonts use the debug font, which is treated as 320 wide.
@@ -15386,7 +15397,6 @@ func (sc text) Run(c *Char, _ []int32) bool {
 			}
 		case text_text:
 			ts.template = exp[0].evalText(c)
-			ts.text = OldSprintf(ts.template, ts.params...)
 		case text_font:
 			ts.fnt, ts.fontLocalW = textFont(crun, exp[0].evalSLower(c), int(exp[1].evalI(c)))
 		case text_localcoord:
@@ -15463,6 +15473,15 @@ func (sc text) Run(c *Char, _ []int32) bool {
 			ts.xshear = exp[0].evalF(c)
 		case text_hidewithbars:
 			ts.hidewithbars = exp[0].evalB(c)
+		case text_window:
+			if len(exp) >= 4 {
+				ts.SetWindow([4]float32{exp[0].evalF(c), exp[1].evalF(c), exp[2].evalF(c), exp[3].evalF(c)})
+			}
+		case text_textwrap:
+			ts.textWrap = TextWrap(exp[0].evalI(c))
+		case text_trans:
+			ts.alpha = [2]int32{Clamp(exp[0].evalI(c), 0, 255), Clamp(exp[1].evalI(c), 0, 255)}
+			ts.trans = TransType(exp[2].evalI(c))
 		case text_id:
 			ts.id = exp[0].evalI(c)
 		case text_shader:
@@ -15524,9 +15543,12 @@ func (sc text) Run(c *Char, _ []int32) bool {
 	ts.SetMaxDist(xmaxdist, ymaxdist)
 	ts.SetAccel(xacc, yacc)
 
-	if ts.text == "" {
-		ts.text = OldSprintf("%v", ts.params...)
+	if ts.template == "" && len(ts.params) > 0 {
+		ts.template = "%v"
 	}
+	// Glyphs show the buttons of the player who owns the text.
+	ts.glyphDevice = sys.playerGlyphDevice(crun.playerNo)
+	formatCharText(ts)
 
 	if ts.customShader.name != "" {
 		ts.customShader.time = shaderTime
@@ -15573,6 +15595,7 @@ func (sc modifyText) Run(c *Char, _ []int32) bool {
 
 	// Every text write is collected here and only committed once all of them have been read
 	modifiers := make([]func(*TextSprite), 0, len(StateControllerBase(sc)))
+	textChanged := false
 
 	StateControllerBase(sc).run(c, func(paramID byte, exp []BytecodeExp) bool {
 		switch paramID {
@@ -15593,21 +15616,19 @@ func (sc modifyText) Run(c *Char, _ []int32) bool {
 				ts.layerno = l
 			})
 		case text_params:
+			textChanged = true
 			params := make([]interface{}, 0, len(exp))
 			for _, e := range exp {
 				params = append(params, e.run(c).ToAny())
 			}
 			modifiers = append(modifiers, func(ts *TextSprite) {
 				ts.params = params
-				if ts.template != "" {
-					ts.text = OldSprintf(ts.template, ts.params...)
-				}
 			})
 		case text_text:
+			textChanged = true
 			t := exp[0].evalText(c)
 			modifiers = append(modifiers, func(ts *TextSprite) {
 				ts.template = t
-				ts.text = OldSprintf(ts.template, ts.params...)
 			})
 		case text_font:
 			f, lcx := textFont(crun, exp[0].evalSLower(c), int(exp[1].evalI(c)))
@@ -15762,6 +15783,25 @@ func (sc modifyText) Run(c *Char, _ []int32) bool {
 			modifiers = append(modifiers, func(ts *TextSprite) {
 				ts.hidewithbars = v
 			})
+		case text_window:
+			if len(exp) >= 4 {
+				w := [4]float32{exp[0].evalF(c), exp[1].evalF(c), exp[2].evalF(c), exp[3].evalF(c)}
+				modifiers = append(modifiers, func(ts *TextSprite) {
+					ts.SetWindow(w)
+				})
+			}
+		case text_textwrap:
+			textChanged = true
+			tw := TextWrap(exp[0].evalI(c))
+			modifiers = append(modifiers, func(ts *TextSprite) {
+				ts.textWrap = tw
+			})
+		case text_trans:
+			alpha := [2]int32{Clamp(exp[0].evalI(c), 0, 255), Clamp(exp[1].evalI(c), 0, 255)}
+			tt := TransType(exp[2].evalI(c))
+			modifiers = append(modifiers, func(ts *TextSprite) {
+				ts.trans, ts.alpha = tt, alpha
+			})
 		case text_shader:
 			s := exp[0].evalSLower(c)
 			if key, ok := sys.resolveCharShader(shaderPN, s); ok {
@@ -15836,6 +15876,13 @@ func (sc modifyText) Run(c *Char, _ []int32) bool {
 	for _, modify := range modifiers {
 		for _, ts := range texts {
 			modify(ts)
+		}
+	}
+	if len(modifiers) > 0 {
+		for _, ts := range texts {
+			if textChanged || ts.textWrap != TW_none {
+				formatCharText(ts)
+			}
 		}
 	}
 

@@ -356,6 +356,9 @@ movelist2 = poweredup.dat
 
 The active movelist can be changed during a match with [ChangeMovelist](State-controllers-(new).md#new_changemovelist). The selected movelist index persists between rounds and resets when the character is loaded or reused for a new match.
 
+**Nightly build only:**
+Append a page number after a dot to split a movelist into pages. For example, `movelist.2` adds page 2 to the default movelist and `movelist1.2` adds page 2 to movelist 1. Pages appear in numerical order, skipping gaps.
+
 ### <a name="def_files_palettes">Internal palette slots</a> (nightly build only)
 
 For SFFv2, a `palN` entry can specify an internal palette as `group, index` or name an ACT file. `N` is the selectable slot number. A slot without an entry uses SFF palette `1,N`. A slot that references a missing internal palette is unavailable.

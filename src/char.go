@@ -166,6 +166,23 @@ const (
 	Projection_Perspective2
 )
 
+// Reads a projection name (orthographic, perspective, perspective2) or its number.
+func parseProjection(s string) (Projection, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "orthographic":
+		return Projection_Orthographic, true
+	case "perspective":
+		return Projection_Perspective, true
+	case "perspective2":
+		return Projection_Perspective2, true
+	}
+	if i, err := strconv.Atoi(s); err == nil {
+		return Projection(i), true
+	}
+	return Projection_Orthographic, false
+}
+
 type DebugClsnText struct {
 	x, y       float32
 	text       string
@@ -244,9 +261,6 @@ func (dc *DebugClsn) draw(color uint32, blendAlpha [2]int32) {
 	}
 
 	drawwindow := &sys.scrrect
-	if viewport, ok := sys.fightDrawClip(); ok {
-		drawwindow = &viewport
-	}
 
 	// Initialize the palette texture for this specific rect type if it doesn't exist yet
 	if dc.palTex == nil {
@@ -3626,40 +3640,58 @@ type PalInfo struct {
 	selectable bool
 }
 
-func loadMovelists(def string, is IniSection) map[int]string {
-	ret := make(map[int]string)
-	load := func(idx int, file string, overwrite bool) {
-		if file == "" || idx < 0 {
-			return
+// Reads movelist<set>.<page> keys. Both numbers are optional (set 0, page 1).
+// ChangeMovelist switches the set, and the command list shows its pages.
+func loadMovelists(def string, is IniSection) map[int][]string {
+	type key struct{ set, page int }
+	pages := make(map[key]string)
+	// For page one, prefer movelist over movelist.1, and movelist over movelist0.
+	for _, k := range slices.Sorted(maps.Keys(is)) {
+		suffix, ok := strings.CutPrefix(k, "movelist")
+		if !ok {
+			continue
 		}
-		if !overwrite {
-			if _, ok := ret[idx]; ok {
-				return
+		setNum, pageNum, hasPage := strings.Cut(suffix, ".")
+		id := key{0, 1}
+		if setNum != "" {
+			n, err := strconv.Atoi(setNum)
+			if err != nil || n < 0 {
+				continue
 			}
+			id.set = n
+		}
+		if hasPage {
+			n, err := strconv.Atoi(pageNum)
+			if err != nil || n < 1 {
+				continue
+			}
+			id.page = n
+		}
+		file := is[k]
+		if _, loaded := pages[id]; loaded || file == "" {
+			continue
 		}
 		LoadFile(&file, []string{def, "", "data/"}, "", func(filename string) error {
 			txt, err := LoadText(filename)
-			if err != nil {
-				return err
+			if err == nil {
+				pages[id] = txt
 			}
-			ret[idx] = txt
-			return nil
+			return err
 		})
 	}
-	load(0, is["movelist"], true)
-	load(0, is["movelist0"], false)
-	for k, v := range is {
-		kl := strings.ToLower(k)
-		if kl == "movelist" || kl == "movelist0" || !strings.HasPrefix(kl, "movelist") {
-			continue
-		}
-		idx := kl[len("movelist"):]
-		if idx != "" && IsInt(idx) {
-			load(int(Atoi(idx)), v, true)
-		}
-	}
-	if len(ret) == 0 {
+	if len(pages) == 0 {
 		return nil
+	}
+	ids := slices.Collect(maps.Keys(pages))
+	slices.SortFunc(ids, func(a, b key) int {
+		if a.set != b.set {
+			return a.set - b.set
+		}
+		return a.page - b.page
+	})
+	ret := make(map[int][]string)
+	for _, id := range ids {
+		ret[id.set] = append(ret[id.set], pages[id])
 	}
 	return ret
 }
@@ -3689,7 +3721,7 @@ type CharGlobalInfo struct {
 	states             map[int32]*StateBytecode
 	callFuncs          map[string]BytecodeFunction
 	quotes             [MaxQuotes]string
-	movelists          map[int]string
+	movelists          map[int][]string
 	portraitscale      float32
 	constants          map[string]TypedValue
 	remapPreset        map[string]RemapPreset
@@ -3718,7 +3750,7 @@ func newCharGlobalInfo() CharGlobalInfo {
 		palInfo:       make(map[int]PalInfo, sys.cfg.Config.PaletteMax),
 		fnt:           make(map[int]*Fnt),
 		quotes:        [MaxQuotes]string{},
-		movelists:     make(map[int]string),
+		movelists:     make(map[int][]string),
 		remapPreset:   make(map[string]RemapPreset),
 		customShaders: make(map[string]string),
 		portraitscale: 1,
@@ -4915,7 +4947,7 @@ func (c *Char) load(def string, gi *CharGlobalInfo) error {
 						for i := range gi.quotes {
 							if is[fmt.Sprintf("victory%v", i)] != "" {
 								victoryQuotes, _, _ := is.getText(fmt.Sprintf("victory%v", i))
-								gi.quotes[i] = decodeShiftJIS(victoryQuotes)
+								gi.quotes[i] = victoryQuotes
 							}
 						}
 					}
@@ -5881,11 +5913,15 @@ func (c *Char) setAILevel(level float32) {
 		return
 	}
 	sys.aiLevel[c.playerNo] = level
+	slot := c.playerNo
+	if len(sys.chars[c.playerNo]) > 0 && sys.chars[c.playerNo][0] != nil {
+		slot = sys.memberController(c.playerNo, sys.chars[c.playerNo][0].memberNo)
+	}
 	for _, c := range sys.chars[c.playerNo] {
 		if level == 0 {
-			c.controller = c.playerNo
+			c.controller = slot
 		} else {
-			c.controller = ^c.playerNo
+			c.controller = ^slot
 		}
 	}
 }

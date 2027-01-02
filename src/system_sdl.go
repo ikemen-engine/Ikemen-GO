@@ -18,6 +18,7 @@ type Window struct {
 	fullscreen      bool
 	closeflag       bool
 	focused         bool
+	mouseInside     bool // pointer is over the window
 	renderingPaused bool // for Android Activity resume behavior
 }
 
@@ -84,11 +85,14 @@ func (s *System) newWindow(w, h int) (*Window, error) {
 
 		// 3. CALCULATION
 		_, forceWindowed := sys.cmdFlags["-windowed"]
-		fullscreen := s.cfg.Video.Fullscreen && !forceWindowed
+		fullscreen = s.cfg.Video.Fullscreen && !forceWindowed
 
-		// Override default sizes if config specifies
-		if sys.cfg.Video.WindowWidth > 0 || sys.cfg.Video.WindowHeight > 0 {
-			w2, h2 = int32(sys.cfg.Video.WindowWidth), int32(sys.cfg.Video.WindowHeight)
+		// A zero window dimension follows the corresponding game dimension.
+		if s.cfg.Video.WindowWidth > 0 {
+			w2 = int32(s.cfg.Video.WindowWidth)
+		}
+		if s.cfg.Video.WindowHeight > 0 {
+			h2 = int32(s.cfg.Video.WindowHeight)
 		}
 
 		x, y = (desktopW-w2)/2, (desktopH-h2)/2
@@ -152,13 +156,23 @@ func (s *System) newWindow(w, h int) (*Window, error) {
 		}
 	}
 
+	// Hidden until pollEvents shows it, so it doesn't sit frozen over the boot loading
+	sdl.ShowCursor(sdl.DISABLE)
+	if !mouseSupported {
+		sdl.SetHint(sdl.HINT_TOUCH_MOUSE_EVENTS, "0")
+		sdl.EventState(sdl.MOUSEMOTION, sdl.IGNORE)
+		sdl.EventState(sdl.MOUSEBUTTONDOWN, sdl.IGNORE)
+		sdl.EventState(sdl.MOUSEBUTTONUP, sdl.IGNORE)
+		sdl.EventState(sdl.MOUSEWHEEL, sdl.IGNORE)
+	}
+
 	return &Window{
 		Window:          window,
 		title:           s.cfg.Config.WindowTitle,
 		x:               int(x),
 		y:               int(y),
-		w:               w,
-		h:               h,
+		w:               int(w2),
+		h:               int(h2),
 		fullscreen:      fullscreen,
 		closeflag:       false,
 		focused:         true,
@@ -217,6 +231,46 @@ func (w *Window) GetSize() (int, int) {
 	return int(w2), int(h2)
 }
 
+func (w *Window) SetBordered(bordered bool) {
+	w.Window.SetBordered(bordered)
+}
+
+// Applies the new windowed dimensions, or remembers them while
+// fullscreen so toggleFullscreen restores the correct size later.
+func (w *Window) ResizeWindowed(width, height int) {
+	w.w, w.h = width, height
+	if w.fullscreen {
+		return
+	}
+	w.Window.SetSize(int32(width), int32(height))
+	if sys.cfg.Video.WindowCentered {
+		displayIndex, err := w.Window.GetDisplayIndex()
+		if err != nil {
+			displayIndex = 0
+		}
+		position := sdl.WINDOWPOS_CENTERED_MASK | int32(displayIndex)
+		w.Window.SetPosition(position, position)
+	}
+}
+
+// Tell SDL where the text box is on screen, so the IME candidate window appears next to it.
+func (w *Window) SetTextInputRect(bounds [4]int32) {
+	width, height := w.Window.GetSize()
+	dw, dh := w.GetDrawablePixelSize()
+	vx, vy, vw, vh := w.GetScaledViewportSize()
+	if dw <= 0 || dh <= 0 || vw <= 0 || vh <= 0 {
+		return
+	}
+	bounds = sys.viewportScissor(bounds)
+	sx := float32(width) / float32(dw)
+	sy := float32(height) / float32(dh)
+	x, y := float32(vx)*sx, float32(vy)*sy
+	sx *= float32(vw) / float32(sys.renderTargetRect[2])
+	sy *= float32(vh) / float32(sys.renderTargetRect[3])
+	sdl.SetTextInputRect(&sdl.Rect{X: int32(x + float32(bounds[0])*sx), Y: int32(y + float32(bounds[1])*sy),
+		W: int32(float32(bounds[2]) * sx), H: int32(float32(bounds[3]) * sy)})
+}
+
 func (w *Window) GetClipboardString() string {
 	s, err := sdl.GetClipboardText()
 	if err != nil {
@@ -267,14 +321,9 @@ func convertI16toI8(val int16) (converted int8) {
 
 // Helper to find the array index based on the SDL Instance ID
 func findControllerIndex(instanceID sdl.JoystickID) int {
-	for i, ctrl := range input.controllers {
-		if ctrl != nil {
-			// We need to check the Joystick associated with the GameController
-			if joy := ctrl.Joystick(); joy != nil {
-				if joy.InstanceID() == instanceID {
-					return i
-				}
-			}
+	for i, joy := range input.joysticks {
+		if joy != nil && joy.InstanceID() == instanceID {
+			return i
 		}
 	}
 	return -1
@@ -282,34 +331,52 @@ func findControllerIndex(instanceID sdl.JoystickID) int {
 
 // Finds the first free slot in the controller array.
 func findFreeControllerSlot() int {
-	for i, ctrl := range input.controllers {
-		if ctrl == nil {
+	for i, joy := range input.joysticks {
+		if joy == nil {
 			return i
 		}
 	}
 	return -1
 }
 
-// Open the SDL device index and attach it to the first available slot.
+// Open the SDL device index and attach it to the first available slot. A pad missing from
+// the controller database is opened as a raw joystick, to be set up with Controller Mapping.
 func attachController(deviceIndex int) {
-	controller := sdl.GameControllerOpen(deviceIndex)
-	if controller == nil {
+	var controller *sdl.GameController
+	var joy *sdl.Joystick
+	if sdl.IsGameController(deviceIndex) {
+		if controller = sdl.GameControllerOpen(deviceIndex); controller != nil {
+			joy = controller.Joystick()
+		}
+	} else {
+		joy = sdl.JoystickOpen(deviceIndex)
+	}
+	if joy == nil {
+		if controller != nil {
+			controller.Close()
+		}
 		return
 	}
 
 	// If SDL reuses an existing instance ID, reuse its slot; otherwise, pick the first free one.
-	slot := findControllerIndex(controller.Joystick().InstanceID())
+	slot := findControllerIndex(joy.InstanceID())
 	if slot == -1 {
 		slot = findFreeControllerSlot()
 	}
 
 	if slot == -1 {
-		controller.Close()
+		if controller != nil {
+			controller.Close()
+		} else {
+			joy.Close()
+		}
 		return
 	}
 
 	input.controllers[slot] = controller
-	input.controllerstate[slot] = ControllerState{HasRumble: controller.HasRumble()}
+	input.joysticks[slot] = joy
+	input.controllerstate[slot] = ControllerState{HasRumble: joy.HasRumble()}
+	sys.attachGamepad(slot)
 }
 
 func (w *Window) UpdateDebugFPS() {
@@ -338,7 +405,9 @@ func (w *Window) pollEvents() {
 		case sdl.ControllerAxisEvent:
 			// FIX: Map Instance ID (t.Which) to Array Index
 			if idx := findControllerIndex(t.Which); idx != -1 {
-				input.controllerstate[idx].Axes[t.Axis] = convertI16toI8(t.Value)
+				if int(t.Axis) < len(input.controllerstate[idx].Axes) {
+					input.controllerstate[idx].Axes[t.Axis] = convertI16toI8(t.Value)
+				}
 			}
 		case sdl.ControllerButtonEvent:
 			// FIX: Map Instance ID (t.Which) to Array Index
@@ -350,6 +419,50 @@ func (w *Window) pollEvents() {
 			}
 		case sdl.QuitEvent:
 			w.closeflag = true
+		case sdl.MouseMotionEvent:
+			sys.mouse.x, sys.mouse.y = t.X, t.Y
+			// With a button held the window keeps getting motion from outside it.
+			if t.State == 0 {
+				w.mouseInside = true
+			}
+			if t.XRel != 0 || t.YRel != 0 {
+				sys.mouse.active, sys.mouse.motion = true, true
+			}
+		case sdl.MouseButtonEvent:
+			sys.mouse.x, sys.mouse.y = t.X, t.Y
+			i := -1
+			switch t.Button {
+			case sdl.ButtonLeft:
+				i = 0
+			case sdl.ButtonRight:
+				i = 1
+			case sdl.ButtonMiddle:
+				i = 2
+			case sdl.ButtonX1:
+				i = 3
+			case sdl.ButtonX2:
+				i = 4
+			}
+			if i >= 0 {
+				down := t.State == sdl.PRESSED
+				if down && !sys.mouse.down[i] {
+					sys.mouse.clicked[i] = true
+					sys.mouse.active = true
+				}
+				sys.mouse.down[i] = down
+			}
+		case sdl.MouseWheelEvent:
+			sys.mouse.x, sys.mouse.y, _ = sdl.GetMouseState()
+			if t.X != 0 || t.Y != 0 {
+				sys.mouse.active = true
+			}
+			if t.Direction == sdl.MOUSEWHEEL_FLIPPED {
+				sys.mouse.wheel[0] -= t.X
+				sys.mouse.wheel[1] -= t.Y
+			} else {
+				sys.mouse.wheel[0] += t.X
+				sys.mouse.wheel[1] += t.Y
+			}
 		case sdl.KeyboardEvent:
 			if t.State == sdl.PRESSED {
 				OnKeyPressed(t.Keysym.Sym, t.Keysym.Mod)
@@ -366,27 +479,54 @@ func (w *Window) pollEvents() {
 				}
 			case sdl.WINDOWEVENT_CLOSE:
 				w.closeflag = true
+			case sdl.WINDOWEVENT_ENTER:
+				w.mouseInside = true
+			case sdl.WINDOWEVENT_LEAVE:
+				w.mouseInside = false
 			case sdl.WINDOWEVENT_FOCUS_GAINED:
 				w.focused = true
 			case sdl.WINDOWEVENT_FOCUS_LOST:
 				w.focused = false
+				sys.netMenuEscapeHeld = false
+				sys.mouse.release()
 			}
 		case sdl.TextInputEvent:
-			if len(t.Text) > 0 {
-				OnTextEntered(t.Text)
+			if sys.textInput.active {
+				sys.textInput.keyboard = true
+				sys.textInput.composition = ""
+				sys.textInput.insert(t.Text)
+			}
+		case sdl.TextEditingEvent:
+			if sys.textInput.active {
+				sys.textInput.keyboard = true
+				sys.textInput.composition = t.Text
 			}
 		case sdl.JoyDeviceAddedEvent:
 			attachController(int(t.Which))
 		case sdl.JoyDeviceRemovedEvent:
 			// FIX: Map Instance ID (t.Which) to Array Index
 			if idx := findControllerIndex(t.Which); idx != -1 {
+				sys.detachGamepad(idx)
 				if controller := input.controllers[idx]; controller != nil {
 					controller.Close()
-					input.controllers[idx] = nil // Clear the reference
-					input.controllerstate[idx] = ControllerState{}
+				} else {
+					input.joysticks[idx].Close()
 				}
+				input.controllers[idx] = nil // Clear the reference
+				input.joysticks[idx] = nil
+				input.controllerstate[idx] = ControllerState{}
 			}
 		}
+	}
+	sys.pollDevices()
+	sys.textInput.releaseInputs()
+	if !mouseSupported {
+		return
+	}
+	if sys.mouse.systemCursor(w.fullscreen) {
+		sdl.ShowCursor(sdl.ENABLE)
+	} else {
+		sdl.ShowCursor(sdl.DISABLE)
 	}
 }
 
@@ -396,6 +536,10 @@ func (w *Window) shouldClose() bool {
 
 func (w *Window) Focused() bool {
 	return w.focused
+}
+
+func (w *Window) MouseInside() bool {
+	return w.mouseInside
 }
 
 func (w *Window) Close() {

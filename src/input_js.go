@@ -1,13 +1,17 @@
 //go:build js
 
 // Browser (js/wasm) input backend: keyboard via KeyboardEvent.code,
-// controllers via the browser Gamepad API (standard mapping).
+// controllers via the browser Gamepad API.
 package main
 
 import (
+	"encoding/binary"
+	"encoding/hex"
+	"hash/fnv"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall/js"
 )
 
@@ -153,9 +157,19 @@ type Input struct {
 	// Holds browser Gamepad indices (navigator.getGamepads()
 	// slot numbers); -1 means no controller attached to this player slot.
 	controllers     [MaxPlayerNo]int
-	pads            js.Value
+	pads            [MaxPlayerNo]js.Value
 	controllerstate [MaxPlayerNo]ControllerState
+	// Axis positions when a pad without the standard mapping connected, see rawControlLevel.
+	rawRest [MaxPlayerNo][]float64
 }
+
+// The browser has no SDL hints.
+func initInputHints() {}
+
+// Key events always carry their text in the browser.
+func startTextInput() {}
+
+func stopTextInput() {}
 
 func initPlatformInput() {
 	keys := [...]struct{ code, name string }{
@@ -326,7 +340,6 @@ func axisFloatToI8(v float64) int8 {
 // Called every frame from Window.pollEvents.
 func pollGamepads() {
 	pads := getGamepads()
-	input.pads = pads
 	count := 0
 	if pads.Truthy() {
 		count = pads.Length()
@@ -336,7 +349,17 @@ func pollGamepads() {
 		if index < 0 {
 			continue
 		}
-		if index >= count || !pads.Index(index).Truthy() || !pads.Index(index).Get("connected").Truthy() {
+		var pad js.Value
+		if index < count {
+			pad = pads.Index(index)
+		}
+		if !pad.Truthy() || !pad.Get("connected").Truthy() {
+			detachPad(slot)
+			continue
+		}
+		// A browser can reuse an index between polls, e.g. while the tab is hidden.
+		old := input.pads[slot]
+		if !old.Equal(pad) && (!old.Get("id").Equal(pad.Get("id")) || !old.Get("mapping").Equal(pad.Get("mapping"))) {
 			detachPad(slot)
 		}
 	}
@@ -359,12 +382,19 @@ func pollGamepads() {
 		}
 		slot := slices.Index(input.controllers[:], i)
 		if slot < 0 {
-			if slot = attachPad(i); slot < 0 {
+			if slot = attachPad(i, pad); slot < 0 {
 				continue
 			}
+		} else {
+			input.pads[slot] = pad
 		}
 
 		state := ControllerState{HasRumble: pad.Get("vibrationActuator").Truthy()}
+		if input.IsRawJoystick(slot) {
+			// Only Controller Mapping gives the buttons and axes of these pads a meaning.
+			input.controllerstate[slot] = state
+			continue
+		}
 		axes := pad.Get("axes")
 		for a := range min(4, axes.Length()) {
 			state.Axes[a] = axisFloatToI8(axes.Index(a).Float())
@@ -390,19 +420,30 @@ func pollGamepads() {
 
 // Puts a newly connected browser gamepad in the first free slot, like attachController in
 // system_sdl.go. Returns the slot, or -1 when all are taken.
-func attachPad(index int) int {
+func attachPad(index int, pad js.Value) int {
 	slot := slices.Index(input.controllers[:], -1)
 	if slot >= 0 {
 		input.controllers[slot] = index
-		input.controllerstate[slot] = ControllerState{}
+		input.pads[slot] = pad
+		if pad.Get("mapping").String() != "standard" {
+			axes := pad.Get("axes")
+			input.rawRest[slot] = make([]float64, axes.Length())
+			for i := range input.rawRest[slot] {
+				input.rawRest[slot][i] = axes.Index(i).Float()
+			}
+		}
+		sys.attachGamepad(slot)
 	}
 	return slot
 }
 
 // Frees the slot of a disconnected gamepad.
 func detachPad(slot int) {
+	sys.detachGamepad(slot)
 	input.controllers[slot] = -1
+	input.pads[slot] = js.Value{}
 	input.controllerstate[slot] = ControllerState{}
+	input.rawRest[slot] = nil
 }
 
 // The browser applies the standard mapping.
@@ -412,11 +453,25 @@ func (input *Input) IsJoystickPresent(joy int) bool {
 	return joy >= 0 && joy < len(input.controllers) && input.controllers[joy] >= 0
 }
 
-func (input *Input) GetJoystickName(joy int) string {
+// Browser gamepad in a pad slot, or the zero value.
+func (input *Input) pad(joy int) js.Value {
 	if !input.IsJoystickPresent(joy) {
-		return ""
+		return js.Value{}
 	}
-	return input.pads.Index(input.controllers[joy]).Get("id").String()
+	return input.pads[joy]
+}
+
+// True for a pad the browser has no standard mapping for. Its buttons and axes
+// are read directly, so only its Controller Mapping gives them a meaning.
+func (input *Input) IsRawJoystick(joy int) bool {
+	return input.IsJoystickPresent(joy) && input.rawRest[joy] != nil
+}
+
+func (input *Input) GetJoystickName(joy int) string {
+	if pad := input.pad(joy); pad.Truthy() {
+		return pad.Get("id").String()
+	}
+	return ""
 }
 
 // Chrome names pads "Name (... Vendor: 054c Product: 0ce6)". Firefox and Safari's HID path
@@ -446,11 +501,101 @@ func (input *Input) GetJoystickGUID(joy int) string {
 		return ""
 	}
 	vendor, product := input.vendorProduct(joy)
+	if vendor == 0 && product == 0 {
+		// Safari often supplies only a name. Keep each model's settings separate.
+		h := fnv.New128a()
+		h.Write([]byte(input.GetJoystickName(joy)))
+		return hex.EncodeToString(h.Sum(nil))
+	}
 	return joystickGUID(vendor, product, 0)
 }
 
+// USB IDs for glyph detection. Safari names most pads without IDs, so common ones are
+// recognized by the names Apple's GameController framework gives them.
+func (input *Input) glyphIDs(joy int) (vendor, product uint16) {
+	if vendor, product = input.vendorProduct(joy); vendor != 0 {
+		return
+	}
+	name := strings.ToLower(input.GetJoystickName(joy))
+	for _, known := range []struct {
+		name            string
+		vendor, product uint16
+	}{
+		{"dualsense", 0x054c, 0x0ce6},
+		{"dualshock 4", 0x054c, 0x09cc},
+		{"xbox", 0x045e, 0},
+		{"pro controller", 0x057e, 0x2009},
+		{"joy-con", 0x057e, 0},
+	} {
+		if strings.Contains(name, known.name) {
+			return known.vendor, known.product
+		}
+	}
+	return 0, 0
+}
+
+// Glyph pack for a pad the browser recognizes, or generic.
+func (input *Input) controllerType(joy int) string {
+	vendor, product := input.glyphIDs(joy)
+	switch vendor {
+	case 0x045e: // Microsoft
+		if product == 0x028e {
+			return "xbox360"
+		}
+		return "xbox"
+	case 0x054c: // Sony
+		switch product {
+		case 0x0268:
+			return "ps3"
+		case 0x05c4, 0x09cc:
+			return "ps4"
+		case 0x0ce6, 0x0df2:
+			return "ps5"
+		}
+	case 0x057e: // Nintendo
+		if product == 0x2009 {
+			return "switch"
+		}
+	}
+	return "generic"
+}
+
+// Face button layout of a pad: abxy, bayx (Nintendo), axby (GameCube) or sony.
+// The browser's standard mapping is positional, like SDL's, so this follows FaceStyle in input_sdl.go.
+func (input *Input) FaceStyle(joy int) string {
+	if !input.IsJoystickPresent(joy) || input.IsRawJoystick(joy) {
+		return "abxy"
+	}
+	vendor, product := input.glyphIDs(joy)
+	switch id := uint32(vendor)<<16 | uint32(product); {
+	// GameCube adapter, and Switch pads shaped like a GameCube pad (PDP Fight Pad Pro, Core (Plus) Wired)
+	case id == 0x057e0337 || id == 0x0e6f0185 || id == 0x20d6a711:
+		return "axby"
+	case vendor == 0x057e:
+		return "bayx"
+	case vendor == 0x054c:
+		return "sony"
+	}
+	return "abxy"
+}
+
+// SDL's GUID layout for a USB device: bus type, vendor, product and version.
+func joystickGUID(vendor, product, version uint16) string {
+	var guid [16]byte
+	guid[0] = 0x03
+	binary.LittleEndian.PutUint16(guid[4:6], vendor)
+	binary.LittleEndian.PutUint16(guid[8:10], product)
+	binary.LittleEndian.PutUint16(guid[12:14], version)
+	return hex.EncodeToString(guid[:])
+}
+
+// Browsers expose no serial number or port, so identical pads are told apart by numbering.
+func (input *Input) GetJoystickKey(joy int) string {
+	return input.GetJoystickGUID(joy)
+}
+
 func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
-	actuator := input.pads.Index(input.controllers[joy]).Get("vibrationActuator")
+	actuator := input.pads[joy].Get("vibrationActuator")
 	if duration == 0 {
 		js.Global().Call("__ikemenRumble", actuator, nil)
 		return
@@ -460,4 +605,62 @@ func (input *Input) rumble(joy int, lo, hi uint16, duration uint32) {
 		"strongMagnitude": float64(lo) / 65535,
 		"weakMagnitude":   float64(hi) / 65535,
 	})
+}
+
+// How far a raw button or axis is pushed, from 0 to 127. An axis is measured from where it
+// rested when the pad connected, so triggers resting at one end count from there.
+func rawControlLevel(joy int, token string) int32 {
+	pad := input.pad(joy)
+	if !pad.Truthy() || !isRawControl(token) {
+		return 0
+	}
+	if n, ok := strings.CutPrefix(token, "BUTTON"); ok {
+		buttons := pad.Get("buttons")
+		if i, err := strconv.Atoi(n); err == nil && i < buttons.Length() && buttons.Index(i).Get("pressed").Truthy() {
+			return 127
+		}
+	} else if n, ok := strings.CutPrefix(token, "AXIS"); ok && len(n) > 1 {
+		i, err := strconv.Atoi(n[:len(n)-1])
+		axes := pad.Get("axes")
+		if err != nil || i >= axes.Length() {
+			return 0
+		}
+		v, r := axes.Index(i).Float(), 0.0
+		if rest := input.rawRest[joy]; i < len(rest) {
+			r = rest[i]
+		}
+		if n[len(n)-1] == '-' {
+			v, r = -v, -r
+		}
+		if r < -0.5 {
+			// Rests at the opposite end: the whole range counts.
+			return int32(Clamp((v-r)*127/(1-r), 0, 127))
+		}
+		if r > 0.5 {
+			return 0
+		}
+		return int32(Clamp(v*127, 0, 127))
+	}
+	return 0
+}
+
+// Raw axes, hats and buttons of a pad. Browsers report hats as axes or buttons.
+func rawControlCounts(joy int) (axes, hats, buttons int) {
+	pad := input.pad(joy)
+	if !pad.Truthy() {
+		return 0, 0, 0
+	}
+	return pad.Get("axes").Length(), 0, pad.Get("buttons").Length()
+}
+
+// Starting Controller Mapping of a raw pad, in VirtualControl order. Browsers have no hats, so
+// the D-pad starts on the first two axes, which most pads have. The pad usually needs mapping.
+var defaultRawControllerMapping = ControllerMapping{
+	"AXIS1-", "AXIS1+", "AXIS0-", "AXIS0+", // D-pad
+	"BUTTON0", "BUTTON1", "BUTTON2", "BUTTON3", // A, B, X, Y
+	"BUTTON9", "BUTTON8", // Start, Back
+	"BUTTON4", "BUTTON5", "BUTTON6", "BUTTON7", // LB, RB, LT, RT
+	"AXIS1-", "AXIS1+", "AXIS0-", "AXIS0+", // left stick up, down, left, right
+	"AXIS3-", "AXIS3+", "AXIS2-", "AXIS2+", // right stick up, down, left, right
+	"BUTTON10", "BUTTON11", // LS, RS
 }

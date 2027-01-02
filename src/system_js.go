@@ -7,7 +7,7 @@ package main
 import (
 	"fmt"
 	"image"
-	"strings"
+	"math"
 	"sync"
 	"syscall/js"
 	"time"
@@ -15,11 +15,27 @@ import (
 
 const jsCanvasID = "ikemen-canvas"
 
+const (
+	jsKeyDown = iota
+	jsKeyUp
+	jsText
+	jsFocusLost
+	jsPointer
+	jsMouseWheel
+	jsMouseLeave
+)
+
 type jsEvent struct {
-	kind int // 0 = keydown, 1 = keyup, 2 = text, 3 = focus lost
+	kind int
 	key  Key
 	mod  ModifierKey
 	text string
+
+	// Mouse events, in canvas pixels
+	x, y    int32
+	moved   bool
+	buttons int
+	wheel   [2]int32
 }
 
 type Window struct {
@@ -28,16 +44,23 @@ type Window struct {
 	renderingPaused bool
 	imageRendering  string
 	keepAspect      bool
+	// CSS size of the canvas, read once per frame in pollEvents
+	pageWidth, pageHeight float64
 
 	// requestAnimationFrame present/yield machinery (see SwapBuffers)
 	rafCh chan struct{}
 	rafCb js.Func
 
 	// browser event queue, filled by JS listeners, drained in pollEvents
-	evMu    sync.Mutex
-	events  []jsEvent
-	taps    []Key
-	jsFuncs []js.Func
+	evMu        sync.Mutex
+	events      []jsEvent
+	taps        []Key
+	jsFuncs     []js.Func
+	canvasFuncs map[string]js.Func
+
+	mouseInside bool       // pointer is over the canvas
+	wheelRest   [2]float64 // wheel pixels not yet counted as a step
+	cursor      string     // CSS cursor last set on the canvas
 }
 
 func (s *System) newWindow(w, h int) (*Window, error) {
@@ -104,12 +127,12 @@ func (w *Window) registerEventListeners() {
 				}
 				return nil
 			}
-			// Auto-repeats go through like SDL's. OnKeyPressed ignores them.
-			push(jsEvent{kind: 0, key: key, mod: mod})
+			// Auto-repeats go through like SDL's. Only text input uses them.
+			push(jsEvent{kind: jsKeyDown, key: key, mod: mod})
 		}
 		// Printable characters feed text entry (SDL TextInputEvent equivalent)
 		if ch := e.Get("key").String(); len([]rune(ch)) == 1 && (mod&(KModCtrl|KModAlt|KModGui)) == 0 {
-			push(jsEvent{kind: 2, text: ch})
+			push(jsEvent{kind: jsText, text: ch})
 		}
 		return nil
 	})
@@ -117,7 +140,7 @@ func (w *Window) registerEventListeners() {
 		e := args[0]
 		key := jsCodeToKeyLUT[e.Get("code").String()]
 		if key != KeyUnknown {
-			push(jsEvent{kind: 1, key: key, mod: modifierFromEvent(e)})
+			push(jsEvent{kind: jsKeyUp, key: key, mod: modifierFromEvent(e)})
 		}
 		return nil
 	})
@@ -125,7 +148,7 @@ func (w *Window) registerEventListeners() {
 		e := args[0]
 		if cd := e.Get("clipboardData"); cd.Truthy() {
 			if text := cd.Call("getData", "text").String(); text != "" {
-				push(jsEvent{kind: 2, text: text})
+				push(jsEvent{kind: jsText, text: text})
 			}
 		}
 		e.Call("preventDefault")
@@ -133,7 +156,7 @@ func (w *Window) registerEventListeners() {
 	})
 
 	blur := js.FuncOf(func(js.Value, []js.Value) interface{} {
-		push(jsEvent{kind: 3})
+		push(jsEvent{kind: jsFocusLost})
 		return nil
 	})
 	opts := map[string]any{"signal": global.Get("__ikemenEventSignal")}
@@ -142,6 +165,100 @@ func (w *Window) registerEventListeners() {
 	global.Call("addEventListener", "paste", paste, opts)
 	global.Call("addEventListener", "blur", blur, opts)
 	w.jsFuncs = append(w.jsFuncs, keydown, keyup, paste, blur)
+	if mouseSupported {
+		w.registerMouseListeners(push, opts)
+	}
+}
+
+// Leave touch to the virtual controls except when tapping the on-screen keyboard.
+func (w *Window) registerMouseListeners(push func(jsEvent), opts map[string]any) {
+	usePointer := func(e js.Value) bool {
+		pointer := e.Get("pointerType").String()
+		return pointer == "mouse" || pointer == "pen" ||
+			pointer == "touch" && e.Get("isPrimary").Bool() && (sys.textInput.active || sys.textInput.release)
+	}
+	position := func(e js.Value) (int32, int32) {
+		// The canvas scales its pixels to fit its CSS box (object-fit: contain keeps the shape).
+		rect := w.canvas.Call("getBoundingClientRect")
+		cw, ch := w.canvas.Get("width").Float(), w.canvas.Get("height").Float()
+		bw, bh := rect.Get("width").Float(), rect.Get("height").Float()
+		if cw <= 0 || ch <= 0 || bw <= 0 || bh <= 0 {
+			return 0, 0
+		}
+		sx, sy := bw/cw, bh/ch
+		ox, oy := 0.0, 0.0
+		if w.keepAspect {
+			sx = math.Min(sx, sy)
+			sy = sx
+			ox, oy = (bw-cw*sx)/2, (bh-ch*sy)/2
+		}
+		x := (e.Get("clientX").Float() - rect.Get("left").Float() - ox) / sx
+		y := (e.Get("clientY").Float() - rect.Get("top").Float() - oy) / sy
+		return int32(math.Floor(x)), int32(math.Floor(y))
+	}
+	on := func(name string, fn func(e js.Value)) {
+		f := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+			fn(args[0])
+			return nil
+		})
+		w.canvas.Call("addEventListener", name, f, opts)
+		w.canvasFuncs[name] = f
+	}
+	w.canvasFuncs = make(map[string]js.Func)
+	// With several buttons held, browsers report the extra presses and releases as moves.
+	pointer := func(e js.Value) {
+		if !usePointer(e) {
+			return
+		}
+		x, y := position(e)
+		moved := e.Get("movementX").Float() != 0 || e.Get("movementY").Float() != 0
+		push(jsEvent{kind: jsPointer, x: x, y: y, moved: moved, buttons: e.Get("buttons").Int()})
+		if e.Get("button").Int() >= 0 {
+			// Back and forward would leave the page.
+			e.Call("preventDefault")
+		}
+	}
+	on("pointermove", pointer)
+	on("pointerdown", func(e js.Value) {
+		pointer(e)
+		if usePointer(e) {
+			// Keep receiving moves and the release while the button is dragged outside the canvas.
+			jsTry(func() { w.canvas.Call("setPointerCapture", e.Get("pointerId")) })
+		}
+	})
+	on("pointerup", pointer)
+	leave := func(e js.Value) {
+		if usePointer(e) {
+			push(jsEvent{kind: jsMouseLeave})
+		}
+	}
+	on("pointerleave", leave)
+	on("pointercancel", leave)
+	on("contextmenu", func(e js.Value) { e.Call("preventDefault") })
+	on("wheel", func(e js.Value) {
+		e.Call("preventDefault")
+		// One step per notch. Pixel deltas (touchpads) are added up first.
+		step := func(delta float64, rest *float64) int32 {
+			if delta == 0 {
+				return 0
+			}
+			if e.Get("deltaMode").Int() == 0 {
+				*rest += delta
+				if math.Abs(*rest) < 50 {
+					return 0
+				}
+				delta, *rest = *rest, 0
+			}
+			return int32(math.Copysign(1, delta))
+		}
+		dx := step(e.Get("deltaX").Float(), &w.wheelRest[0])
+		dy := step(e.Get("deltaY").Float(), &w.wheelRest[1])
+		if dx != 0 || dy != 0 {
+			x, y := position(e)
+			// SDL counts up and right as positive; the browser counts down as positive.
+			push(jsEvent{kind: jsMouseWheel, x: x, y: y, wheel: [2]int32{dx, -dy}})
+		}
+	})
 }
 
 // WebGL presents the frame when the engine yields to the browser.
@@ -181,14 +298,29 @@ func (w *Window) GetSize() (int, int) {
 	return w.canvas.Get("width").Int(), w.canvas.Get("height").Int()
 }
 
+// The canvas takes the page's shape at the game resolution or a little more, and CSS scales
+// it to the page. Drawing at the full display resolution would only cost speed.
 func (w *Window) GetDrawablePixelSize() (int32, int32) {
-	// The game resolution bounds the last shader pass, even in fullscreen.
-	return sys.scrrect[2], sys.scrrect[3]
+	width, height := sys.scrrect[2], sys.scrrect[3]
+	if !sys.cfg.Video.KeepAspect || width <= 0 || height <= 0 || w.pageWidth <= 0 || w.pageHeight <= 0 {
+		return width, height
+	}
+	pageAspect := w.pageWidth / w.pageHeight
+	if float64(width)/float64(height) < pageAspect {
+		width = int32(math.Ceil(float64(height) * pageAspect))
+	} else {
+		height = int32(math.Ceil(float64(width) / pageAspect))
+	}
+	// Let CSS add the bars if the page shape leaves no room for the padded target.
+	if glMaxTargetSize > 0 && (width >= glMaxTargetSize || height >= glMaxTargetSize) {
+		return sys.scrrect[2], sys.scrrect[3]
+	}
+	return width, height
 }
 
-// Fit only the visible image so CSS adds the bars just once.
+// Sizes the canvas for the final pass.
 func (w *Window) fitCanvas() (int32, int32) {
-	_, _, width, height := w.GetScaledViewportSize()
+	width, height := w.GetDrawablePixelSize()
 	oldWidth, oldHeight := w.GetSize()
 	if int(width) != oldWidth {
 		w.canvas.Set("width", width)
@@ -204,9 +336,17 @@ func (w *Window) fitCanvas() (int32, int32) {
 }
 
 func (w *Window) GetClipboardString() string {
-	// navigator.clipboard is async-only; paste events feed OnTextEntered instead.
+	// navigator.clipboard is async-only; paste events feed the text input instead.
 	return ""
 }
+
+// The page sizes the canvas, so there is no window to resize or frame.
+func (w *Window) ResizeWindowed(width, height int) {}
+
+func (w *Window) SetBordered(bordered bool) {}
+
+// The engine draws its own keyboard, and browsers place no IME window for a canvas.
+func (w *Window) SetTextInputRect(bounds [4]int32) {}
 
 func (w *Window) toggleFullscreen() {
 	if toggle := js.Global().Get("__ikemenToggleFullscreen"); toggle.Truthy() {
@@ -230,26 +370,54 @@ func (w *Window) pollEvents() {
 	w.evMu.Unlock()
 
 	var pressed []Key
-	var text strings.Builder
 	for _, ev := range events {
 		switch ev.kind {
-		case 0:
+		case jsKeyDown:
 			pressed = append(pressed, ev.key)
 			OnKeyPressed(ev.key, ev.mod)
-		case 1:
+		case jsKeyUp:
 			OnKeyReleased(ev.key, ev.mod)
-		case 2:
-			text.WriteString(ev.text)
-		case 3:
+		case jsText:
+			if sys.textInput.active {
+				sys.textInput.keyboard = true
+				sys.textInput.composition = ""
+				sys.textInput.insert(ev.text)
+			}
+		case jsFocusLost:
 			// A key released in another tab won't generate a keyup here.
 			pressed = nil
 			clear(sys.keyState)
 			sys.keyInput = KeyUnknown
-			text.Reset()
+			sys.netMenuEscapeHeld = false
+			sys.mouse.release()
+		case jsPointer:
+			sys.mouse.x, sys.mouse.y = ev.x, ev.y
+			// With a button held the canvas keeps getting moves from outside it.
+			if ev.buttons == 0 {
+				w.mouseInside = true
+			}
+			if ev.moved {
+				sys.mouse.active, sys.mouse.motion = true, true
+			}
+			// The buttons bitmask follows MouseInput.down order: left, right, middle, X1, X2.
+			for i := range sys.mouse.down {
+				down := ev.buttons&(1<<i) != 0
+				if down && !sys.mouse.down[i] {
+					sys.mouse.clicked[i] = true
+					sys.mouse.active = true
+				}
+				sys.mouse.down[i] = down
+			}
+		case jsMouseWheel:
+			sys.mouse.x, sys.mouse.y = ev.x, ev.y
+			sys.mouse.active = true
+			sys.mouse.wheel[0] += ev.wheel[0]
+			sys.mouse.wheel[1] += ev.wheel[1]
+		case jsMouseLeave:
+			w.mouseInside = false
+			sys.mouse.down = [mouseClickButtons]bool{}
 		}
 	}
-
-	OnTextEntered(text.String())
 
 	// The command buffer samples held keys, so a tap between polls needs one frame.
 	for _, key := range pressed {
@@ -260,7 +428,25 @@ func (w *Window) pollEvents() {
 	}
 
 	w.fullscreen = js.Global().Get("document").Get("fullscreenElement").Truthy()
+	w.pageWidth, w.pageHeight = w.canvas.Get("clientWidth").Float(), w.canvas.Get("clientHeight").Float()
 	pollGamepads()
+	sys.pollDevices()
+	sys.textInput.releaseInputs()
+	if !mouseSupported {
+		return
+	}
+	cursor := "none"
+	if sys.mouse.systemCursor(w.fullscreen) {
+		cursor = ""
+	}
+	if cursor != w.cursor {
+		w.canvas.Get("style").Set("cursor", cursor)
+		w.cursor = cursor
+	}
+}
+
+func (w *Window) MouseInside() bool {
+	return w.mouseInside
 }
 
 func (w *Window) Focused() bool {
@@ -280,6 +466,11 @@ func (w *Window) Close() {
 		w.jsFuncs[i].Release()
 	}
 	w.jsFuncs = nil
+	for name, f := range w.canvasFuncs {
+		w.canvas.Call("removeEventListener", name, f)
+		f.Release()
+	}
+	w.canvasFuncs = nil
 	w.rafCb.Release()
 }
 
