@@ -4,6 +4,8 @@ import (
 	"container/list"
 	_ "embed"
 	"math"
+	"regexp"
+	"strconv"
 	"strings"
 
 	mgl "github.com/go-gl/mathgl/mgl32"
@@ -42,7 +44,7 @@ type Renderer interface {
 	IsShadowEnabled() bool
 
 	//SetPipeline()
-	LoadCustomSpriteShader(shaderName string, shaderData []byte) uint32
+	LoadCustomSpriteShader(shaderName string, shaderData []byte, ikemenver [3]uint16) uint32
 	UnloadCustomSpriteShader(shaderName string)
 	SetSpritePipeline(shaderName string)
 	SetCustomUniforms(params [16]float32)
@@ -377,6 +379,34 @@ func (cs *CustomShader) clear() {
 	cs.shadow = true
 	cs.reflection = true
 	cs.afterimage = true
+}
+
+func shaderBindings10(ikemenver [3]uint16, uniforms map[string]int32, register func(...string)) ([]shaderParamLocation, bool) {
+	if ikemenver != [3]uint16{1, 0, 0} {
+		return nil, false
+	}
+	var params []shaderParamLocation
+	if uniforms["param"] < 0 {
+		for i := 0; i < 16; i++ {
+			name := "p" + strconv.Itoa(i)
+			register(name)
+			if loc := uniforms[name]; loc >= 0 {
+				params = append(params, shaderParamLocation{i, loc})
+			}
+		}
+	}
+	return params, uniforms["pal"] >= 0 && uniforms["palUV"] < 0
+}
+
+// GLSL ES requires float divisors for the time uniforms
+func shaderTimeDivisors10(src string) string {
+	div := regexp.MustCompile(`\b([is]Time\s*/\s*[1-9][0-9]*)\b([^.]|$)`)
+	return div.ReplaceAllString(src, "${1}.0${2}")
+}
+
+type shaderParamLocation struct {
+	index int
+	loc   int32
 }
 
 type CustomShaderRenderData struct {

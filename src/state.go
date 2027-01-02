@@ -151,6 +151,9 @@ func (gs *GameState) LoadState(stateID int) {
 	sys.matchStoryboards.instances = cloneStoryboards(gs.matchStoryboards)
 
 	sys.cgi = gs.cgi
+	for i := range sys.cgi {
+		sys.cgi[i].runStatePS = cloneRunStatePS(gs.cgi[i].runStatePS)
+	}
 
 	sys.timerRounds = make([]int32, len(gs.timerRounds), len(gs.timerRounds))
 	copy(sys.timerRounds, gs.timerRounds)
@@ -204,6 +207,9 @@ func (gs *GameState) SaveState(stateID int) {
 	gsp := &sys.savePool
 
 	gs.cgi = sys.cgi
+	for i := range gs.cgi {
+		gs.cgi[i].runStatePS = cloneRunStatePS(sys.cgi[i].runStatePS)
+	}
 	gs.saved = true
 	gs.frame = sys.frameCounter
 	gs.isSpeculativeFrame = sys.isSpeculativeFrame()
@@ -382,6 +388,7 @@ func (gs *GameState) loadCharData(gsp *GameStatePool) {
 		}
 	}
 
+	sys.workingVersion = nil
 	// Set workingChar and debugWC to the first char we find, just in case
 	if c := sys.anyChar(); c != nil {
 		sys.workingChar = c

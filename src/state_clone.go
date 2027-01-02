@@ -312,10 +312,19 @@ func (p *Projectile) clone(gsp *GameStatePool) *Projectile {
 	return result
 }
 
+func cloneRunStatePS(src map[int32][]int32) map[int32][]int32 {
+	dst := maps.Clone(src)
+	for no, ps := range src {
+		dst[no] = slices.Clone(ps)
+	}
+	return dst
+}
+
 func (ss *StateState) Clone() (result StateState) {
 	result = *ss
-	result.ps = make([]int32, len(ss.ps), len(ss.ps))
-	copy(result.ps, ss.ps)
+	// A Mugen ChangeState during hitpause can reuse counters beyond the current length
+	result.ps = make([]int32, len(ss.ps), cap(ss.ps))
+	copy(result.ps[:cap(result.ps)], ss.ps[:cap(ss.ps)])
 
 	//for i := 0; i < len(ss.hitPauseExecutionToggleFlags); i++ {
 	//	result.hitPauseExecutionToggleFlags[i] = make([]bool, len(ss.hitPauseExecutionToggleFlags[i]), len(ss.hitPauseExecutionToggleFlags[i]))
@@ -384,6 +393,12 @@ func (c *Char) Clone(gsp *GameStatePool) (result Char) {
 	}
 	if c.customShader.name != "" {
 		result.customShader = c.customShader.Clone(gsp)
+	}
+	if c.shadowShader.name != "" {
+		result.shadowShader = c.shadowShader.Clone(gsp)
+	}
+	if c.reflectShader.name != "" {
+		result.reflectShader = c.reflectShader.Clone(gsp)
 	}
 	// TODO: Profiling shows this is hotter than it should be
 	// Maybe we ought to clear animation data from them when their timer expires
